@@ -40,6 +40,14 @@
         <entry key="Firebase Crashlytics">
           <value>
             <InsightsFilterSettings>
+              <option name="connection">
+                <ConnectionSetting>
+                  <option name="appId" value="com.visentastudio.fichat" />
+                  <option name="mobileSdkAppId" value="1:57825976154:android:6c74f7b06218ff1d7f1d63" />
+                  <option name="projectId" value="fichat-9892e" />
+                  <option name="projectNumber" value="57825976154" />
+                </ConnectionSetting>
+              </option>
               <option name="signal" value="SIGNAL_UNSPECIFIED" />
               <option name="timeIntervalDays" value="THIRTY_DAYS" />
               <option name="visibilityType" value="ALL" />
