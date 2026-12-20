@@ -1,0 +1,734 @@
+package com.visentastudio.fichat.ui.components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.SentimentSatisfiedAlt
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.visentastudio.fichat.R
+import com.visentastudio.fichat.domain.model.MeshMessage
+import com.visentastudio.fichat.ui.theme.FiBorder
+import com.visentastudio.fichat.ui.theme.FiButtonContainer
+import com.visentastudio.fichat.ui.theme.FiButtonContent
+import com.visentastudio.fichat.ui.theme.FiPrimary
+import com.visentastudio.fichat.ui.theme.FiSecondaryText
+import com.visentastudio.fichat.ui.theme.FiSurface
+import com.visentastudio.fichat.ui.theme.FiSurfaceVariant
+import com.visentastudio.fichat.ui.theme.FiTextOnPrimary
+import com.visentastudio.fichat.ui.theme.FiTypography
+import com.visentastudio.fichat.ui.theme.IosSystemBlue
+
+@Composable
+fun ChatInput(
+    onSendMessage: (String, Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    replyingToMessage: MeshMessage? = null,
+    onCancelReply: () -> Unit = {},
+    isRecordingVoiceNote: Boolean = false,
+    onStartVoiceNote: () -> Unit = {},
+    onStopVoiceNote: () -> Unit = {},
+    onDiscardVoiceNote: () -> Unit = {},
+    onSendImage: (String) -> Unit = {},
+    onSendLocation: () -> Unit = {},
+    onSendFile: () -> Unit = {},
+    isCloud: Boolean = false,
+    isPremium: Boolean = false,
+    onRequirePremium: () -> Unit = {}
+) {
+    val context = LocalContext.current
+    var text by remember { mutableStateOf("") }
+    var showEmojiPicker by remember { mutableStateOf(false) }
+    var showAttachmentSheet by remember { mutableStateOf(false) }
+    var isSelfDestructMode by remember { mutableStateOf(false) }
+    val isSendEnabled = text.isNotBlank()
+
+    val imageLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.GetContent()
+    ) { uri: android.net.Uri? ->
+        if (uri != null) {
+            val base64 = com.visentastudio.fichat.ui.tools.ImageUtils.uriToBase64(context, uri)
+            if (base64 != null) {
+                onSendImage(base64)
+            }
+        }
+    }
+
+    val fileLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.GetContent()
+    ) { uri: android.net.Uri? ->
+        if (uri != null) {
+            val base64 = com.visentastudio.fichat.ui.tools.ImageUtils.uriToBase64(context, uri)
+                ?: com.visentastudio.fichat.ui.tools.ImageUtils.fileUriToBase64(context, uri)
+            if (base64 != null) {
+                onSendImage(base64)
+            }
+        }
+    }
+
+    if (showAttachmentSheet) {
+        IosAttachmentSheet(
+            isSelfDestructActive = isSelfDestructMode,
+            onDismissRequest = { showAttachmentSheet = false },
+            onToggleSelfDestruct = {
+                isSelfDestructMode = !isSelfDestructMode
+            },
+            onCameraClick = {
+                imageLauncher.launch("image/*")
+            },
+            onGalleryClick = {
+                imageLauncher.launch("image/*")
+            },
+            onLocationClick = {
+                onSendLocation()
+            },
+            onFileClick = {
+                fileLauncher.launch("*/*")
+            }
+        )
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(FiSurface)
+    ) {
+        HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
+
+        // Reply Banner
+        if (replyingToMessage != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(FiBorder.copy(alpha = 0.2f))
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(3.dp)
+                            .height(28.dp)
+                            .background(FiPrimary, RoundedCornerShape(2.dp))
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column(
+                        modifier = Modifier.weight(1f, fill = false)
+                    ) {
+                        Text(
+                            text = "Membalas ${replyingToMessage.senderName}",
+                            style = FiTypography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = FiPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = replyingToMessage.content,
+                            style = FiTypography.bodySmall,
+                            color = FiSecondaryText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = onCancelReply,
+                    modifier = Modifier.size(28.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Cancel Reply",
+                        tint = FiSecondaryText,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+        }
+
+        // Main Input Bar
+        if (isRecordingVoiceNote) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                // Cancel / Discard Recording Button
+                IconButton(
+                    onClick = { onDiscardVoiceNote() },
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(FiSurfaceVariant)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Discard Voice Note",
+                        tint = Color(0xFFFF3B30),
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                // Active Recording Status Badge
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(40.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(Color(0xFFFF3B30).copy(alpha = 0.12f))
+                        .border(1.dp, Color(0xFFFF3B30).copy(alpha = 0.3f), RoundedCornerShape(20.dp))
+                        .padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Start
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(10.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFFFF3B30))
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = "Recording voice note...",
+                        style = FiTypography.bodyMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFFFF3B30)
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                // Stop & Send Voice Note Button
+                IconButton(
+                    onClick = { onStopVoiceNote() },
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFFFF3B30))
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.send),
+                        contentDescription = "Send Voice Note",
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (!isCloud) {
+                    // iOS Attachment Plus Button (+)
+                    IconButton(
+                        onClick = { showAttachmentSheet = true },
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(if (isSelfDestructMode) Color(0xFFFF3B30) else FiSurfaceVariant)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = "Lampiran (+)",
+                            tint = if (isSelfDestructMode) Color.White else FiPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(6.dp))
+                }
+
+                // Text Input Field
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(FiSurface)
+                        .border(1.dp, if (isSelfDestructMode) Color(0xFFFF3B30) else FiBorder, RoundedCornerShape(22.dp))
+                        .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(modifier = Modifier.weight(1f)) {
+                            if (text.isEmpty()) {
+                                Text(
+                                    text = if (isSelfDestructMode) "💣 Secret message (auto delete)..." else "Type a message...",
+                                    style = FiTypography.bodyMedium,
+                                    color = if (isSelfDestructMode) Color(0xFFFF3B30).copy(alpha = 0.7f) else FiSecondaryText
+                                )
+                            }
+                            val maxChatLength = 500
+                            BasicTextField(
+                                value = text,
+                                onValueChange = { input ->
+                                    if (input.length <= maxChatLength) {
+                                        text = input
+                                    } else {
+                                        android.widget.Toast.makeText(context, "Message limit reached (max 500 characters)", android.widget.Toast.LENGTH_SHORT).show()
+                                    }
+                                },
+                                textStyle = FiTypography.bodyMedium.copy(color = FiPrimary),
+                                cursorBrush = SolidColor(if (isSelfDestructMode) Color(0xFFFF3B30) else FiPrimary),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                                keyboardActions = KeyboardActions(
+                                    onSend = {
+                                        if (isSendEnabled) {
+                                            onSendMessage(text, isSelfDestructMode)
+                                            text = ""
+                                            showEmojiPicker = false
+                                            isSelfDestructMode = false
+                                        }
+                                    }
+                                ),
+                                maxLines = 4,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+
+                        if (text.length > 400) {
+                            Text(
+                                text = "${text.length}/500",
+                                style = FiTypography.labelSmall,
+                                fontSize = 10.sp,
+                                color = if (text.length >= 500) Color(0xFFFF3B30) else FiSecondaryText,
+                                modifier = Modifier.padding(end = 4.dp)
+                            )
+                        }
+
+                        IconButton(
+                            onClick = { showEmojiPicker = !showEmojiPicker },
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.SentimentSatisfiedAlt,
+                                contentDescription = "Emoji",
+                                tint = if (showEmojiPicker) FiPrimary else FiSecondaryText,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+
+                if (isSendEnabled || !isCloud) {
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(if (isSendEnabled) (if (isSelfDestructMode) Color(0xFFFF3B30) else FiButtonContainer) else FiSurfaceVariant)
+                            .clickable {
+                                if (isSendEnabled) {
+                                    onSendMessage(text, isSelfDestructMode)
+                                    text = ""
+                                    showEmojiPicker = false
+                                    isSelfDestructMode = false
+                                } else {
+                                    onStartVoiceNote()
+                                }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (isSendEnabled) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.send),
+                                contentDescription = "Send",
+                                tint = if (isSelfDestructMode) Color.White else FiButtonContent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.Mic,
+                                contentDescription = "Voice Note",
+                                tint = FiSecondaryText,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // iOS Emoji Picker Panel
+        if (showEmojiPicker) {
+            IosEmojiPicker(
+                onEmojiSelected = { emoji ->
+                    text += emoji
+                },
+                onBackspace = {
+                    if (text.isNotEmpty()) {
+                        text = text.dropLast(1)
+                    }
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun IosAttachmentSheet(
+    isSelfDestructActive: Boolean,
+    onDismissRequest: () -> Unit,
+    onToggleSelfDestruct: () -> Unit,
+    onCameraClick: () -> Unit,
+    onGalleryClick: () -> Unit,
+    onLocationClick: () -> Unit,
+    onFileClick: () -> Unit
+) {
+    val context = LocalContext.current
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismissRequest,
+        properties = androidx.compose.ui.window.DialogProperties(
+            dismissOnBackPress = true,
+            dismissOnClickOutside = true
+        )
+    ) {
+        Surface(
+            modifier = Modifier
+                .width(280.dp)
+                .shadow(24.dp, RoundedCornerShape(20.dp))
+                .clip(RoundedCornerShape(20.dp))
+                .border(0.5.dp, FiBorder, RoundedCornerShape(20.dp)),
+            color = FiSurface
+        ) {
+            Column {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "SHARE ATTACHMENTS & TOOLS",
+                        style = FiTypography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = FiSecondaryText
+                    )
+                }
+
+                HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
+
+                // Option 1: Camera
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            onCameraClick()
+                            onDismissRequest()
+                        }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.CameraAlt,
+                        contentDescription = "Camera",
+                        tint = FiPrimary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(modifier = Modifier.width(14.dp))
+                    Text(
+                        text = "Camera & Photos",
+                        style = FiTypography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = FiPrimary
+                    )
+                }
+
+                HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
+
+                // Option 2: Photo Gallery
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            onGalleryClick()
+                            onDismissRequest()
+                        }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Image,
+                        contentDescription = "Gallery",
+                        tint = FiPrimary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(modifier = Modifier.width(14.dp))
+                    Text(
+                        text = "Photo Gallery",
+                        style = FiTypography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = FiPrimary
+                    )
+                }
+
+                HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
+
+                // Option 3: Secret Message (Self Destruct)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            onToggleSelfDestruct()
+                            onDismissRequest()
+                        }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.LocalFireDepartment,
+                        contentDescription = "Secret Message",
+                        tint = Color(0xFFFF3B30),
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(modifier = Modifier.width(14.dp))
+                    Text(
+                        text = if (isSelfDestructActive) "Turn Off Secret Message" else "Secret Message (Auto-Delete 10s)",
+                        style = FiTypography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFFFF3B30)
+                    )
+                }
+
+                HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
+
+                // Option 4: Share Location
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            onLocationClick()
+                            onDismissRequest()
+                        }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.LocationOn,
+                        contentDescription = "Location",
+                        tint = IosSystemBlue,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(modifier = Modifier.width(14.dp))
+                    Text(
+                        text = "Share Precise Location",
+                        style = FiTypography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = FiPrimary
+                    )
+                }
+
+                HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
+
+                // Option 5: Documents & Files
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            onFileClick()
+                            onDismissRequest()
+                        }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.InsertDriveFile,
+                        contentDescription = "Document",
+                        tint = FiPrimary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(modifier = Modifier.width(14.dp))
+                    Text(
+                        text = "Documents & Files",
+                        style = FiTypography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = FiPrimary
+                    )
+                }
+
+                HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
+
+                // Cancel Button
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onDismissRequest() }
+                        .padding(vertical = 12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Cancel",
+                        style = FiTypography.bodyMedium,
+                        color = FiSecondaryText
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun IosPremiumRequiredDialog(
+    onDismissRequest: () -> Unit,
+    onUpgradeClick: () -> Unit
+) {
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismissRequest,
+        properties = androidx.compose.ui.window.DialogProperties(
+            dismissOnBackPress = true,
+            dismissOnClickOutside = true
+        )
+    ) {
+        Surface(
+            modifier = Modifier
+                .width(300.dp)
+                .shadow(24.dp, RoundedCornerShape(20.dp))
+                .clip(RoundedCornerShape(20.dp))
+                .border(0.5.dp, FiBorder, RoundedCornerShape(20.dp)),
+            color = FiSurface
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFFFFD700).copy(alpha = 0.15f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Star,
+                        contentDescription = "Premium Feature",
+                        tint = Color(0xFFFFB300),
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Text(
+                    text = "🔒 Fitur Premium FiChat",
+                    style = FiTypography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = FiPrimary,
+                    textAlign = TextAlign.Center
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Text(
+                    text = "Pengiriman foto, pesan suara, lokasi, dan dokumen hanya tersedia untuk Obrolan Mesh Offline pada paket FiChat Plus.",
+                    style = FiTypography.bodySmall,
+                    color = FiSecondaryText,
+                    textAlign = TextAlign.Center,
+                    lineHeight = 18.sp
+                )
+
+                Spacer(modifier = Modifier.height(20.dp))
+
+                // Upgrade Button
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFFFFB300))
+                        .clickable {
+                            onDismissRequest()
+                            onUpgradeClick()
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "⚡ Upgrade ke FiChat Plus",
+                        style = FiTypography.bodyMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.Black
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // Cancel Button
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(36.dp)
+                        .clickable { onDismissRequest() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Nanti Saja",
+                        style = FiTypography.bodySmall,
+                        color = FiSecondaryText
+                    )
+                }
+            }
+        }
+    }
+}

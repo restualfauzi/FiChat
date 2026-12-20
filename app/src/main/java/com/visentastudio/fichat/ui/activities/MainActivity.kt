@@ -1,0 +1,320 @@
+package com.visentastudio.fichat.ui.activities
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import com.visentastudio.fichat.data.bluetooth.BluetoothMeshManager
+import com.visentastudio.fichat.data.local.database.FiChatDatabase
+import com.visentastudio.fichat.data.local.preference.UserPreferencesRepository
+import com.visentastudio.fichat.data.repository.MeshRepositoryImpl
+import com.visentastudio.fichat.ui.MainScreen
+import com.visentastudio.fichat.ui.MainViewModel
+import com.visentastudio.fichat.ui.ViewModelFactory
+import com.visentastudio.fichat.ui.chat.ChatViewModel
+import com.visentastudio.fichat.ui.chat.ContactListViewModel
+import com.visentastudio.fichat.ui.community.CommunityViewModel
+import com.visentastudio.fichat.ui.maps.MapsViewModel
+import com.visentastudio.fichat.ui.navigation.Screen
+import com.visentastudio.fichat.ui.onboarding.OnboardingScreen
+import com.visentastudio.fichat.ui.profile.ProfileViewModel
+import com.visentastudio.fichat.ui.splash.SplashScreen
+import com.visentastudio.fichat.ui.theme.FiBackground
+import com.visentastudio.fichat.ui.theme.FiChatTheme
+import com.visentastudio.fichat.ui.tools.ToolsViewModel
+import android.widget.Toast
+import com.google.android.gms.auth.api.signin.GoogleSignIn
+import com.google.android.gms.auth.api.signin.GoogleSignInOptions
+import com.google.android.gms.auth.api.signin.GoogleSignInStatusCodes
+import com.google.android.gms.common.api.ApiException
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.GoogleAuthProvider
+
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+
+class MainActivity : FragmentActivity() {
+
+    private var onPermissionsResultCallback: (() -> Unit)? = null
+
+    private val permissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { _ ->
+        onPermissionsResultCallback?.invoke()
+        onPermissionsResultCallback = null
+    }
+
+    private val googleSignInLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val task = GoogleSignIn.getSignedInAccountFromIntent(result.data)
+        try {
+            val account = task.getResult(ApiException::class.java)
+            val idToken = account?.idToken
+            if (idToken != null) {
+                val credential = GoogleAuthProvider.getCredential(idToken, null)
+                FirebaseAuth.getInstance().signInWithCredential(credential)
+                    .addOnSuccessListener { authResult ->
+                        val user = authResult.user
+                        val name = user?.displayName ?: account.displayName ?: "Google User"
+                        val photo = user?.photoUrl?.toString() ?: account.photoUrl?.toString()
+                        Toast.makeText(this, "Signed in as $name", Toast.LENGTH_SHORT).show()
+                        lifecycleScope.launch {
+                            UserPreferencesRepository(applicationContext).saveUserProfile(
+                                name = name,
+                                username = "@${name.replace(" ", "").lowercase()}",
+                                photoUrl = photo
+                            )
+                            _mainViewModel?.completeOnboarding()
+                        }
+                    }
+                    .addOnFailureListener { e ->
+                        Toast.makeText(this, "Firebase Auth failed: ${e.message}", Toast.LENGTH_SHORT).show()
+                    }
+            }
+        } catch (e: ApiException) {
+            if (e.statusCode != GoogleSignInStatusCodes.SIGN_IN_CANCELLED) {
+                Toast.makeText(this, "Google Sign-In failed: ${e.message}", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun launchGoogleSignIn() {
+        val webClientId = "57825976154-nhamutl340as93lmpta7pc00spua7mdi.apps.googleusercontent.com"
+        val gso = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
+            .requestIdToken(webClientId)
+            .requestEmail()
+            .build()
+        val client = GoogleSignIn.getClient(this, gso)
+        googleSignInLauncher.launch(client.signInIntent)
+    }
+
+    private var _mainViewModel: MainViewModel? = null
+    private var _isUnlockedState: androidx.compose.runtime.MutableState<Boolean>? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen()
+        enableEdgeToEdge(
+            statusBarStyle = androidx.activity.SystemBarStyle.auto(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT
+            ),
+            navigationBarStyle = androidx.activity.SystemBarStyle.auto(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT
+            )
+        )
+        super.onCreate(savedInstanceState)
+        com.visentastudio.fichat.ui.localization.LanguageManager.enforceEnglishLocale()
+
+        val db = FiChatDatabase.getInstance(applicationContext)
+        val userPreferences = UserPreferencesRepository(applicationContext)
+        val bluetoothMeshManager = BluetoothMeshManager(applicationContext)
+        val cloudRepository = com.visentastudio.fichat.data.repository.CloudRepository()
+        val repository = MeshRepositoryImpl(applicationContext, db, userPreferences, bluetoothMeshManager, cloudRepository)
+        
+        val voiceNoteManager = com.visentastudio.fichat.data.media.VoiceNoteManager(applicationContext)
+        val voiceNotePlayer = com.visentastudio.fichat.data.media.VoiceNotePlayer(applicationContext)
+        val emergencyBeaconManager = com.visentastudio.fichat.data.hardware.EmergencyBeaconManager(applicationContext)
+        val loraHardwareManager = com.visentastudio.fichat.data.hardware.LoraHardwareManager(applicationContext)
+        val bleIntercomManager = com.visentastudio.fichat.data.media.BleIntercomManager(applicationContext)
+
+        val factory = ViewModelFactory(repository, cloudRepository, voiceNoteManager, voiceNotePlayer, emergencyBeaconManager, loraHardwareManager, bleIntercomManager)
+
+        val mainViewModel: MainViewModel by viewModels { factory }
+        _mainViewModel = mainViewModel
+        val chatViewModel: ChatViewModel by viewModels { factory }
+        val mapsViewModel: MapsViewModel by viewModels { factory }
+        val profileViewModel: ProfileViewModel by viewModels { factory }
+        val toolsViewModel: ToolsViewModel by viewModels { factory }
+        val contactListViewModel: ContactListViewModel by viewModels { factory }
+        val communityViewModel: CommunityViewModel by viewModels { factory }
+
+        com.visentastudio.fichat.service.MeshService.startService(applicationContext)
+
+        setContent {
+            val darkModePref by profileViewModel.darkModePref.collectAsState()
+
+            val isDarkTheme = when (darkModePref) {
+                "DARK" -> true
+                "LIGHT" -> false
+                else -> androidx.compose.foundation.isSystemInDarkTheme()
+            }
+
+            val isAppLockEnabled by profileViewModel.isAppLockEnabled.collectAsState()
+            val isUnlocked = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+            _isUnlockedState = isUnlocked
+
+            // Trigger Biometric Auth on app startup or return from background if enabled
+            androidx.compose.runtime.LaunchedEffect(isAppLockEnabled, isUnlocked.value) {
+                if (isAppLockEnabled && !isUnlocked.value) {
+                    if (com.visentastudio.fichat.data.security.BiometricHelper.isBiometricAvailable(this@MainActivity)) {
+                        com.visentastudio.fichat.data.security.BiometricHelper.promptBiometricAuth(
+                            activity = this@MainActivity,
+                            onSuccess = { isUnlocked.value = true },
+                            onFailed = { finish() } // Close app if failed
+                        )
+                    } else {
+                        // Fallback if no biometric available on device
+                        isUnlocked.value = true
+                    }
+                } else if (!isAppLockEnabled) {
+                    isUnlocked.value = true
+                }
+            }
+
+            val isOnboardingCompleted by mainViewModel.isOnboardingCompleted.collectAsState()
+
+            if (isUnlocked.value) {
+                FiChatTheme(darkTheme = isDarkTheme) {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = FiBackground
+                ) {
+                    val navController = rememberNavController()
+
+                    NavHost(
+                        navController = navController,
+                        startDestination = Screen.Splash.route
+                    ) {
+                        composable(Screen.Splash.route) {
+                            SplashScreen(
+                                onNavigateNext = {
+                                    val targetRoute = if (isOnboardingCompleted) Screen.Main.route else Screen.Onboarding.route
+                                    navController.navigate(targetRoute) {
+                                        popUpTo(Screen.Splash.route) { inclusive = true }
+                                    }
+                                }
+                            )
+                        }
+
+                        composable(Screen.Onboarding.route) {
+                            OnboardingScreen(
+                                onRequestPermissions = { onComplete ->
+                                    requestRequiredPermissions {
+                                        onComplete()
+                                    }
+                                },
+                                onOpenSettings = {
+                                    openAppSettings()
+                                },
+                                onGoogleSignIn = {
+                                    launchGoogleSignIn()
+                                },
+                                onFinishOnboarding = {
+                                    mainViewModel.completeOnboarding()
+                                    navController.navigate(Screen.Main.route) {
+                                        popUpTo(Screen.Onboarding.route) { inclusive = true }
+                                    }
+                                }
+                            )
+                        }
+
+                        composable(Screen.Main.route) {
+                            MainScreen(
+                                mainViewModel = mainViewModel,
+                                chatViewModel = chatViewModel,
+                                mapsViewModel = mapsViewModel,
+                                toolsViewModel = toolsViewModel,
+                                profileViewModel = profileViewModel,
+                                contactListViewModel = contactListViewModel,
+                                communityViewModel = communityViewModel,
+                                onGoogleSignIn = { launchGoogleSignIn() }
+                            )
+                        }
+                    }
+                }
+            }
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        _mainViewModel?.startMeshService()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        _isUnlockedState?.value = false
+    }
+
+    fun requestRequiredPermissions(onResult: (() -> Unit)? = null) {
+        onPermissionsResultCallback = {
+            _mainViewModel?.startMeshService()
+            onResult?.invoke()
+        }
+        val permissions = mutableListOf<String>()
+
+        // Bluetooth Permissions (Android 12+)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_SCAN) != PackageManager.PERMISSION_GRANTED) {
+                permissions.add(Manifest.permission.BLUETOOTH_SCAN)
+            }
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+                permissions.add(Manifest.permission.BLUETOOTH_CONNECT)
+            }
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_ADVERTISE) != PackageManager.PERMISSION_GRANTED) {
+                permissions.add(Manifest.permission.BLUETOOTH_ADVERTISE)
+            }
+        }
+
+        // Location Permissions (required for BLE Scanning & Map Indexing)
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            permissions.add(Manifest.permission.ACCESS_FINE_LOCATION)
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            permissions.add(Manifest.permission.ACCESS_COARSE_LOCATION)
+        }
+
+        // Record Audio Permission (required for Voice Notes)
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            permissions.add(Manifest.permission.RECORD_AUDIO)
+        }
+
+        // Android 13+ Nearby WiFi & Notifications
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.NEARBY_WIFI_DEVICES) != PackageManager.PERMISSION_GRANTED) {
+                permissions.add(Manifest.permission.NEARBY_WIFI_DEVICES)
+            }
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                permissions.add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+
+        if (permissions.isNotEmpty()) {
+            permissionLauncher.launch(permissions.toTypedArray())
+        } else {
+            onResult?.invoke()
+            onPermissionsResultCallback = null
+        }
+    }
+
+    fun openAppSettings() {
+        try {
+            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.fromParts("package", packageName, null)
+            }
+            startActivity(intent)
+        } catch (_: Exception) {}
+    }
+}

@@ -1,0 +1,1055 @@
+package com.visentastudio.fichat.data.repository
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import com.visentastudio.fichat.data.bluetooth.BluetoothMeshManager
+import com.visentastudio.fichat.data.local.database.FiChatDatabase
+import com.visentastudio.fichat.data.local.entity.ContactEntity
+import com.visentastudio.fichat.data.local.entity.MessageEntity
+import com.visentastudio.fichat.data.local.entity.UserEntity
+import com.visentastudio.fichat.data.local.preference.UserPreferencesRepository
+import com.visentastudio.fichat.domain.model.MeshDevice
+import com.visentastudio.fichat.domain.model.MeshMessage
+import com.visentastudio.fichat.domain.model.MeshStatus
+import com.visentastudio.fichat.domain.model.MessageType
+import com.visentastudio.fichat.domain.model.UserProfile
+import com.visentastudio.fichat.domain.model.formatDisplayUid
+import com.visentastudio.fichat.domain.repository.MeshRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import java.util.UUID
+import kotlin.time.Duration.Companion.seconds
+
+class MeshRepositoryImpl(
+    private val context: Context,
+    private val db: FiChatDatabase,
+    private val preferencesRepository: UserPreferencesRepository,
+    private val meshManager: BluetoothMeshManager,
+    private val cloudRepository: CloudRepository? = null
+) : MeshRepository {
+
+    private val networkMonitor = NetworkMonitor(context)
+    private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private val deletedConversationsMap = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val deletedMessageIdsSet = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    private val cachedUserProfileState: StateFlow<UserProfile> = preferencesRepository.userProfileFlow.stateIn(
+        scope = scope,
+        started = SharingStarted.Eagerly,
+        initialValue = UserProfile("", "User", "@user")
+    )
+
+    init {
+        scope.launch {
+            preferencesRepository.userProfileFlow.collect { profile ->
+                meshManager.localDeviceId = profile.id
+            }
+        }
+        scope.launch {
+            preferencesRepository.meshBatteryModeFlow.collect { mode ->
+                meshManager.batteryMode = mode
+            }
+        }
+        scope.launch {
+            preferencesRepository.deletedMessageIdsFlow.collect { ids ->
+                deletedMessageIdsSet.addAll(ids)
+            }
+        }
+    }
+
+    override val messagesFlow: Flow<List<MeshMessage>> =
+        db.messageDao().getAllMessages().map { list ->
+            list.filter { !deletedMessageIdsSet.contains(it.id) }.map { it.toDomain() }
+        }
+
+    override val meshStatusState: StateFlow<MeshStatus> = meshManager.meshStatus
+
+    override val networkHardwareStatusFlow: StateFlow<com.visentastudio.fichat.domain.model.MeshHardwareStatus> = kotlinx.coroutines.flow.callbackFlow {
+        fun getStatus() = com.visentastudio.fichat.domain.model.MeshHardwareStatus(
+            isBluetoothEnabled = isBluetoothEnabled(),
+            isLocationEnabled = isLocationEnabled(),
+            hasPermissions = hasBluetoothPermissions() && hasLocationPermissions()
+        )
+        trySend(getStatus())
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                trySend(getStatus())
+            }
+        }
+        val filter = IntentFilter().apply {
+            addAction(android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED)
+            addAction(android.location.LocationManager.PROVIDERS_CHANGED_ACTION)
+            addAction(android.location.LocationManager.MODE_CHANGED_ACTION)
+        }
+        androidx.core.content.ContextCompat.registerReceiver(
+            context,
+            receiver,
+            filter,
+            androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        awaitClose {
+            try {
+                context.unregisterReceiver(receiver)
+            } catch (_: Exception) {}
+        }
+    }
+    .distinctUntilChanged()
+    .stateIn(scope, SharingStarted.WhileSubscribed(5000), com.visentastudio.fichat.domain.model.MeshHardwareStatus())
+
+    // Filter local BLE Mesh devices into connectedDevicesState
+    override val connectedDevicesState: StateFlow<List<MeshDevice>> = combine(
+        meshManager.connectedDevices,
+        db.meshDeviceDao().getAllDevices(),
+        preferencesRepository.userProfileFlow
+    ) { meshDevices, dbDevices, currentUser ->
+        val myId = currentUser.id.trim()
+        val myName = currentUser.name.lowercase().trim()
+        val myDisplayUid = com.visentastudio.fichat.domain.model.formatDisplayUid(myId)
+        
+        val dbDeviceMap = dbDevices.associateBy { it.id }
+
+        meshDevices.filter { dev ->
+            if (myId.isBlank()) true else {
+                val devDisplayUid = com.visentastudio.fichat.domain.model.formatDisplayUid(dev.id)
+                dev.id.trim() != myId &&
+                        devDisplayUid != myDisplayUid &&
+                        !dev.name.equals(myName, ignoreCase = true)
+            }
+        }.map { dev ->
+            val cached = dbDeviceMap[dev.id]
+            if (cached != null && cached.latitude != null && cached.longitude != null) {
+                dev.copy(latitude = cached.latitude, longitude = cached.longitude)
+            } else {
+                dev
+            }
+        }.sortedBy { it.id }
+    }
+    .distinctUntilChanged()
+    .stateIn(scope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    override val userProfileFlow: Flow<UserProfile> = preferencesRepository.userProfileFlow
+
+    override val pttAudioFlow: Flow<MeshMessage> = meshManager.pttAudioFlow
+
+    override val isOnboardingCompletedFlow: Flow<Boolean> = preferencesRepository.isOnboardingCompletedFlow
+
+    override val isCoachMarksCompletedFlow: Flow<Boolean> = preferencesRepository.isCoachMarksCompletedFlow
+
+    override suspend fun setCoachMarksCompleted(completed: Boolean) {
+        preferencesRepository.setCoachMarksCompleted(completed)
+    }
+
+    override val isPowerSaverEnabledFlow: Flow<Boolean> = preferencesRepository.isPowerSaverEnabledFlow
+
+    override val isPremiumFlow: Flow<Boolean> = preferencesRepository.isPremiumFlow
+
+    override suspend fun setPremium(isPremium: Boolean) {
+        preferencesRepository.setPremium(isPremium)
+    }
+
+    override val contactsFlow: Flow<List<ContactEntity>> = db.contactDao().getAllContacts()
+
+    override val allRawContactsFlow: Flow<List<ContactEntity>> = db.contactDao().getAllContactEntitiesFlow()
+
+    override val pendingFriendRequestsFlow: Flow<List<ContactEntity>> = db.contactDao().getPendingFriendRequests()
+
+    override val pendingOutgoingRequestsFlow: Flow<List<ContactEntity>> = db.contactDao().getPendingOutgoingRequests()
+
+    override val blockedContactsFlow: Flow<List<ContactEntity>> = db.contactDao().getBlockedContacts()
+
+    override val appLockEnabledFlow: Flow<Boolean> = preferencesRepository.appLockEnabledFlow
+    override val darkModePrefFlow: Flow<String> = preferencesRepository.darkModePrefFlow
+    override val notifPublicEnabledFlow: Flow<Boolean> = preferencesRepository.notifPublicEnabledFlow
+    override val notifPrivateEnabledFlow: Flow<Boolean> = preferencesRepository.notifPrivateEnabledFlow
+    override val notifSoundEnabledFlow: Flow<Boolean> = preferencesRepository.notifSoundEnabledFlow
+
+    override val meshTransmitPowerFlow: Flow<String> = preferencesRepository.meshTransmitPowerFlow
+    override val meshBatteryModeFlow: Flow<String> = preferencesRepository.meshBatteryModeFlow
+    override val autoResponderMessageFlow: Flow<String?> = preferencesRepository.autoResponderMessageFlow
+    override val autoGpsBroadcastFlow: Flow<Boolean> = preferencesRepository.autoGpsBroadcastFlow
+    override val showOnMapEnabledFlow: Flow<Boolean> = preferencesRepository.showOnMapEnabledFlow
+    override val gpsIntervalMinutesFlow: Flow<Int> = preferencesRepository.gpsIntervalMinutesFlow
+    override val messageExpirationDaysFlow: Flow<Int> = preferencesRepository.messageExpirationDaysFlow
+    override val pinnedChatPartnerIdsFlow: Flow<Set<String>> = preferencesRepository.pinnedChatPartnerIdsFlow
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    override fun getPrivateMessagesFlow(contactId: String): Flow<List<MeshMessage>> {
+        return userProfileFlow.flatMapLatest { user ->
+            if (user.id.isBlank()) {
+                flowOf(emptyList())
+            } else {
+                val myDisplayUid = formatDisplayUid(user.id)
+                val contactDisplayUid = formatDisplayUid(contactId)
+                db.messageDao().getPrivateMessages(
+                    myId = user.id,
+                    contactId = contactId,
+                    myAltId = myDisplayUid,
+                    contactAltId = contactDisplayUid
+                ).map { list ->
+                    list.map { it.toDomain() }
+                        .filter {
+                            it.type != MessageType.WALKIE_TALKIE &&
+                            !it.content.startsWith("PTT_FRAME:") &&
+                            !it.content.startsWith("DELETE_MSG:") &&
+                            !it.content.startsWith("REACTION")
+                        }
+                }
+            }
+        }
+    }
+
+    init {
+        // Purge historical control messages on startup
+        scope.launch {
+            try {
+                db.messageDao().purgeControlMessages()
+            } catch (_: Exception) {}
+        }
+
+        // Observe incoming BLE mesh messages and save to Room
+        scope.launch {
+            meshManager.incomingMessages.collect { meshMessage ->
+                saveIncomingMessageToLocalDb(meshMessage)
+
+                // Critical SOS Alarm Trigger
+                if (meshMessage.isCriticalSos && meshMessage.type == MessageType.SOS_BEACON) {
+                    playCriticalSosAlarm()
+                }
+
+                // Auto-Responder logic
+                val currentUser = cachedUserProfileState.value
+                val isRecipientMe = meshMessage.recipientId == currentUser.id
+                if (isRecipientMe && meshMessage.type == MessageType.TEXT && !meshMessage.content.startsWith("[Auto-Reply]")) {
+                    val autoReplyContent = autoResponderMessageFlow.first()
+                    if (!autoReplyContent.isNullOrBlank()) {
+                        scope.launch {
+                            delay(2000) // Small delay before auto-reply
+                            sendMessage(
+                                content = "[Auto-Reply] $autoReplyContent",
+                                recipientId = meshMessage.senderId,
+                                replyToMessage = meshMessage
+                            )
+                        }
+                    }
+                }
+
+                // Process Live Location Updates
+                if (meshMessage.type == MessageType.LOCATION && meshMessage.latitude != null && meshMessage.longitude != null) {
+                    val existingDevice = db.meshDeviceDao().getMeshDeviceById(meshMessage.senderId)
+                    if (existingDevice != null) {
+                        db.meshDeviceDao().insertOrUpdateDevice(
+                            existingDevice.copy(
+                                latitude = meshMessage.latitude,
+                                longitude = meshMessage.longitude,
+                                lastSeen = meshMessage.timestamp
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
+        // Observe incoming Public Cloud messages (long-distance internet) and save to Room
+        scope.launch {
+            try {
+                cloudRepository?.getCloudMessagesFlow()?.collect { cloudMsgs ->
+                    cloudMsgs.forEach { cloudMsg ->
+                        if (cloudMsg.recipientId.isNullOrBlank()) {
+                            saveIncomingMessageToLocalDb(cloudMsg)
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                android.util.Log.e("MeshRepositoryImpl", "Error observing public cloud messages", e)
+            }
+        }
+
+        // Observe incoming Private Cloud messages (long-distance internet) and save to Room
+        scope.launch {
+            try {
+                cloudRepository?.getPrivateCloudMessagesFlow()?.collect { cloudMsgs ->
+                    cloudMsgs.forEach { cloudMsg ->
+                        if (!cloudMsg.recipientId.isNullOrBlank()) {
+                            saveIncomingMessageToLocalDb(cloudMsg)
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                android.util.Log.e("MeshRepositoryImpl", "Error observing private cloud messages", e)
+            }
+        }
+
+        // Update BLE Self Identity
+        scope.launch {
+            userProfileFlow.collect { currentUser ->
+                if (currentUser.id.isNotBlank()) {
+                    meshManager.updateSelfIdentity(currentUser.id, currentUser.name)
+                }
+            }
+        }
+
+        // Observe deleted conversations map
+        scope.launch {
+            preferencesRepository.deletedConversationsMapFlow.collect { map ->
+                deletedConversationsMap.clear()
+                deletedConversationsMap.putAll(map)
+            }
+        }
+
+        // Cleanup Expired Messages Periodically
+        scope.launch {
+            while (true) {
+                try {
+                    val days = messageExpirationDaysFlow.first()
+                    if (days > 0) {
+                        val maxAgeMillis = days * 24L * 60L * 60L * 1000L
+                        db.messageDao().deleteExpiredMessages(System.currentTimeMillis(), maxAgeMillis)
+                    }
+                } catch (_: Exception) {}
+                delay(60.seconds)
+            }
+        }
+
+        // Location Broadcasting
+        scope.launch {
+            autoGpsBroadcastFlow.combine(gpsIntervalMinutesFlow) { auto, interval ->
+                Pair(auto, interval)
+            }.collect { (auto, interval) ->
+                // It's a simple loop, but collect will get called on every preference change.
+                // It will cancel the previous suspension (delay) and restart.
+                while (auto && isLocationEnabled() && hasLocationPermissions()) {
+                    delay((interval * 60 * 1000).toLong())
+                    broadcastCurrentLocation()
+                }
+            }
+        }
+    }
+
+    private fun playCriticalSosAlarm() {
+        try {
+            val alarmUri = android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_ALARM)
+            val ringtone = android.media.RingtoneManager.getRingtone(context, alarmUri)
+            if (ringtone != null && !ringtone.isPlaying) {
+                ringtone.play()
+                // Auto stop after 10 seconds to avoid infinite ringing if user doesn't notice
+                scope.launch {
+                    delay(10000)
+                    if (ringtone.isPlaying) ringtone.stop()
+                }
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    private suspend fun saveIncomingMessageToLocalDb(meshMessage: MeshMessage) {
+        if (deletedMessageIdsSet.contains(meshMessage.id)) {
+            return
+        }
+
+        val currentUser = userProfileFlow.first()
+
+        // Check if sender is blocked
+        val senderContact = db.contactDao().getContactById(meshMessage.senderId)
+        if (senderContact?.isBlocked == true) {
+            return
+        }
+
+        // Handle incoming Delete Message Command
+        if (meshMessage.type == MessageType.SYSTEM && meshMessage.content.startsWith("DELETE_MSG:")) {
+            val targetMsgId = meshMessage.content.removePrefix("DELETE_MSG:").trim()
+            if (targetMsgId.isNotBlank()) {
+                deletedMessageIdsSet.add(targetMsgId)
+                scope.launch {
+                    preferencesRepository.recordDeletedMessageId(targetMsgId)
+                }
+                db.messageDao().deleteMessageById(targetMsgId)
+            }
+            return
+        }
+
+        // Handle incoming Delivery Receipt (Read ACK)
+        if (meshMessage.type == MessageType.SYSTEM && meshMessage.content.startsWith("READ_ACK:")) {
+            val targetMsgId = meshMessage.content.removePrefix("READ_ACK:").trim()
+            if (targetMsgId.isNotBlank()) {
+                val existing = db.messageDao().getMessageById(targetMsgId)
+                if (existing != null && existing.seenTimestamp == null) {
+                    db.messageDao().markMessageAsSeen(targetMsgId, meshMessage.timestamp)
+                }
+            }
+            return
+        }
+
+        // Handle incoming Decline Friend Command
+        if (meshMessage.type == MessageType.SYSTEM && meshMessage.content.startsWith("DECLINE_FRIEND:")) {
+            val contactId = meshMessage.senderId
+            if (contactId.isNotBlank()) {
+                db.contactDao().deleteContactById(contactId)
+            }
+            return
+        }
+
+        // Handle incoming Name Update / Identity Command
+        if (meshMessage.type == MessageType.SYSTEM && meshMessage.content.startsWith("NAME_UPDATE:")) {
+            val newName = meshMessage.content.removePrefix("NAME_UPDATE:").trim()
+            val senderId = meshMessage.senderId
+            if (senderId.isNotBlank() && newName.isNotBlank()) {
+                val existingContact = db.contactDao().getContactById(senderId)
+                if (existingContact != null && existingContact.name != newName) {
+                    val updated = existingContact.copy(
+                        name = newName,
+                        username = "@${newName.lowercase().replace(" ", "_")}"
+                    )
+                    db.contactDao().insertOrUpdateContact(updated)
+                }
+            }
+            return
+        }
+
+        // Handle incoming Automated Location Update Command (For Map Updates, not Chat)
+        if (meshMessage.type == MessageType.SYSTEM && meshMessage.content.startsWith("LOCATION_UPDATE:")) {
+            val senderId = meshMessage.senderId
+            if (senderId.isNotBlank() && meshMessage.latitude != null && meshMessage.longitude != null) {
+                val existingDevice = db.meshDeviceDao().getMeshDeviceById(senderId)
+                if (existingDevice != null) {
+                    db.meshDeviceDao().insertOrUpdateDevice(
+                        existingDevice.copy(
+                            latitude = meshMessage.latitude,
+                            longitude = meshMessage.longitude,
+                            lastSeen = meshMessage.timestamp
+                        )
+                    )
+                }
+            }
+            return
+        }
+
+        // Discard messages from conversations that were deleted by user before this message's timestamp
+        val partnerId = if (meshMessage.senderId == currentUser.id) meshMessage.recipientId else meshMessage.senderId
+        if (!partnerId.isNullOrBlank()) {
+            val deletedAt = deletedConversationsMap[partnerId]
+            if (deletedAt != null && meshMessage.timestamp <= deletedAt) {
+                return
+            }
+        }
+
+        val isRecipientMe = !meshMessage.recipientId.isNullOrBlank() && meshMessage.recipientId == currentUser.id
+
+        // Handle incoming Friend Request
+        if (meshMessage.type == MessageType.FRIEND_REQUEST && isRecipientMe) {
+            val existing = db.contactDao().getContactById(meshMessage.senderId)
+            if (existing == null || existing.isPendingRequest) {
+                val contact = ContactEntity(
+                    id = meshMessage.senderId,
+                    name = meshMessage.senderName,
+                    username = "@${meshMessage.senderName.lowercase().replace(" ", "_")}",
+                    lastSeenTimestamp = System.currentTimeMillis(),
+                    isPendingRequest = true,
+                    isOutgoingRequest = false,
+                    photoUrl = meshMessage.senderPhotoUrl ?: existing?.photoUrl
+                )
+                db.contactDao().insertOrUpdateContact(contact)
+            }
+            return
+        }
+
+        // Handle incoming Friend Accept
+        if (meshMessage.type == MessageType.FRIEND_ACCEPT && isRecipientMe) {
+            val existing = db.contactDao().getContactById(meshMessage.senderId)
+            val updated = if (existing != null) {
+                existing.copy(
+                    isPendingRequest = false,
+                    isOutgoingRequest = false,
+                    name = if (meshMessage.senderName.isNotBlank() && meshMessage.senderName != "User") meshMessage.senderName else existing.name,
+                    photoUrl = meshMessage.senderPhotoUrl ?: existing.photoUrl
+                )
+            } else {
+                val pendingOutList = db.contactDao().getPendingOutgoingRequestsList()
+                val matched = pendingOutList.find { it.id == meshMessage.senderId } ?: ContactEntity(
+                    id = meshMessage.senderId,
+                    name = meshMessage.senderName,
+                    username = "@${meshMessage.senderName.lowercase().replace(" ", "_")}",
+                    lastSeenTimestamp = System.currentTimeMillis(),
+                    isPendingRequest = false,
+                    isOutgoingRequest = false,
+                    photoUrl = meshMessage.senderPhotoUrl
+                )
+                matched.copy(
+                    id = meshMessage.senderId,
+                    name = meshMessage.senderName,
+                    isPendingRequest = false,
+                    isOutgoingRequest = false,
+                    photoUrl = meshMessage.senderPhotoUrl ?: matched.photoUrl
+                )
+            }
+            db.contactDao().insertOrUpdateContact(updated)
+            return
+        }
+
+        // Private message isolation check (Store and Forward Relay logic)
+        val isPrivateMessage = !meshMessage.recipientId.isNullOrBlank() || meshMessage.type == MessageType.PRIVATE_ENCRYPTED
+        if (isPrivateMessage && currentUser.id.isNotBlank()) {
+            val myUid = currentUser.id.trim()
+            val myShortUid = formatDisplayUid(myUid)
+            val recipient = (meshMessage.recipientId ?: "").trim()
+            val recipientShortUid = formatDisplayUid(recipient)
+            val sender = meshMessage.senderId.trim()
+            val senderShortUid = formatDisplayUid(sender)
+
+            val isForMe = recipient.isEmpty() || recipient == myUid || recipientShortUid == myShortUid || sender == myUid || senderShortUid == myShortUid
+            if (!isForMe) {
+                // If it's not for us, we DO NOT save it to the local UI database.
+                // However, MeshMessageRouter has already forwarded it via BLE if TTL > 1.
+                // This acts as the "Relay Node" for true mesh networking!
+                return
+            }
+        }
+
+        // Auto-create / Auto-heal contact for direct messages (No friend request approvals required!)
+        if (meshMessage.senderId != currentUser.id && meshMessage.senderId.isNotBlank()) {
+            val contactName = if (meshMessage.senderName.isNotBlank() && meshMessage.senderName != "User") meshMessage.senderName else "FiChat User"
+            val contactToSave = senderContact?.copy(
+                name = contactName,
+                username = "@${contactName.lowercase().replace(" ", "_")}",
+                isPendingRequest = false,
+                isOutgoingRequest = false
+            ) ?: ContactEntity(
+                id = meshMessage.senderId,
+                name = contactName,
+                username = "@${contactName.lowercase().replace(" ", "_")}",
+                lastSeenTimestamp = meshMessage.timestamp,
+                isPendingRequest = false,
+                isOutgoingRequest = false,
+                photoUrl = meshMessage.senderPhotoUrl
+            )
+            db.contactDao().insertOrUpdateContact(contactToSave)
+        }
+
+        if (db.messageDao().exists(meshMessage.id)) {
+            val existing = db.messageDao().getMessageById(meshMessage.id)
+            if (existing != null) {
+                val incomingReactions = MessageEntity.serializeReactions(meshMessage.reactions)
+                if (existing.reactionsJson != incomingReactions) {
+                    db.messageDao().updateMessageReactions(meshMessage.id, incomingReactions)
+                }
+            }
+            return
+        }
+
+        val maxTsInDb = db.messageDao().getLatestTimestamp() ?: 0L
+        val now = System.currentTimeMillis()
+        val validMaxTs = if (maxTsInDb <= now + 60_000L) maxTsInDb else now
+        val safeTs = if (meshMessage.senderId != currentUser.id && meshMessage.timestamp <= validMaxTs) {
+            validMaxTs + 1L
+        } else {
+            meshMessage.timestamp
+        }
+
+        val safeMessage = meshMessage.copy(timestamp = safeTs)
+        db.messageDao().insertMessage(MessageEntity.fromDomain(safeMessage))
+
+        // Trigger WhatsApp-style heads-up notification for incoming messages
+        if (safeMessage.senderId != currentUser.id && safeMessage.type != MessageType.SYSTEM && safeMessage.type != MessageType.ROUTING_PING) {
+            try {
+                val notifPublicEnabled = preferencesRepository.notifPublicEnabledFlow.first()
+                val notifPrivateEnabled = preferencesRepository.notifPrivateEnabledFlow.first()
+                val notifSoundEnabled = preferencesRepository.notifSoundEnabledFlow.first()
+
+                val isPrivate = !safeMessage.recipientId.isNullOrBlank() || safeMessage.type == MessageType.PRIVATE_ENCRYPTED
+                val isAllowed = if (isPrivate) notifPrivateEnabled else notifPublicEnabled
+
+                com.visentastudio.fichat.data.notification.ChatNotificationHelper.showIncomingMessageNotification(
+                    context = context,
+                    message = safeMessage,
+                    currentUserId = currentUser.id,
+                    notifEnabled = isAllowed,
+                    soundEnabled = notifSoundEnabled
+                )
+            } catch (e: Exception) {
+                android.util.Log.e("MeshRepositoryImpl", "Error triggering notification", e)
+            }
+        }
+    }
+
+    override suspend fun sendMessage(
+        content: String,
+        replyToMessage: MeshMessage?,
+        type: MessageType,
+        isCloud: Boolean,
+        recipientId: String?,
+        isSelfDestruct: Boolean,
+        isCriticalSos: Boolean
+    ): MeshMessage {
+        val user = cachedUserProfileState.value.takeIf { it.id.isNotBlank() } ?: userProfileFlow.first()
+        val currentTs = System.currentTimeMillis()
+        val finalTs = if (replyToMessage != null && currentTs <= replyToMessage.timestamp) {
+            replyToMessage.timestamp + 1000L
+        } else {
+            currentTs
+        }
+
+        val isOnline = networkMonitor.isOnline.value
+
+        val newMessage = MeshMessage(
+            id = UUID.randomUUID().toString(),
+            senderId = user.id,
+            senderName = user.name,
+            content = content,
+            timestamp = finalTs,
+            type = type,
+            recipientId = recipientId,
+            replyToId = replyToMessage?.id,
+            replyToSenderName = replyToMessage?.senderName?.ifBlank { null } ?: if (replyToMessage != null) "Pengguna" else null,
+            replyToContent = replyToMessage?.content,
+            isSelfDestruct = isSelfDestruct,
+            senderPhotoUrl = user.photoUrl,
+            isCloud = isCloud,
+            isCriticalSos = isCriticalSos
+        )
+
+        // Save locally & broadcast via BLE Mesh
+        db.messageDao().insertMessage(MessageEntity.fromDomain(newMessage))
+        meshManager.sendMessage(newMessage)
+
+        // Only send to Cloud if explicitly requested as a Cloud message (isCloud == true)
+        if (isCloud && isOnline && cloudRepository != null) {
+            scope.launch {
+                try {
+                    cloudRepository.sendCloudMessage(newMessage)
+                } catch (_: Exception) {}
+            }
+        }
+
+        return newMessage
+    }
+
+    override suspend fun sendVoiceNote(
+        base64Audio: String,
+        replyToMessage: MeshMessage?,
+        recipientId: String?,
+        isSelfDestruct: Boolean
+    ): MeshMessage {
+        val user = userProfileFlow.first()
+        val currentTs = System.currentTimeMillis()
+        val finalTs = if (replyToMessage != null && currentTs <= replyToMessage.timestamp) {
+            replyToMessage.timestamp + 1000L
+        } else {
+            currentTs
+        }
+
+        val newMessage = MeshMessage(
+            id = UUID.randomUUID().toString(),
+            senderId = user.id,
+            senderName = user.name,
+            content = base64Audio,
+            timestamp = finalTs,
+            type = MessageType.AUDIO_VOICE_NOTE,
+            recipientId = recipientId,
+            replyToId = replyToMessage?.id,
+            replyToSenderName = replyToMessage?.senderName?.ifBlank { null } ?: if (replyToMessage != null) "Pengguna" else null,
+            replyToContent = replyToMessage?.content,
+            isSelfDestruct = isSelfDestruct,
+            senderPhotoUrl = user.photoUrl,
+            isCloud = false
+        )
+
+        db.messageDao().insertMessage(MessageEntity.fromDomain(newMessage))
+        meshManager.sendMessage(newMessage)
+
+        return newMessage
+    }
+
+    override fun sendPttAudioFrame(
+        content: String,
+        senderId: String,
+        senderName: String
+    ): MeshMessage {
+        val newMessage = MeshMessage(
+            id = UUID.randomUUID().toString(),
+            senderId = senderId,
+            senderName = senderName,
+            content = content,
+            timestamp = System.currentTimeMillis(),
+            type = MessageType.WALKIE_TALKIE
+        )
+
+        meshManager.sendPttAudioFrame(newMessage)
+
+        if (networkMonitor.isOnline.value && cloudRepository != null) {
+            scope.launch {
+                try {
+                    cloudRepository.sendCloudMessage(newMessage)
+                } catch (_: Exception) {}
+            }
+        }
+
+        return newMessage
+    }
+
+    override suspend fun sendLocationMessage(recipientId: String?) {
+        if (!hasLocationPermissions() || !isLocationEnabled()) return
+        try {
+            val fusedLocationClient = com.google.android.gms.location.LocationServices.getFusedLocationProviderClient(context)
+            fusedLocationClient.lastLocation.addOnSuccessListener { location ->
+                if (location != null) {
+                    scope.launch {
+                        val content = "LAT:${location.latitude}|LON:${location.longitude}"
+                        val user = cachedUserProfileState.value.takeIf { it.id.isNotBlank() } ?: userProfileFlow.first()
+                        val newMessage = MeshMessage(
+                            id = UUID.randomUUID().toString(),
+                            senderId = user.id,
+                            senderName = user.name,
+                            content = content,
+                            timestamp = System.currentTimeMillis(),
+                            type = MessageType.LOCATION,
+                            recipientId = recipientId,
+                            latitude = location.latitude,
+                            longitude = location.longitude
+                        )
+                        db.messageDao().insertMessage(MessageEntity.fromDomain(newMessage))
+                        meshManager.sendMessage(newMessage)
+                    }
+                }
+            }
+        } catch (_: SecurityException) {}
+    }
+
+    override suspend fun markMessageAsSeen(messageId: String) {
+        val message = db.messageDao().getMessageById(messageId)
+        if (message != null && message.seenTimestamp == null) {
+            val now = System.currentTimeMillis()
+            db.messageDao().markMessageAsSeen(messageId, now)
+            
+            // Broadcast Delivery Receipt (Read ACK) back to sender over Mesh
+            val user = userProfileFlow.first()
+            if (message.senderId != user.id) {
+                val ackMsg = MeshMessage(
+                    id = UUID.randomUUID().toString(),
+                    senderId = user.id,
+                    senderName = user.name,
+                    content = "READ_ACK:$messageId",
+                    timestamp = now,
+                    type = MessageType.SYSTEM,
+                    recipientId = message.senderId // Route directly back to original sender
+                )
+                meshManager.sendMessage(ackMsg)
+            }
+        }
+    }
+
+    override suspend fun markConversationAsSeen(partnerId: String) {
+        val now = System.currentTimeMillis()
+        db.messageDao().markConversationAsSeen(partnerId, now)
+    }
+
+    override suspend fun togglePinChat(partnerId: String) {
+        preferencesRepository.togglePinChat(partnerId)
+    }
+
+    override suspend fun deleteMessage(messageId: String) {
+        deleteMessageForMe(messageId)
+    }
+
+    override suspend fun deleteMessageForMe(messageId: String) {
+        deletedMessageIdsSet.add(messageId)
+        preferencesRepository.recordDeletedMessageId(messageId)
+        db.messageDao().deleteMessageById(messageId)
+        cloudRepository?.deletePrivateCloudMessage(messageId)
+    }
+
+    override suspend fun deleteMessageForEveryone(messageId: String) {
+        val user = userProfileFlow.first()
+        val messageEntity = db.messageDao().getMessageById(messageId)
+        val recipientId = messageEntity?.recipientId
+
+        deletedMessageIdsSet.add(messageId)
+        preferencesRepository.recordDeletedMessageId(messageId)
+        db.messageDao().deleteMessageById(messageId)
+        cloudRepository?.deletePrivateCloudMessage(messageId)
+
+        val controlMsg = MeshMessage(
+            id = UUID.randomUUID().toString(),
+            senderId = user.id,
+            senderName = user.name,
+            content = "DELETE_MSG:$messageId",
+            timestamp = System.currentTimeMillis(),
+            type = MessageType.SYSTEM,
+            recipientId = recipientId
+        )
+        meshManager.sendMessage(controlMsg)
+    }
+
+    override suspend fun deletePrivateConversation(contactId: String) {
+        val user = userProfileFlow.first()
+        val now = System.currentTimeMillis()
+        preferencesRepository.recordDeletedConversation(contactId, now)
+        deletedConversationsMap[contactId] = now
+
+        db.messageDao().deletePrivateConversation(
+            myId = user.id,
+            contactId = contactId
+        )
+        cloudRepository?.deletePrivateCloudConversation(user.id, contactId)
+    }
+
+    override suspend fun checkUsernameAvailable(username: String): Boolean {
+        return true
+    }
+
+    override suspend fun clearPublicMessages() {
+        db.messageDao().clearPublicMessages()
+    }
+
+    override suspend fun clearAllMessages() {
+        db.messageDao().deleteAllMessages()
+    }
+
+    override suspend fun panicWipeData() {
+        // Clear all messages
+        db.messageDao().deleteAllMessages()
+        // Clear all contacts
+        db.contactDao().deleteAllContacts()
+        // Clear all cached mesh devices
+        meshManager.stopMeshService()
+        // Reset preferences (Settings)
+        preferencesRepository.clearAllPreferences()
+        // Restart the mesh service to get a fresh identity
+        meshManager.startMeshService()
+    }
+
+    override suspend fun updateUserProfile(name: String, username: String, photoUrl: String?, userId: String?) {
+        val oldUser = userProfileFlow.first()
+        val cleanName = name.trim().ifBlank { "User_${oldUser.id.takeLast(4)}" }
+        val formattedUsername = if (username.isBlank()) "@user_${oldUser.id.takeLast(4).lowercase()}" else if (username.startsWith("@")) username.trim() else "@${username.trim()}"
+
+        preferencesRepository.saveUserProfile(cleanName, formattedUsername, photoUrl, userId)
+
+        val user = userProfileFlow.first()
+        db.userDao().saveUserProfile(
+            UserEntity(
+                id = user.id,
+                name = cleanName,
+                username = formattedUsername
+            )
+        )
+        meshManager.updateSelfIdentity(user.id, cleanName)
+    }
+
+    override suspend fun setOnboardingCompleted(completed: Boolean) {
+        preferencesRepository.setOnboardingCompleted(completed)
+    }
+
+    override suspend fun setPowerSaverEnabled(enabled: Boolean) {
+        preferencesRepository.setPowerSaverEnabled(enabled)
+    }
+
+    override suspend fun setAppLockEnabled(enabled: Boolean) {
+        preferencesRepository.setAppLockEnabled(enabled)
+    }
+
+    override suspend fun setDarkModePref(pref: String) {
+        preferencesRepository.setDarkModePref(pref)
+    }
+
+    override suspend fun setNotifPublicEnabled(enabled: Boolean) {
+        preferencesRepository.setNotifPublicEnabled(enabled)
+    }
+
+    override suspend fun setNotifPrivateEnabled(enabled: Boolean) {
+        preferencesRepository.setNotifPrivateEnabled(enabled)
+    }
+
+    override suspend fun setNotifSoundEnabled(enabled: Boolean) {
+        preferencesRepository.setNotifSoundEnabled(enabled)
+    }
+
+    override suspend fun setMeshTransmitPower(power: String) {
+        preferencesRepository.setMeshTransmitPower(power)
+    }
+
+    override suspend fun setMeshBatteryMode(mode: String) {
+        preferencesRepository.setMeshBatteryMode(mode)
+    }
+
+    override suspend fun setAutoResponderMessage(message: String?) {
+        preferencesRepository.setAutoResponderMessage(message)
+    }
+
+    override suspend fun setAutoGpsBroadcast(enabled: Boolean) {
+        preferencesRepository.setAutoGpsBroadcast(enabled)
+    }
+
+    override suspend fun setShowOnMapEnabled(enabled: Boolean) {
+        preferencesRepository.setShowOnMapEnabled(enabled)
+    }
+
+    override suspend fun setGpsIntervalMinutes(minutes: Int) {
+        preferencesRepository.setGpsIntervalMinutes(minutes)
+    }
+
+    override suspend fun setMessageExpirationDays(days: Int) {
+        preferencesRepository.setMessageExpirationDays(days)
+    }
+
+    override suspend fun saveContact(contact: ContactEntity) {
+        db.contactDao().insertOrUpdateContact(contact)
+    }
+
+    override suspend fun sendFriendRequest(targetUserId: String, targetUserName: String, targetPhotoUrl: String?) {
+        val user = userProfileFlow.first()
+        if (targetUserId.isBlank() || targetUserId == user.id) return
+
+        val contact = ContactEntity(
+            id = targetUserId,
+            name = targetUserName,
+            username = "@${targetUserName.lowercase().replace(" ", "_")}",
+            lastSeenTimestamp = System.currentTimeMillis(),
+            isPendingRequest = false,
+            isOutgoingRequest = false,
+            photoUrl = targetPhotoUrl
+        )
+        db.contactDao().insertOrUpdateContact(contact)
+    }
+
+    override suspend fun acceptFriendRequest(contactId: String) {
+        db.contactDao().acceptPendingRequest(contactId)
+
+        val existing = db.contactDao().getContactById(contactId)
+        val updated = if (existing != null) {
+            existing.copy(isPendingRequest = false, isOutgoingRequest = false)
+        } else {
+            ContactEntity(
+                id = contactId,
+                name = "User_${contactId.takeLast(4)}",
+                username = "@user_${contactId.takeLast(4).lowercase()}",
+                isPendingRequest = false,
+                isOutgoingRequest = false
+            )
+        }
+        db.contactDao().insertOrUpdateContact(updated)
+
+        sendMessage(
+            content = "Friend Request Accepted",
+            type = MessageType.FRIEND_ACCEPT,
+            recipientId = contactId
+        )
+    }
+
+    override suspend fun declineFriendRequest(contactId: String) {
+        val user = userProfileFlow.first()
+        db.contactDao().deleteContactById(contactId)
+
+        val controlMsg = MeshMessage(
+            id = UUID.randomUUID().toString(),
+            senderId = user.id,
+            senderName = user.name,
+            content = "DECLINE_FRIEND:$contactId",
+            timestamp = System.currentTimeMillis(),
+            type = MessageType.SYSTEM,
+            recipientId = contactId
+        )
+        meshManager.sendMessage(controlMsg)
+    }
+
+    override suspend fun deleteContact(contactId: String) {
+        db.contactDao().deleteContactById(contactId)
+    }
+
+    override suspend fun blockContact(contactId: String) {
+        val user = userProfileFlow.first()
+        val existing = db.contactDao().getContactById(contactId)
+        if (existing != null) {
+            db.contactDao().setContactBlockedStatus(contactId, true)
+        } else {
+            val blocked = ContactEntity(
+                id = contactId,
+                name = "User ${contactId.take(4)}",
+                username = "@user_${contactId.take(4)}",
+                isBlocked = true
+            )
+            db.contactDao().insertOrUpdateContact(blocked)
+        }
+        db.messageDao().deletePrivateConversation(user.id, contactId)
+    }
+
+    override suspend fun unblockContact(contactId: String) {
+        db.contactDao().setContactBlockedStatus(contactId, false)
+    }
+
+    override suspend fun getContact(contactId: String): ContactEntity? {
+        return db.contactDao().getContactById(contactId)
+    }
+
+    override fun startMeshService() {
+        meshManager.startMeshService()
+    }
+
+    override fun stopMeshService() {
+        meshManager.stopMeshService()
+    }
+
+    override fun isBluetoothEnabled(): Boolean {
+        val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE) as? android.bluetooth.BluetoothManager)?.adapter
+        return adapter?.isEnabled == true
+    }
+
+    override fun isLocationEnabled(): Boolean {
+        val locationManager = context.getSystemService(Context.LOCATION_SERVICE) as? android.location.LocationManager ?: return false
+        return locationManager.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER) ||
+                locationManager.isProviderEnabled(android.location.LocationManager.NETWORK_PROVIDER)
+    }
+
+    override fun hasBluetoothPermissions(): Boolean {
+        return meshManager.hasPermissions()
+    }
+
+    private fun hasLocationPermissions(): Boolean {
+        return androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED ||
+               androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.ACCESS_COARSE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
+    }
+
+    private suspend fun broadcastCurrentLocation() {
+        if (!hasLocationPermissions() || !isLocationEnabled()) return
+        try {
+            val fusedLocationClient = com.google.android.gms.location.LocationServices.getFusedLocationProviderClient(context)
+            fusedLocationClient.lastLocation.addOnSuccessListener { location ->
+                if (location != null) {
+                    scope.launch {
+                        val content = "LOCATION_UPDATE:LAT:${location.latitude}|LON:${location.longitude}"
+                        val user = cachedUserProfileState.value.takeIf { it.id.isNotBlank() } ?: userProfileFlow.first()
+                        val updateMsg = MeshMessage(
+                            id = UUID.randomUUID().toString(),
+                            senderId = user.id,
+                            senderName = user.name,
+                            content = content,
+                            timestamp = System.currentTimeMillis(),
+                            type = MessageType.SYSTEM,
+                            latitude = location.latitude,
+                            longitude = location.longitude
+                        )
+                        // Broadcast location update over BLE Mesh without storing as a chat message in Room DB
+                        meshManager.sendMessage(updateMsg)
+                    }
+                }
+            }
+        } catch (_: SecurityException) {}
+    }
+}

@@ -1,0 +1,197 @@
+package com.visentastudio.fichat.ui.components
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.visentastudio.fichat.ui.navigation.BottomNavItem
+import com.visentastudio.fichat.ui.theme.FiBorder
+import com.visentastudio.fichat.ui.theme.FiPrimary
+import com.visentastudio.fichat.ui.theme.FiSecondaryText
+import com.visentastudio.fichat.ui.theme.FiSurface
+
+@Composable
+fun FiChatBottomNavigation(
+    currentRoute: String,
+    onItemSelected: (BottomNavItem) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val activeColor = FiPrimary
+
+    // Apple Liquid Glass Floating Navigation Bar (Monochrome Gray & White Aesthetic)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .shadow(
+                    elevation = 16.dp,
+                    shape = RoundedCornerShape(32.dp),
+                    spotColor = Color.Black.copy(alpha = 0.25f)
+                )
+                .clip(RoundedCornerShape(32.dp))
+                .border(
+                    width = 1.dp,
+                    brush = Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.55f),
+                            FiBorder.copy(alpha = 0.30f),
+                            activeColor.copy(alpha = 0.15f)
+                        )
+                    ),
+                    shape = RoundedCornerShape(32.dp)
+                ),
+            color = FiSurface.copy(alpha = 0.82f)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.White.copy(alpha = 0.12f),
+                                Color.Transparent
+                            )
+                        )
+                    )
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceAround,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    BottomNavItem.items.forEach { item ->
+                        val selected = currentRoute == item.route
+
+                        // Fast Snappy Scale for Tab Item
+                        val scaleState by animateFloatAsState(
+                            targetValue = if (selected) 1.04f else 1.0f,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                stiffness = Spring.StiffnessHigh
+                            ),
+                            label = "liquidScale"
+                        )
+
+                        val itemColor by animateColorAsState(
+                            targetValue = if (selected) activeColor else FiSecondaryText,
+                            animationSpec = tween(durationMillis = 100),
+                            label = "itemColor"
+                        )
+
+                        // Liquid Glass Lens Capsule (Monochrome Gray & White)
+                        Box(
+                            modifier = Modifier
+                                .scale(scaleState)
+                                .clip(RoundedCornerShape(22.dp))
+                                .background(
+                                    if (selected) {
+                                        Brush.verticalGradient(
+                                            listOf(
+                                                activeColor.copy(alpha = 0.16f),
+                                                activeColor.copy(alpha = 0.05f)
+                                            )
+                                        )
+                                    } else {
+                                        Brush.verticalGradient(
+                                            listOf(Color.Transparent, Color.Transparent)
+                                        )
+                                    }
+                                )
+                                .border(
+                                    width = if (selected) 1.dp else 0.dp,
+                                    brush = if (selected) {
+                                        Brush.verticalGradient(
+                                            listOf(
+                                                Color.White.copy(alpha = 0.50f),
+                                                activeColor.copy(alpha = 0.25f)
+                                            )
+                                        )
+                                    } else {
+                                        Brush.verticalGradient(
+                                            listOf(Color.Transparent, Color.Transparent)
+                                        )
+                                    },
+                                    shape = RoundedCornerShape(22.dp)
+                                )
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) {
+                                    com.visentastudio.fichat.ui.tools.HapticFeedbackHelper.performTick(context)
+                                    onItemSelected(item)
+                                }
+                                .padding(horizontal = 13.dp, vertical = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                if (item.iconVector != null) {
+                                    Icon(
+                                        imageVector = item.iconVector,
+                                        contentDescription = item.title,
+                                        tint = itemColor,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                } else if (item.iconResId != null) {
+                                    Icon(
+                                        painter = androidx.compose.ui.res.painterResource(id = item.iconResId),
+                                        contentDescription = item.title,
+                                        tint = itemColor,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = item.title,
+                                    fontSize = 10.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = itemColor
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,388 @@
+package com.visentastudio.fichat.ui.components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Reply
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.visentastudio.fichat.domain.model.MeshMessage
+import com.visentastudio.fichat.ui.theme.FiBorder
+import com.visentastudio.fichat.ui.theme.FiChatBubbleOther
+import com.visentastudio.fichat.ui.theme.FiPrimary
+import com.visentastudio.fichat.ui.theme.FiSecondaryText
+import com.visentastudio.fichat.ui.theme.FiSurface
+import com.visentastudio.fichat.ui.theme.FiTextOnPrimary
+import com.visentastudio.fichat.ui.theme.FiTypography
+
+val IosRed = Color(0xFFFF3B30)
+val IosBlue = Color(0xFF007AFF)
+
+@Composable
+fun IosMessageContextMenu(
+    message: MeshMessage,
+    isCurrentUser: Boolean,
+    onDismissRequest: () -> Unit,
+    onReply: () -> Unit,
+    onCopy: () -> Unit,
+    onPrivateMessage: () -> Unit = {},
+    onDeleteClick: () -> Unit
+) {
+    Dialog(
+        onDismissRequest = onDismissRequest,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            dismissOnBackPress = true,
+            dismissOnClickOutside = true
+        )
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.35f))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) {
+                    onDismissRequest()
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 300.dp)
+                    .padding(16.dp),
+                horizontalAlignment = if (isCurrentUser) Alignment.End else Alignment.Start
+            ) {
+
+                // Message Preview Bubble (iOS Glass Effect)
+                Surface(
+                    modifier = Modifier
+                        .widthIn(max = 280.dp)
+                        .shadow(8.dp, RoundedCornerShape(18.dp))
+                        .clip(RoundedCornerShape(18.dp)),
+                    color = if (isCurrentUser) FiPrimary else FiChatBubbleOther
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                        Text(
+                            text = message.senderName,
+                            style = FiTypography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isCurrentUser) FiTextOnPrimary.copy(alpha = 0.8f) else FiPrimary
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = message.content,
+                            style = FiTypography.bodyMedium,
+                            color = if (isCurrentUser) FiTextOnPrimary else FiPrimary,
+                            maxLines = 4,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (message.hopCount > 0) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "🔄 Routed via ${message.hopCount} hop(s)",
+                                style = FiTypography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isCurrentUser) FiTextOnPrimary.copy(alpha = 0.7f) else FiSecondaryText
+                            )
+                            if (message.routeTrace.isNotEmpty()) {
+                                Text(
+                                    text = message.routeTrace.joinToString(" → "),
+                                    style = FiTypography.labelSmall,
+                                    color = if (isCurrentUser) FiTextOnPrimary.copy(alpha = 0.5f) else FiSecondaryText.copy(alpha = 0.7f),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // iOS Action Card Menu
+                Surface(
+                    modifier = Modifier
+                        .width(220.dp)
+                        .shadow(16.dp, RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(16.dp)),
+                    color = FiSurface
+                ) {
+                    Column {
+                        IosMenuItem(
+                            title = "Reply",
+                            icon = Icons.AutoMirrored.Outlined.Reply,
+                            textColor = FiPrimary,
+                            onClick = {
+                                onDismissRequest()
+                                onReply()
+                            }
+                        )
+                        HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
+
+                        IosMenuItem(
+                            title = "Salin Teks",
+                            icon = Icons.Outlined.ContentCopy,
+                            textColor = FiPrimary,
+                            onClick = {
+                                onDismissRequest()
+                                onCopy()
+                            }
+                        )
+                        HorizontalDivider(color = Color(0xFFE5E5EA), thickness = 0.5.dp)
+
+                        if (!isCurrentUser) {
+                            IosMenuItem(
+                                title = "Private Message (DM)",
+                                icon = Icons.Outlined.Lock,
+                                textColor = IosBlue,
+                                onClick = {
+                                    onDismissRequest()
+                                    onPrivateMessage()
+                                }
+                            )
+                            HorizontalDivider(color = Color(0xFFE5E5EA), thickness = 0.5.dp)
+                        }
+
+                        IosMenuItem(
+                            title = "Delete Message",
+                            icon = Icons.Outlined.Delete,
+                            textColor = IosRed,
+                            isDestructive = true,
+                            onClick = {
+                                onDismissRequest()
+                                onDeleteClick()
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun IosMenuItem(
+    title: String,
+    icon: ImageVector,
+    textColor: Color,
+    isDestructive: Boolean = false,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .bounceClick { onClick() }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = title,
+            style = FiTypography.bodyMedium,
+            fontWeight = if (isDestructive) FontWeight.SemiBold else FontWeight.Normal,
+            color = textColor
+        )
+        Icon(
+            imageVector = icon,
+            contentDescription = title,
+            tint = textColor,
+            modifier = Modifier.size(20.dp)
+        )
+    }
+}
+
+@Composable
+fun IosDeleteConfirmationDialog(
+    isSender: Boolean = false,
+    onDismissRequest: () -> Unit,
+    onDeleteForMe: () -> Unit,
+    onDeleteForEveryone: (() -> Unit)? = null
+) {
+    Dialog(
+        onDismissRequest = onDismissRequest,
+        properties = DialogProperties(
+            dismissOnBackPress = true,
+            dismissOnClickOutside = true
+        )
+    ) {
+        Surface(
+            modifier = Modifier
+                .width(280.dp)
+                .shadow(24.dp, RoundedCornerShape(20.dp))
+                .clip(RoundedCornerShape(20.dp))
+                .border(0.5.dp, FiBorder, RoundedCornerShape(20.dp)),
+            color = FiSurface
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = "Delete Message?",
+                        style = FiTypography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = FiPrimary,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = if (isSender && onDeleteForEveryone != null)
+                            "Choose your message deletion option."
+                        else
+                            "This message will be deleted from your chat history.",
+                        style = FiTypography.bodySmall,
+                        color = FiSecondaryText,
+                        textAlign = TextAlign.Center,
+                        lineHeight = 16.sp
+                    )
+                }
+
+                HorizontalDivider(color = Color(0xFF3C3C43).copy(alpha = 0.2f), thickness = 0.5.dp)
+
+                if (isSender && onDeleteForEveryone != null) {
+                    // Option 1: Delete for Everyone
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp)
+                            .clickable {
+                                onDeleteForEveryone()
+                                onDismissRequest()
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Delete for Everyone",
+                            style = FiTypography.bodyMedium,
+                            color = IosRed,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    HorizontalDivider(color = Color(0xFF3C3C43).copy(alpha = 0.2f), thickness = 0.5.dp)
+
+                    // Option 2: Delete for Me
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp)
+                            .clickable {
+                                onDeleteForMe()
+                                onDismissRequest()
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Delete for Me",
+                            style = FiTypography.bodyMedium,
+                            color = IosRed,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+
+                    HorizontalDivider(color = Color(0xFF3C3C43).copy(alpha = 0.2f), thickness = 0.5.dp)
+
+                    // Option 3: Cancel
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp)
+                            .clickable { onDismissRequest() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Cancel",
+                            style = FiTypography.bodyMedium,
+                            color = IosBlue,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Min)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(44.dp)
+                                .clickable { onDismissRequest() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Cancel",
+                                style = FiTypography.bodyMedium,
+                                color = IosBlue,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+
+                        VerticalDivider(color = Color(0xFF3C3C43).copy(alpha = 0.2f), thickness = 0.5.dp)
+
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(44.dp)
+                                .clickable {
+                                    onDeleteForMe()
+                                    onDismissRequest()
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Delete for Me",
+                                style = FiTypography.bodyMedium,
+                                color = IosRed,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

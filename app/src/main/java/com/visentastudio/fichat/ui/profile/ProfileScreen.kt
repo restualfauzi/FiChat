@@ -1,0 +1,2459 @@
+@file:Suppress("UsePropertyAccessSyntax")
+
+package com.visentastudio.fichat.ui.profile
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.AutoDelete
+import androidx.compose.material.icons.filled.BatteryStd
+import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.DeleteForever
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ExitToApp
+import androidx.compose.material.icons.filled.GpsFixed
+import androidx.compose.material.icons.filled.HelpOutline
+import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.QrCode
+import androidx.compose.material.icons.filled.Radio
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.SignalCellularAlt
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import com.visentastudio.fichat.R
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.visentastudio.fichat.domain.model.MeshStatus
+import com.visentastudio.fichat.domain.model.UserProfile
+import com.visentastudio.fichat.ui.components.UserAvatar
+import com.visentastudio.fichat.ui.theme.FiBackground
+import com.visentastudio.fichat.ui.theme.FiBorder
+import com.visentastudio.fichat.ui.theme.FiButtonContainer
+import com.visentastudio.fichat.ui.theme.FiButtonContent
+import com.visentastudio.fichat.ui.theme.FiPrimary
+import com.visentastudio.fichat.ui.theme.FiSecondaryText
+import com.visentastudio.fichat.ui.theme.FiSurface
+import com.visentastudio.fichat.ui.theme.FiSurfaceVariant
+import com.visentastudio.fichat.ui.theme.FiTypography
+import com.visentastudio.fichat.ui.theme.IosSystemBlue
+import com.visentastudio.fichat.ui.theme.IosSystemRed
+
+import androidx.compose.material.icons.filled.Info
+
+@Composable
+fun ProfileScreen(
+    viewModel: ProfileViewModel,
+    onGoogleSignIn: () -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val userProfile by viewModel.userProfile.collectAsState()
+    val meshStatus by viewModel.meshStatus.collectAsState()
+    val firebaseUser by viewModel.firebaseUser.collectAsState()
+    val isGoogleLinked = firebaseUser != null && !firebaseUser!!.isAnonymous
+
+    val isPowerSaverEnabled by viewModel.isPowerSaverEnabled.collectAsState()
+    val isAppLockEnabled by viewModel.isAppLockEnabled.collectAsState()
+    val darkModePref by viewModel.darkModePref.collectAsState()
+
+    val notifPublicEnabled by viewModel.notifPublicEnabled.collectAsState()
+    val notifPrivateEnabled by viewModel.notifPrivateEnabled.collectAsState()
+    val notifSoundEnabled by viewModel.notifSoundEnabled.collectAsState()
+
+    val meshTransmitPower by viewModel.meshTransmitPower.collectAsState()
+    val autoGpsBroadcast by viewModel.autoGpsBroadcast.collectAsState()
+    val gpsIntervalMinutes by viewModel.gpsIntervalMinutes.collectAsState()
+    val messageExpirationDays by viewModel.messageExpirationDays.collectAsState()
+    val meshBatteryMode by viewModel.meshBatteryMode.collectAsState()
+    val autoResponderMessage by viewModel.autoResponderMessage.collectAsState()
+
+    val connectedDevices by viewModel.connectedDevices.collectAsState()
+
+    var showEditDialog by remember { mutableStateOf(false) }
+    var showResetDialog by remember { mutableStateOf(false) }
+    var showPanicDialog by remember { mutableStateOf(false) }
+
+    var showPowerDialog by remember { mutableStateOf(false) }
+    var showBatteryModeDialog by remember { mutableStateOf(false) }
+    var showAutoResponderDialog by remember { mutableStateOf(false) }
+    var showGpsIntervalDialog by remember { mutableStateOf(false) }
+    var showExpirationDialog by remember { mutableStateOf(false) }
+    var showPrivacyPolicyDialog by remember { mutableStateOf(false) }
+    var showTermsDialog by remember { mutableStateOf(false) }
+    var showUserGuideDialog by remember { mutableStateOf(false) }
+    var showFaqDialog by remember { mutableStateOf(false) }
+    var showReportBugDialog by remember { mutableStateOf(false) }
+    var showSignOutDialog by remember { mutableStateOf(false) }
+    var showDeleteAccountDialog by remember { mutableStateOf(false) }
+
+    var isRefreshing by remember { mutableStateOf(false) }
+    val coroutineScope = rememberCoroutineScope()
+
+    androidx.compose.material3.pulltorefresh.PullToRefreshBox(
+        isRefreshing = isRefreshing,
+        onRefresh = {
+            isRefreshing = true
+            viewModel.rescanMesh()
+            coroutineScope.launch {
+                kotlinx.coroutines.delay(1200)
+                isRefreshing = false
+            }
+        },
+        modifier = modifier.fillMaxSize()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(FiBackground)
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp)
+        ) {
+        // Title
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Profile & Settings",
+                style = FiTypography.headlineLarge,
+                fontWeight = FontWeight.Bold,
+                fontSize = 28.sp,
+                color = FiPrimary
+            )
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        // Profile Card
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .shadow(2.dp, RoundedCornerShape(20.dp))
+                .clip(RoundedCornerShape(20.dp)),
+            color = FiSurface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                val googlePhoto = firebaseUser?.photoUrl?.toString()
+                val avatarDisplayUrl = if (isGoogleLinked && !googlePhoto.isNullOrBlank()) {
+                    googlePhoto
+                } else {
+                    userProfile.photoUrl
+                }
+
+                UserAvatar(
+                    name = userProfile.name,
+                    avatarUrl = avatarDisplayUrl,
+                    identifier = userProfile.id,
+                    modifier = Modifier.size(80.dp),
+                    fontSize = 32.sp
+                )
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Text(
+                    text = userProfile.name,
+                    style = FiTypography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 20.sp,
+                    color = FiPrimary
+                )
+
+                Text(
+                    text = userProfile.username,
+                    style = FiTypography.bodyMedium,
+                    color = FiSecondaryText,
+                    fontSize = 14.sp
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Row(
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(FiSurfaceVariant)
+                            .clickable {
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                                val clip = android.content.ClipData.newPlainText("UID", userProfile.displayUid)
+                                clipboard?.setPrimaryClip(clip)
+                                Toast.makeText(context, "UID copied: ${userProfile.displayUid}", Toast.LENGTH_SHORT).show()
+                            }
+                            .padding(horizontal = 12.dp, vertical = 5.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "UID: ${userProfile.displayUid}",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = FiPrimary
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Icon(
+                                imageVector = Icons.Default.ContentCopy,
+                                contentDescription = "Copy UID",
+                                tint = FiPrimary,
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    // Simple clean green status dot
+                    Box(
+                        modifier = Modifier
+                            .size(10.dp)
+                            .clip(CircleShape)
+                            .background(
+                                when (meshStatus) {
+                                    MeshStatus.CONNECTED -> Color(0xFF34C759)
+                                    MeshStatus.CONNECTING, MeshStatus.SEARCHING -> Color(0xFFFF9500)
+                                    MeshStatus.DISCONNECTED -> IosSystemRed
+                                }
+                            )
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(FiButtonContainer)
+                        .clickable { showEditDialog = true }
+                        .padding(horizontal = 20.dp, vertical = 10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.Edit,
+                            contentDescription = "Edit",
+                            tint = FiButtonContent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Edit Profile & Username",
+                            color = FiButtonContent,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // Status Koneksi Mesh & Cloud Perangkat Active
+        com.visentastudio.fichat.ui.components.MeshConnectionCard(
+            connectedCount = connectedDevices.size,
+            meshStatus = meshStatus,
+            onClick = { viewModel.rescanMesh() }
+        )
+
+        Spacer(modifier = Modifier.height(20.dp))
+
+        // Group: Cloud & Google Account
+        IosSectionTitle(title = "CLOUD & GOOGLE ACCOUNT")
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .shadow(1.dp, RoundedCornerShape(18.dp))
+                .clip(RoundedCornerShape(18.dp)),
+            color = FiSurface
+        ) {
+            Column {
+                IosProfileMenuItem(
+                    icon = Icons.Default.Cloud,
+                    title = "Firebase Realtime Sync",
+                    value = "Connected (asia-southeast1)",
+                    onClick = {
+                        Toast.makeText(context, "Cloud RTDB is active & persistent", Toast.LENGTH_SHORT).show()
+                    }
+                )
+                HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
+
+                if (isGoogleLinked) {
+                    IosProfileMenuItem(
+                        icon = Icons.Default.AccountCircle,
+                        title = "Google Account Status",
+                        value = firebaseUser?.email ?: "Linked",
+                        onClick = {
+                            showSignOutDialog = true
+                        }
+                    )
+                    HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
+                    IosProfileMenuItem(
+                        icon = Icons.Default.ExitToApp,
+                        title = "Keluar Akun Google",
+                        value = "Sign Out",
+                        valueColor = IosSystemRed,
+                        iconTint = IosSystemRed,
+                        onClick = { showSignOutDialog = true }
+                    )
+                } else {
+                    IosProfileMenuItem(
+                        icon = Icons.Default.AccountCircle,
+                        title = "Google Account Status",
+                        value = "Guest / Anonymous (Not Linked)",
+                        onClick = {
+                            onGoogleSignIn()
+                        }
+                    )
+                    HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onGoogleSignIn() }
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            androidx.compose.foundation.Image(
+                                painter = painterResource(id = R.drawable.ic_google),
+                                contentDescription = "Google Logo",
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column {
+                                Text(
+                                    text = "Sign in with Google",
+                                    style = FiTypography.bodyMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = FiPrimary,
+                                    fontSize = 15.sp
+                                )
+                                Text(
+                                    text = "Hubungkan akun Google untuk sync profil & avatar",
+                                    style = FiTypography.bodySmall,
+                                    color = IosSystemBlue,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
+                IosProfileMenuItem(
+                    icon = Icons.Default.DeleteForever,
+                    title = "Hapus Akun & Data Permanent",
+                    value = "Delete Account",
+                    valueColor = IosSystemRed,
+                    iconTint = IosSystemRed,
+                    onClick = { showDeleteAccountDialog = true }
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(20.dp))
+
+        // Group: Panduan & Bantuan
+        IosSectionTitle(title = "USER GUIDE & HELP")
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .shadow(1.dp, RoundedCornerShape(18.dp))
+                .clip(RoundedCornerShape(18.dp)),
+            color = FiSurface
+        ) {
+            Column {
+                IosProfileMenuItem(
+                    icon = Icons.Default.MenuBook,
+                    title = "FiChat User Guide & Tutorial",
+                    value = "Open User Manual",
+                    onClick = { showUserGuideDialog = true }
+                )
+                HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
+                IosProfileMenuItem(
+                    icon = Icons.Default.MenuBook,
+                    title = "Replay Interactive Tour",
+                    value = "Start Coach Marks",
+                    onClick = {
+                        viewModel.restartCoachMarks()
+                        Toast.makeText(context, "Interactive tour restarted!", Toast.LENGTH_SHORT).show()
+                    }
+                )
+                HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
+                IosProfileMenuItem(
+                    icon = Icons.Default.HelpOutline,
+                    title = "Frequently Asked Questions (FAQ)",
+                    value = "View FAQs",
+                    onClick = { showFaqDialog = true }
+                )
+                HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
+                IosProfileMenuItem(
+                    icon = Icons.Default.BugReport,
+                    title = "Report Bug & Contact Developer",
+                    value = "Send Feedback",
+                    onClick = { showReportBugDialog = true }
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(20.dp))
+
+        // Group 1: Radio & Perangkat Outdoor
+        IosSectionTitle(title = "MESH RADIO SETTINGS")
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .shadow(1.dp, RoundedCornerShape(18.dp))
+                .clip(RoundedCornerShape(18.dp)),
+            color = FiSurface
+        ) {
+            Column {
+                IosProfileMenuItem(
+                    icon = Icons.Default.SignalCellularAlt,
+                    title = "Radio Transmitter Power",
+                    value = when (meshTransmitPower) {
+                        "HIGH" -> "High (Max Range)"
+                        "BALANCED" -> "Balanced"
+                        else -> "Power Saver"
+                    },
+                    onClick = { showPowerDialog = true }
+                )
+                HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
+                IosProfileMenuItem(
+                    icon = Icons.Default.BatteryStd,
+                    title = "Mesh Battery Mode",
+                    value = when (meshBatteryMode) {
+                        "HIGH_PERFORMANCE" -> "High Performance"
+                        "STEALTH" -> "Stealth / Silent (Listen Only)"
+                        else -> "Balanced (Default)"
+                    },
+                    onClick = { showBatteryModeDialog = true }
+                )
+                HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
+                IosProfileMenuItem(
+                    icon = Icons.Default.CheckCircle,
+                    title = "Auto-Responder Message",
+                    value = if (autoResponderMessage.isNullOrBlank()) "Off" else "Active",
+                    onClick = { showAutoResponderDialog = true }
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(20.dp))
+
+        // Group 2: Pengaturan GPS & Navigasi Tim
+        IosSectionTitle(title = "GPS & LOCATION SETTINGS")
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .shadow(1.dp, RoundedCornerShape(18.dp))
+                .clip(RoundedCornerShape(18.dp)),
+            color = FiSurface
+        ) {
+            Column {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Auto Share Location (GPS)",
+                            style = FiTypography.titleMedium,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 15.sp,
+                            color = FiPrimary
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Periodically broadcast GPS location updates to team map.",
+                            style = FiTypography.bodySmall,
+                            color = FiSecondaryText,
+                            fontSize = 12.sp,
+                            lineHeight = 15.sp
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Switch(
+                        checked = autoGpsBroadcast,
+                        onCheckedChange = { viewModel.toggleAutoGpsBroadcast(it) },
+                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = IosSystemBlue)
+                    )
+                }
+
+                HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
+
+                val showOnMapEnabled by viewModel.showOnMapEnabled.collectAsState()
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFF34C759)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(imageVector = Icons.Default.Info, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                    }
+                    Spacer(modifier = Modifier.width(14.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Show Profile on Public Map",
+                            style = FiTypography.titleMedium,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 15.sp,
+                            color = FiPrimary
+                        )
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Text(
+                            text = "Allow other online & mesh users to view your location on the map.",
+                            style = FiTypography.bodySmall,
+                            color = FiSecondaryText,
+                            fontSize = 12.sp,
+                            lineHeight = 15.sp
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Switch(
+                        checked = showOnMapEnabled,
+                        onCheckedChange = { viewModel.toggleShowOnMap(it) },
+                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = IosSystemBlue)
+                    )
+                }
+
+                if (autoGpsBroadcast) {
+                    HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
+                    IosProfileMenuItem(
+                        icon = Icons.Default.GpsFixed,
+                        title = "Location Update Interval",
+                        value = "Every $gpsIntervalMinutes Minutes",
+                        onClick = { showGpsIntervalDialog = true }
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(20.dp))
+
+        // Group 3: Otomatisasi & Pembersihan Pesan
+        IosSectionTitle(title = "MESSAGE RETENTION & CLEANUP")
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .shadow(1.dp, RoundedCornerShape(18.dp))
+                .clip(RoundedCornerShape(18.dp)),
+            color = FiSurface
+        ) {
+            Column {
+                IosProfileMenuItem(
+                    icon = Icons.Default.AutoDelete,
+                    title = "Auto Message Expiration",
+                    value = "Auto delete after $messageExpirationDays days",
+                    onClick = { showExpirationDialog = true }
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(20.dp))
+
+        // Group: Pengaturan Notifikasi
+        IosSectionTitle(title = "NOTIFICATION SETTINGS")
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .shadow(1.dp, RoundedCornerShape(18.dp))
+                .clip(RoundedCornerShape(18.dp)),
+            color = FiSurface
+        ) {
+            Column {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Public Message Notifications",
+                            style = FiTypography.titleMedium,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 15.sp,
+                            color = FiPrimary
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Receive notifications for public channel messages.",
+                            style = FiTypography.bodySmall,
+                            color = FiSecondaryText,
+                            fontSize = 12.sp,
+                            lineHeight = 15.sp
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Switch(
+                        checked = notifPublicEnabled,
+                        onCheckedChange = { viewModel.toggleNotifPublic(it) },
+                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = IosSystemBlue)
+                    )
+                }
+
+                HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
+
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Private Message Notifications",
+                            style = FiTypography.titleMedium,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 15.sp,
+                            color = FiPrimary
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Receive notifications for direct / private messages.",
+                            style = FiTypography.bodySmall,
+                            color = FiSecondaryText,
+                            fontSize = 12.sp,
+                            lineHeight = 15.sp
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Switch(
+                        checked = notifPrivateEnabled,
+                        onCheckedChange = { viewModel.toggleNotifPrivate(it) },
+                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = IosSystemBlue)
+                    )
+                }
+
+                HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
+
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Notification Sound",
+                            style = FiTypography.titleMedium,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 15.sp,
+                            color = FiPrimary
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Play sound when receiving new messages.",
+                            style = FiTypography.bodySmall,
+                            color = FiSecondaryText,
+                            fontSize = 12.sp,
+                            lineHeight = 15.sp
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Switch(
+                        checked = notifSoundEnabled,
+                        onCheckedChange = { viewModel.toggleNotifSound(it) },
+                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = IosSystemBlue)
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(20.dp))
+
+        // Group 4: Keamanan & Privasi
+        IosSectionTitle(title = "SECURITY & PRIVACY")
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .shadow(1.dp, RoundedCornerShape(18.dp))
+                .clip(RoundedCornerShape(18.dp)),
+            color = FiSurface
+        ) {
+            Column {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Screen Lock (App Lock)",
+                            style = FiTypography.titleMedium,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 15.sp,
+                            color = FiPrimary
+                        )
+                        Text(
+                            text = "Use fingerprint or PIN when opening the app.",
+                            style = FiTypography.bodySmall,
+                            color = FiSecondaryText,
+                            fontSize = 12.sp,
+                            lineHeight = 15.sp
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Switch(
+                        checked = isAppLockEnabled,
+                        onCheckedChange = { viewModel.toggleAppLock(it) },
+                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = IosSystemBlue)
+                    )
+                }
+
+                HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
+
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Radio Power Saver Mode",
+                            style = FiTypography.titleMedium,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 15.sp,
+                            color = FiPrimary
+                        )
+                        Text(
+                            text = "Extend phone battery during emergency by slowing scan interval.",
+                            style = FiTypography.bodySmall,
+                            color = FiSecondaryText,
+                            fontSize = 12.sp,
+                            lineHeight = 15.sp
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Switch(
+                        checked = isPowerSaverEnabled,
+                        onCheckedChange = { viewModel.togglePowerSaver(it) },
+                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = IosSystemBlue)
+                    )
+                }
+
+                HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
+
+                // Panic Button / Stealth Mode
+                Row(
+                    modifier = Modifier.fillMaxWidth().clickable { showPanicDialog = true }.padding(horizontal = 16.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Panic Button (Panic Wipe)",
+                            style = FiTypography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp,
+                            color = IosSystemRed
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Destroy all message history, contacts, Mesh devices, & reset encryption in 1 sec.",
+                            style = FiTypography.bodySmall,
+                            color = FiSecondaryText,
+                            fontSize = 12.sp,
+                            lineHeight = 15.sp
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Icon(
+                        imageVector = Icons.Default.Warning,
+                        contentDescription = "Panic Wipe",
+                        tint = IosSystemRed,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(20.dp))
+
+        // Group 5: Tampilan & Tema
+        IosSectionTitle(title = "APP APPEARANCE")
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .shadow(1.dp, RoundedCornerShape(18.dp))
+                .clip(RoundedCornerShape(18.dp)),
+            color = FiSurface
+        ) {
+            Column {
+                IosProfileMenuItem(
+                    icon = Icons.Default.Palette,
+                    title = "App Theme",
+                    value = when (darkModePref) {
+                        "DARK" -> "Dark Mode"
+                        "LIGHT" -> "Light Mode"
+                        else -> "System Default"
+                    },
+                    onClick = {
+                        val nextPref = when (darkModePref) {
+                            "SYSTEM" -> "DARK"
+                            "DARK" -> "LIGHT"
+                            else -> "SYSTEM"
+                        }
+                        viewModel.updateDarkModePref(nextPref)
+                    }
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(20.dp))
+
+        // Group 6: Manajemen Data & Reset
+        IosSectionTitle(title = "STORAGE & CLEANUP")
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .shadow(1.dp, RoundedCornerShape(18.dp))
+                .clip(RoundedCornerShape(18.dp)),
+            color = FiSurface
+        ) {
+            Column {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showResetDialog = true }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Clear All Message History",
+                        style = FiTypography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = IosSystemRed,
+                        fontSize = 15.sp
+                    )
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = IosSystemRed,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(20.dp))
+
+        // Group 6: Legal & About
+        IosSectionTitle(title = "LEGAL & ABOUT")
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .shadow(1.dp, RoundedCornerShape(18.dp))
+                .clip(RoundedCornerShape(18.dp)),
+            color = FiSurface
+        ) {
+            Column {
+                IosProfileMenuItem(
+                    icon = Icons.Default.Security,
+                    title = "Privacy Policy",
+                    value = "circlemesh.site",
+                    onClick = {
+                        openWebUrl(context, "https://circlemesh.site/fichatprivacy")
+                    }
+                )
+                HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
+                IosProfileMenuItem(
+                    icon = Icons.Default.Description,
+                    title = "Terms of Service",
+                    value = "circlemesh.site",
+                    onClick = {
+                        openWebUrl(context, "https://circlemesh.site/fichatterms")
+                    }
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(28.dp))
+
+        // Footer: Powered by Circle Mesh Technology
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = "FiChat v1.4.3",
+                style = FiTypography.bodySmall,
+                color = FiSecondaryText,
+                fontSize = 12.sp
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Powered by Circle Mesh Technology",
+                style = FiTypography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = IosSystemBlue,
+                fontSize = 13.sp,
+                letterSpacing = 0.3.sp
+            )
+        }
+
+        Spacer(modifier = Modifier.height(30.dp))
+    }
+    }
+
+    // Dialogs
+    if (showUserGuideDialog) {
+        IosUserGuideDialog(onDismissRequest = { showUserGuideDialog = false })
+    }
+
+    if (showFaqDialog) {
+        IosFaqDialog(onDismissRequest = { showFaqDialog = false })
+    }
+
+    if (showReportBugDialog) {
+        IosReportBugDialog(onDismissRequest = { showReportBugDialog = false })
+    }
+
+    if (showPrivacyPolicyDialog) {
+        IosPrivacyPolicyDialog(onDismissRequest = { showPrivacyPolicyDialog = false })
+    }
+
+    if (showTermsDialog) {
+        IosTermsOfServiceDialog(onDismissRequest = { showTermsDialog = false })
+    }
+
+    // Dialogs
+    if (showEditDialog) {
+        IosEditProfileDialog(
+            currentName = userProfile.name,
+            currentUsername = userProfile.username.removePrefix("@"),
+            uid = userProfile.id,
+            onDismissRequest = { showEditDialog = false },
+            onSave = { name, username ->
+                viewModel.updateProfileWithCheck(name, username) { success, errorMessage ->
+                    if (success) {
+                        showEditDialog = false
+                        Toast.makeText(context, "Profile saved successfully!", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(context, errorMessage ?: "Username is already taken by another user!", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        )
+    }
+
+    if (showResetDialog) {
+        IosResetConfirmationDialog(
+            onDismissRequest = { showResetDialog = false },
+            onConfirmReset = {
+                viewModel.resetData()
+                showResetDialog = false
+                Toast.makeText(context, "All message history cleared.", Toast.LENGTH_SHORT).show()
+            }
+        )
+    }
+
+    if (showPanicDialog) {
+        PanicWipeDialog(
+            onDismissRequest = { showPanicDialog = false },
+            onConfirmWipe = {
+                viewModel.executePanicWipe()
+                showPanicDialog = false
+                Toast.makeText(context, "System Reset. All data & encryption destroyed.", Toast.LENGTH_LONG).show()
+            }
+        )
+    }
+
+    if (showPowerDialog) {
+        IosSelectionDialog(
+            title = "Radio Transmitter Power",
+            options = listOf(
+                "HIGH" to "High (Max Signal Range - Recommended)",
+                "BALANCED" to "Balanced (Medium Range & Power)",
+                "LOW" to "Power Saver (Limited Range)"
+            ),
+            selectedOption = meshTransmitPower,
+            onDismissRequest = { showPowerDialog = false },
+            onSelect = { power ->
+                viewModel.updateMeshTransmitPower(power)
+                showPowerDialog = false
+            }
+        )
+    }
+
+    if (showBatteryModeDialog) {
+        IosSelectionDialog(
+            title = "Mesh Network Battery Mode",
+            options = listOf(
+                "HIGH_PERFORMANCE" to "High Performance (Continuous Broadcast)",
+                "BALANCED" to "Balanced (Default)",
+                "STEALTH" to "Stealth / Silent (Listen Only)"
+            ),
+            selectedOption = meshBatteryMode,
+            onDismissRequest = { showBatteryModeDialog = false },
+            onSelect = { mode ->
+                viewModel.updateMeshBatteryMode(mode)
+                showBatteryModeDialog = false
+            }
+        )
+    }
+
+    if (showAutoResponderDialog) {
+        IosSingleInputDialog(
+            initialValue = autoResponderMessage ?: "",
+            onDismissRequest = { showAutoResponderDialog = false },
+            onSave = { msg ->
+                viewModel.updateAutoResponderMessage(msg.ifBlank { null })
+                showAutoResponderDialog = false
+            }
+        )
+    }
+
+    if (showGpsIntervalDialog) {
+        IosSelectionDialog(
+            title = "GPS Location Update Interval",
+            options = listOf(
+                "1" to "Every 1 Minute (High Accuracy)",
+                "5" to "Every 5 Minutes (Recommended)",
+                "15" to "Every 15 Minutes",
+                "30" to "Every 30 Minutes (Battery Saver)"
+            ),
+            selectedOption = gpsIntervalMinutes.toString(),
+            onDismissRequest = { showGpsIntervalDialog = false },
+            onSelect = { intervalStr ->
+                viewModel.updateGpsInterval(intervalStr.toIntOrNull() ?: 5)
+                showGpsIntervalDialog = false
+            }
+        )
+    }
+
+    if (showExpirationDialog) {
+        IosSelectionDialog(
+            title = "Auto Message Expiration",
+            options = listOf(
+                "1" to "Auto Delete After 1 Day",
+                "3" to "Auto Delete After 3 Days",
+                "7" to "Auto Delete After 7 Days (Recommended)",
+                "30" to "Auto Delete After 30 Days",
+                "0" to "Never Delete Automatically"
+            ),
+            selectedOption = messageExpirationDays.toString(),
+            onDismissRequest = { showExpirationDialog = false },
+            onSelect = { daysStr ->
+                viewModel.updateMessageExpiration(daysStr.toIntOrNull() ?: 7)
+                showExpirationDialog = false
+            }
+        )
+    }
+
+    if (showSignOutDialog) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showSignOutDialog = false },
+            title = {
+                Text("Keluar Akun", fontWeight = FontWeight.Bold, color = FiPrimary)
+            },
+            text = {
+                Text("Apakah Anda yakin ingin keluar dari akun ini?", color = FiSecondaryText)
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        showSignOutDialog = false
+                        viewModel.signOutAccount {
+                            Toast.makeText(context, "Berhasil keluar akun", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                ) {
+                    Text("Keluar", fontWeight = FontWeight.Bold, color = IosSystemRed)
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = { showSignOutDialog = false }
+                ) {
+                    Text("Batal", color = FiPrimary)
+                }
+            },
+            containerColor = FiSurface
+        )
+    }
+
+    if (showDeleteAccountDialog) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showDeleteAccountDialog = false },
+            title = {
+                Text("Hapus Akun & Data Permanent", fontWeight = FontWeight.Bold, color = IosSystemRed)
+            },
+            text = {
+                Text(
+                    "Tindakan ini akan menghapus akun dari aplikasi, menghapus semua pesan lokal & cloud, serta mengembalikan aplikasi ke kondisi awal.",
+                    color = FiSecondaryText
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.Button(
+                    onClick = {
+                        showDeleteAccountDialog = false
+                        viewModel.deleteAccount {
+                            Toast.makeText(context, "Akun & data berhasil dihapus", Toast.LENGTH_LONG).show()
+                        }
+                    },
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = IosSystemRed)
+                ) {
+                    Text("Hapus Permanent", fontWeight = FontWeight.Bold, color = Color.White)
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = { showDeleteAccountDialog = false }
+                ) {
+                    Text("Batal", color = FiPrimary)
+                }
+            },
+            containerColor = FiSurface
+        )
+    }
+}
+
+@Composable
+private fun IosSectionTitle(title: String) {
+    Text(
+        text = title,
+        style = FiTypography.labelSmall,
+        fontWeight = FontWeight.Bold,
+        color = FiSecondaryText,
+        fontSize = 11.sp,
+        modifier = Modifier.padding(start = 4.dp, bottom = 6.dp)
+    )
+}
+
+@Composable
+private fun IosProfileMenuItem(
+    icon: Any,
+    title: String,
+    value: String,
+    onClick: () -> Unit,
+    titleColor: Color = FiPrimary,
+    valueColor: Color = FiSecondaryText,
+    iconTint: Color = IosSystemBlue
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onClick() }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.weight(1f)
+        ) {
+            when (icon) {
+                is androidx.compose.ui.graphics.vector.ImageVector -> {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = iconTint,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column {
+                Text(
+                    text = title,
+                    style = FiTypography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = titleColor,
+                    fontSize = 15.sp
+                )
+                Text(
+                    text = value,
+                    style = FiTypography.bodySmall,
+                    color = valueColor,
+                    fontSize = 12.sp
+                )
+            }
+        }
+
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = FiSecondaryText.copy(alpha = 0.5f),
+            modifier = Modifier.size(18.dp)
+        )
+    }
+}
+
+@Composable
+private fun IosSelectionDialog(
+    title: String,
+    options: List<Pair<String, String>>,
+    selectedOption: String,
+    onDismissRequest: () -> Unit,
+    onSelect: (String) -> Unit
+) {
+    Dialog(onDismissRequest = onDismissRequest) {
+        Surface(
+            modifier = Modifier
+                .width(300.dp)
+                .shadow(24.dp, RoundedCornerShape(20.dp))
+                .clip(RoundedCornerShape(20.dp))
+                .border(0.5.dp, FiBorder, RoundedCornerShape(20.dp)),
+            color = FiSurface
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                horizontalAlignment = Alignment.Start
+            ) {
+                Text(
+                    text = title,
+                    style = FiTypography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = FiPrimary,
+                    fontSize = 17.sp
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+
+                options.forEach { (key, label) ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onSelect(key) }
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(
+                            selected = selectedOption == key,
+                            onClick = { onSelect(key) },
+                            colors = RadioButtonDefaults.colors(selectedColor = IosSystemBlue)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = label,
+                            style = FiTypography.bodyMedium,
+                            fontSize = 13.sp,
+                            color = FiPrimary
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun IosSingleInputDialog(
+    initialValue: String,
+    onDismissRequest: () -> Unit,
+    onSave: (String) -> Unit,
+    title: String = "Auto-Responder",
+    placeholder: String = "Message for sender..."
+) {
+    var textValue by remember { mutableStateOf(initialValue) }
+
+    Dialog(
+        onDismissRequest = onDismissRequest,
+        properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .widthIn(min = 280.dp, max = 320.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .border(0.5.dp, FiBorder, RoundedCornerShape(14.dp)),
+            color = FiSurface
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Spacer(modifier = Modifier.height(18.dp))
+                Text(
+                    text = title,
+                    style = FiTypography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = FiPrimary
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Leave empty to disable",
+                    style = FiTypography.bodySmall,
+                    color = FiSecondaryText,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+
+                OutlinedTextField(
+                    value = textValue,
+                    onValueChange = { textValue = it },
+                    placeholder = { Text(placeholder) },
+                    singleLine = false,
+                    maxLines = 3,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = IosSystemBlue,
+                        unfocusedBorderColor = FiBorder
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+                HorizontalDivider(color = Color(0xFF3C3C43).copy(alpha = 0.2f), thickness = 0.5.dp)
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Min)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { onDismissRequest() }
+                            .padding(vertical = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("Cancel", color = IosSystemBlue, fontWeight = FontWeight.Normal)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .width(0.5.dp)
+                            .fillMaxHeight()
+                            .background(Color(0xFF3C3C43).copy(alpha = 0.2f))
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { onSave(textValue.trim()) }
+                            .padding(vertical = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("Save", color = IosSystemBlue, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun IosEditProfileDialog(
+    currentName: String,
+    currentUsername: String,
+    uid: String,
+    onDismissRequest: () -> Unit,
+    onSave: (String, String) -> Unit
+) {
+    val maxNameLength = 25
+    val maxUsernameLength = 15
+    val context = LocalContext.current
+
+    var editName by remember { mutableStateOf(currentName.take(maxNameLength)) }
+    var editUsername by remember { mutableStateOf(currentUsername.removePrefix("@").take(maxUsernameLength)) }
+
+    val isNameValid = editName.trim().length in 2..maxNameLength
+    val isUsernameValid = editUsername.trim().length in 3..maxUsernameLength
+    val isValid = isNameValid && isUsernameValid
+
+    Dialog(onDismissRequest = onDismissRequest) {
+        Surface(
+            modifier = Modifier
+                .width(300.dp)
+                .shadow(24.dp, RoundedCornerShape(20.dp))
+                .clip(RoundedCornerShape(20.dp))
+                .border(0.5.dp, FiBorder, RoundedCornerShape(20.dp)),
+            color = FiSurface
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = "Edit Profile",
+                        style = FiTypography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = FiPrimary,
+                        fontSize = 17.sp
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.clickable {
+                            val displayUid = com.visentastudio.fichat.domain.model.formatDisplayUid(uid)
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                            val clip = android.content.ClipData.newPlainText("UID", displayUid)
+                            clipboard?.setPrimaryClip(clip)
+                            Toast.makeText(context, "UID copied: $displayUid", Toast.LENGTH_SHORT).show()
+                        }
+                    ) {
+                        Text(
+                            text = "UID: ${com.visentastudio.fichat.domain.model.formatDisplayUid(uid)} (Permanent)",
+                            style = FiTypography.bodySmall,
+                            color = FiSecondaryText,
+                            fontSize = 11.sp
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Icon(
+                            imageVector = Icons.Default.ContentCopy,
+                            contentDescription = "Copy UID",
+                            tint = IosSystemBlue,
+                            modifier = Modifier.size(11.dp)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        OutlinedTextField(
+                            value = editName,
+                            onValueChange = { input ->
+                                if (input.length <= maxNameLength) editName = input
+                            },
+                            label = { Text("Display Name") },
+                            singleLine = true,
+                            isError = !isNameValid && editName.isNotBlank(),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = IosSystemBlue,
+                                unfocusedBorderColor = FiBorder,
+                                errorBorderColor = IosSystemRed
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        OutlinedTextField(
+                            value = editUsername,
+                            onValueChange = { input ->
+                                val clean = input.removePrefix("@")
+                                    .filter { c -> c.isLetterOrDigit() || c == '_' }
+                                    .lowercase()
+                                if (clean.length <= maxUsernameLength) editUsername = clean
+                            },
+                            label = { Text("Username (@handle)") },
+                            prefix = { Text("@") },
+                            singleLine = true,
+                            isError = !isUsernameValid && editUsername.isNotBlank(),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = IosSystemBlue,
+                                unfocusedBorderColor = FiBorder,
+                                errorBorderColor = IosSystemRed
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = Color(0xFF3C3C43).copy(alpha = 0.2f), thickness = 0.5.dp)
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Min)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { onDismissRequest() }
+                            .padding(vertical = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(text = "Cancel", color = IosSystemBlue, fontWeight = FontWeight.Normal)
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable(enabled = isValid) {
+                                if (isValid) onSave(editName.trim(), editUsername.trim())
+                            }
+                            .padding(vertical = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Save",
+                            color = if (isValid) IosSystemBlue else FiSecondaryText,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun IosResetConfirmationDialog(
+    onDismissRequest: () -> Unit,
+    onConfirmReset: () -> Unit
+) {
+    Dialog(onDismissRequest = onDismissRequest) {
+        Surface(
+            modifier = Modifier
+                .width(300.dp)
+                .shadow(24.dp, RoundedCornerShape(20.dp))
+                .clip(RoundedCornerShape(20.dp))
+                .border(0.5.dp, FiBorder, RoundedCornerShape(20.dp)),
+            color = FiSurface
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = "Clear Local Data?",
+                        style = FiTypography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = FiPrimary,
+                        fontSize = 17.sp
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "All message history and local cache will be cleared from this device. This action cannot be undone.",
+                        style = FiTypography.bodySmall,
+                        color = FiSecondaryText,
+                        textAlign = TextAlign.Center,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp
+                    )
+                }
+
+                HorizontalDivider(color = Color(0xFF3C3C43).copy(alpha = 0.2f), thickness = 0.5.dp)
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Min)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { onDismissRequest() }
+                            .padding(vertical = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(text = "Cancel", color = IosSystemBlue, fontWeight = FontWeight.Normal)
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { onConfirmReset() }
+                            .padding(vertical = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(text = "Delete Data", color = IosSystemRed, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun PanicWipeDialog(
+    onDismissRequest: () -> Unit,
+    onConfirmWipe: () -> Unit
+) {
+    Dialog(onDismissRequest = onDismissRequest) {
+        Surface(
+            modifier = Modifier
+                .width(310.dp)
+                .shadow(24.dp, RoundedCornerShape(20.dp))
+                .clip(RoundedCornerShape(20.dp))
+                .border(0.5.dp, FiBorder, RoundedCornerShape(20.dp)),
+            color = FiSurface
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Warning,
+                        contentDescription = "Panic Wipe",
+                        tint = IosSystemRed,
+                        modifier = Modifier.size(36.dp)
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = "Activate Panic Button?",
+                        style = FiTypography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = IosSystemRed,
+                        fontSize = 18.sp
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = "THIS WILL DESTROY ALL DATA.\nAll private chats, offline group chats, friend data, app settings, and E2E encryption keys will be erased permanently.\nYour identity will be reset.",
+                        style = FiTypography.bodySmall,
+                        color = FiPrimary,
+                        textAlign = TextAlign.Center,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp
+                    )
+                }
+
+                HorizontalDivider(color = Color(0xFF3C3C43).copy(alpha = 0.2f), thickness = 0.5.dp)
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Min)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { onDismissRequest() }
+                            .padding(vertical = 14.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(text = "Cancel", color = IosSystemBlue, fontWeight = FontWeight.Normal, fontSize = 16.sp)
+                    }
+
+                    // Vertical Divider
+                    Box(modifier = Modifier.width(0.5.dp).fillMaxHeight().background(Color(0xFF3C3C43).copy(alpha = 0.2f)))
+
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { onConfirmWipe() }
+                            .padding(vertical = 14.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(text = "WIPE ALL DATA", color = IosSystemRed, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun IosPrivacyPolicyDialog(
+    onDismissRequest: () -> Unit
+) {
+    val context = LocalContext.current
+    Dialog(onDismissRequest = onDismissRequest) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth(0.95f)
+                .shadow(24.dp, RoundedCornerShape(20.dp))
+                .clip(RoundedCornerShape(20.dp))
+                .border(0.5.dp, FiBorder, RoundedCornerShape(20.dp)),
+            color = FiSurface
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                horizontalAlignment = Alignment.Start
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Privacy Policy",
+                        style = FiTypography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = FiPrimary,
+                        fontSize = 18.sp
+                    )
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Close",
+                        tint = FiSecondaryText,
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clickable { onDismissRequest() }
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+                HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Column(
+                    modifier = Modifier
+                        .height(340.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    Text("Last Updated: May 2024", fontSize = 11.sp, color = FiSecondaryText, fontWeight = FontWeight.Bold)
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Text("1. Zero Personal Data Collection", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = FiPrimary)
+                    Text(
+                        "FiChat is built on Circle Mesh Technology. We do not track, collect, store, or sell your personal data, phone number, email address, contacts, or real identity. Your communication belongs solely to you.",
+                        fontSize = 12.sp, color = FiSecondaryText, lineHeight = 16.sp
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text("2. End-to-End Encryption (E2EE)", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = FiPrimary)
+                    Text(
+                        "All direct private messages are encrypted locally on your device using Curve25519 and AES-256 GCM algorithms before transmission over BLE Mesh. Intermediate relay nodes pass encrypted ciphertexts and cannot read message contents.",
+                        fontSize = 12.sp, color = FiSecondaryText, lineHeight = 16.sp
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text("3. Off-Grid Local Storage", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = FiPrimary)
+                    Text(
+                        "All chat history, user profiles, and cryptographic keypairs reside strictly in your phone's encrypted local database. You can purge local data anytime using the 'Clear All Message History' or 'Panic Wipe' features.",
+                        fontSize = 12.sp, color = FiSecondaryText, lineHeight = 16.sp
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text("4. Location & Sensor Processing", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = FiPrimary)
+                    Text(
+                        "GPS location, altimeter, and compass data are processed on-device for off-grid maps and SOS Emergency Beacon broadcasts. Location sharing is disabled by default and fully controlled by your privacy settings.",
+                        fontSize = 12.sp, color = FiSecondaryText, lineHeight = 16.sp
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text("5. Optional Cloud Integration", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = FiPrimary)
+                    Text(
+                        "Optional public cloud channels utilize Firebase Anonymous Authentication without requesting or storing any personal credentials.",
+                        fontSize = 12.sp, color = FiSecondaryText, lineHeight = 16.sp
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(IosSystemBlue)
+                        .clickable { 
+                            openWebUrl(context, "https://circlemesh.site/fichatprivacy")
+                            onDismissRequest() 
+                        }
+                        .padding(vertical = 12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("Open Online Policy (circlemesh.site)", color = FiButtonContent, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun IosTermsOfServiceDialog(
+    onDismissRequest: () -> Unit
+) {
+    val context = LocalContext.current
+    Dialog(onDismissRequest = onDismissRequest) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth(0.95f)
+                .shadow(24.dp, RoundedCornerShape(20.dp))
+                .clip(RoundedCornerShape(20.dp))
+                .border(0.5.dp, FiBorder, RoundedCornerShape(20.dp)),
+            color = FiSurface
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                horizontalAlignment = Alignment.Start
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Terms of Service",
+                        style = FiTypography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = FiPrimary,
+                        fontSize = 18.sp
+                    )
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Close",
+                        tint = FiSecondaryText,
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clickable { onDismissRequest() }
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+                HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Column(
+                    modifier = Modifier
+                        .height(340.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    Text("Effective Date: May 2024", fontSize = 11.sp, color = FiSecondaryText, fontWeight = FontWeight.Bold)
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Text("1. Acceptance of Terms", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = FiPrimary)
+                    Text(
+                        "By downloading, installing, or using FiChat powered by Circle Mesh Technology, you accept and agree to be bound by these Terms of Service.",
+                        fontSize = 12.sp, color = FiSecondaryText, lineHeight = 16.sp
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text("2. Emergency SOS Beacon Disclaimer", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = FiPrimary)
+                    Text(
+                        "FiChat's SOS Emergency Beacon, Morse Strobe, and Mountain Siren are designed to assist peer-to-peer field communication. They do NOT replace official Search and Rescue (SAR) or 911/emergency services where available. Users should always carry official safety equipment.",
+                        fontSize = 12.sp, color = FiSecondaryText, lineHeight = 16.sp
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text("3. Acceptable Use Policy", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = FiPrimary)
+                    Text(
+                        "You agree not to use FiChat to transmit illegal content, execute malicious network flooding, or attempt to compromise local Mesh network nodes.",
+                        fontSize = 12.sp, color = FiSecondaryText, lineHeight = 16.sp
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text("4. Intellectual Property", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = FiPrimary)
+                    Text(
+                        "FiChat and Circle Mesh Technology algorithms, protocols, software design, and trademarks belong exclusively to Visenta Studio.",
+                        fontSize = 12.sp, color = FiSecondaryText, lineHeight = 16.sp
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text("5. Limitation of Liability", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = FiPrimary)
+                    Text(
+                        "FiChat is provided 'as is' without warranties of any kind. Visenta Studio shall not be liable for signal interference, off-grid coverage limits, or hardware limitations during field operations.",
+                        fontSize = 12.sp, color = FiSecondaryText, lineHeight = 16.sp
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(IosSystemBlue)
+                        .clickable { 
+                            openWebUrl(context, "https://circlemesh.site/fichatterms")
+                            onDismissRequest() 
+                        }
+                        .padding(vertical = 12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("Open Online Terms (circlemesh.site)", color = FiButtonContent, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                }
+            }
+        }
+    }
+}
+
+private fun openWebUrl(context: Context, url: String) {
+    try {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+        context.startActivity(intent)
+    } catch (e: Exception) {
+        Toast.makeText(context, "Could not open browser", Toast.LENGTH_SHORT).show()
+    }
+}
+
+@Composable
+private fun IosUserGuideDialog(
+    onDismissRequest: () -> Unit
+) {
+    var selectedCategoryIndex by remember { mutableIntStateOf(0) }
+    val categories = listOf(
+        "Mesh Networking",
+        "Messaging & Attachments",
+        "Walkie-Talkie Radio",
+        "Emergency SOS & Map",
+        "Security & Privacy"
+    )
+
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismissRequest,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(FiBackground)
+                .statusBarsPadding()
+                .navigationBarsPadding(),
+            color = FiBackground
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 20.dp, vertical = 12.dp)
+            ) {
+                // Top Bar
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.MenuBook,
+                            contentDescription = null,
+                            tint = IosSystemBlue,
+                            modifier = Modifier.size(24.dp)
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = "FiChat User Guide",
+                            style = FiTypography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 20.sp,
+                            color = FiPrimary
+                        )
+                    }
+
+                    IconButton(
+                        onClick = onDismissRequest,
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(FiSurfaceVariant)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Close",
+                            tint = FiPrimary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // Horizontal Category Chips
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    itemsIndexed(categories) { index, cat ->
+                        val isSelected = selectedCategoryIndex == index
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(if (isSelected) IosSystemBlue else FiSurface)
+                                .border(0.5.dp, if (isSelected) IosSystemBlue else FiBorder, RoundedCornerShape(16.dp))
+                                .clickable { selectedCategoryIndex = index }
+                                .padding(horizontal = 14.dp, vertical = 8.dp)
+                        ) {
+                            Text(
+                                text = cat,
+                                fontSize = 12.sp,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isSelected) Color.White else FiPrimary
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // Scrollable Content
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    when (selectedCategoryIndex) {
+                        0 -> GuideMeshSection()
+                        1 -> GuideChatSection()
+                        2 -> GuideWalkieTalkieSection()
+                        3 -> GuideSosMapSection()
+                        4 -> GuideSecuritySection()
+                    }
+                    Spacer(modifier = Modifier.height(30.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GuideMeshSection() {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        GuideCard(
+            title = "1. What is Off-Grid BLE Mesh Networking?",
+            content = "FiChat uses Bluetooth Low Energy (BLE) technology to connect your smartphone directly to nearby devices without cellular data, internet, or cell towers.\n\nIt is ideal for remote areas, emergency disasters, outdoor expeditions, or network outages."
+        )
+        GuideCard(
+            title = "2. Multi-Hop Relay System",
+            content = "If the recipient is beyond your direct range, intermediate devices act as encrypted mesh relays that automatically forward your message hop-by-hop. Relays cannot read your message contents.\n\nMessages can hop across multiple devices simultaneously to reach distant users."
+        )
+        GuideCard(
+            title = "3. Coverage & Extensions",
+            content = "• Standard Bluetooth LE range: 10 to 100 meters between phones.\n• LoRa Hardware Extension: 5 to 15 kilometers (connect via Tools menu).\n• Stealth Mode: Listen for incoming messages without advertising BLE identity to conserve battery."
+        )
+    }
+}
+
+@Composable
+private fun GuideChatSection() {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        GuideCard(
+            title = "1. Global Mesh Chat vs Private Chat",
+            content = "• Global Offline Mesh Chat: A public room visible to all nearby FiChat nodes.\n• Private Chat: One-on-one communication secured with End-to-End Encryption (E2EE) so no intermediate node can read your conversations."
+        )
+        GuideCard(
+            title = "2. Media Attachments",
+            content = "• Photos & Images: Smart automatic compression (~20KB) for fast BLE transmission.\n• Voice Notes: Compressed 16kHz audio notes.\n• File Documents: Supports files up to 100KB.\n• Precise Location: Share GPS coordinates with recipients."
+        )
+        GuideCard(
+            title = "3. Self-Destruct Messages",
+            content = "Enable Self-Destruct mode in the attachment (+) menu. Messages permanently erase themselves from the recipient's phone 10 seconds after being read."
+        )
+    }
+}
+
+@Composable
+private fun GuideWalkieTalkieSection() {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        GuideCard(
+            title = "1. Realtime Push-To-Talk Radio",
+            content = "Located in Tools -> Off-Grid Walkie-Talkie Radio.\n\nPress and hold the red PUSH TO TALK button to transmit live voice audio in real time. All nearby devices tuned to the same channel will hear your voice directly through their speakers."
+        )
+        GuideCard(
+            title = "2. Radio Channels",
+            content = "• CH 1 (Public Mesh): Main public voice channel.\n• CH 2 (Emergency SOS): Dedicated emergency and rescue channel.\n• CH 3 (Tactical Team): Tactical group channel.\n• CH 4 (Custom Frequency): Custom frequency for your private group."
+        )
+    }
+}
+
+@Composable
+private fun GuideSosMapSection() {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        GuideCard(
+            title = "1. Emergency SOS Beacon",
+            content = "Located at the top of the Tools menu.\n\nWhen pressed, FiChat broadcasts precise GPS coordinates, battery level, flashes a Morse code SOS strobe, and sounds a high-decibel emergency siren to all surrounding mesh nodes."
+        )
+        GuideCard(
+            title = "2. Offline Map & Team Radar",
+            content = "The Maps screen renders geographic positions of nearby team contacts completely offline. Enable Auto Share Location in Profile settings for periodic background position updates."
+        )
+    }
+}
+
+@Composable
+private fun GuideSecuritySection() {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        GuideCard(
+            title = "1. Panic Button (Panic Wipe)",
+            content = "The Panic Button in Profile settings destroys all chat history, contacts, and cryptographic keypairs in 1 second for emergency privacy protection."
+        )
+        GuideCard(
+            title = "2. App Lock Security",
+            content = "Enable Screen Lock in Profile settings to secure FiChat using your phone's fingerprint scanner or PIN."
+        )
+        GuideCard(
+            title = "3. Serverless Architecture",
+            content = "FiChat operates serverless in offline mesh mode. Your messages and personal data remain stored strictly on your local device."
+        )
+    }
+}
+
+@Composable
+private fun GuideCard(
+    title: String,
+    content: String
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .shadow(1.dp, RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(16.dp)),
+        color = FiSurface
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp)
+        ) {
+            Text(
+                text = title,
+                style = FiTypography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                fontSize = 15.sp,
+                color = FiPrimary
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = content,
+                style = FiTypography.bodySmall,
+                color = FiSecondaryText,
+                fontSize = 13.sp,
+                lineHeight = 19.sp
+            )
+        }
+    }
+}
+
+@Composable
+private fun IosFaqDialog(
+    onDismissRequest: () -> Unit
+) {
+    val faqs = listOf(
+        "Does FiChat really work without internet or cellular service?" to "Yes. FiChat operates 100% using Bluetooth LE and peer-to-peer mesh protocols. You can send messages, photos, voice notes, and use the walkie-talkie anywhere without data or SIM cards.",
+        "What is the range between phones?" to "Direct range between two devices is 10 to 100 meters. With multi-hop mesh routing, messages automatically hop across intermediate devices to cover several kilometers.",
+        "Are my private messages secure?" to "Yes. Private chats are encrypted end-to-end using ECDH key exchange and AES-GCM 256-bit encryption. Intermediate relay nodes cannot decrypt or view your messages.",
+        "Why isn't my voice note or photo sending?" to "Ensure Bluetooth and Location permissions are enabled on both devices. For large files, keep file sizes under 100KB for smooth Bluetooth LE transmission.",
+        "How do I use the Walkie-Talkie?" to "Navigate to Tools -> Off-Grid Walkie-Talkie Radio. Select a matching radio channel with your team, then press and hold the red PUSH TO TALK button while speaking."
+    )
+
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismissRequest,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(FiBackground)
+                .statusBarsPadding()
+                .navigationBarsPadding(),
+            color = FiBackground
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 20.dp, vertical = 12.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.HelpOutline,
+                            contentDescription = null,
+                            tint = IosSystemBlue,
+                            modifier = Modifier.size(24.dp)
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = "Frequently Asked Questions (FAQ)",
+                            style = FiTypography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 18.sp,
+                            color = FiPrimary
+                        )
+                    }
+
+                    IconButton(
+                        onClick = onDismissRequest,
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(FiSurfaceVariant)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Close",
+                            tint = FiPrimary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    faqs.forEach { (q, a) ->
+                        GuideCard(title = "Q: $q", content = "A: $a")
+                    }
+                    Spacer(modifier = Modifier.height(30.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun IosReportBugDialog(
+    onDismissRequest: () -> Unit
+) {
+    val context = LocalContext.current
+    var selectedCategory by remember { mutableStateOf("Bluetooth Mesh") }
+    var bugDescription by remember { mutableStateOf("") }
+
+    val categories = listOf("Bluetooth Mesh", "Walkie-Talkie Audio", "Maps & GPS", "Chat & Media", "Other")
+
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismissRequest) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth(0.95f)
+                .shadow(20.dp, RoundedCornerShape(20.dp))
+                .clip(RoundedCornerShape(20.dp))
+                .border(0.5.dp, FiBorder, RoundedCornerShape(20.dp)),
+            color = FiSurface
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.BugReport,
+                            contentDescription = null,
+                            tint = IosSystemBlue,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Report Bug / Feedback",
+                            style = FiTypography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = FiPrimary,
+                            fontSize = 17.sp
+                        )
+                    }
+
+                    IconButton(
+                        onClick = onDismissRequest,
+                        modifier = Modifier.size(24.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Close",
+                            tint = FiSecondaryText,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Text(
+                    text = "Issue Category",
+                    style = FiTypography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = FiSecondaryText,
+                    fontSize = 11.sp
+                )
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(categories) { cat ->
+                        val isSelected = selectedCategory == cat
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (isSelected) IosSystemBlue else FiSurfaceVariant)
+                                .clickable { selectedCategory = cat }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = cat,
+                                fontSize = 11.sp,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isSelected) Color.White else FiPrimary
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Text(
+                    text = "Description of Bug or Suggestion",
+                    style = FiTypography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = FiSecondaryText,
+                    fontSize = 11.sp
+                )
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                OutlinedTextField(
+                    value = bugDescription,
+                    onValueChange = { bugDescription = it },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(110.dp),
+                    placeholder = {
+                        Text("Describe what happened or how to reproduce...", fontSize = 12.sp, color = FiSecondaryText)
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = IosSystemBlue,
+                        unfocusedBorderColor = FiBorder
+                    ),
+                    maxLines = 4
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                androidx.compose.material3.Button(
+                    onClick = {
+                        val bodyText = """
+                            FiChat Version: v1.4.3 (Build 23)
+                            Device: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}
+                            Android Version: ${android.os.Build.VERSION.RELEASE} (SDK ${android.os.Build.VERSION.SDK_INT})
+                            Category: $selectedCategory
+                            
+                            Issue Description:
+                            ${bugDescription.ifBlank { "No detailed description provided." }}
+                        """.trimIndent()
+
+                        try {
+                            val intent = Intent(Intent.ACTION_SENDTO).apply {
+                                data = Uri.parse("mailto:visentastudio@gmail.com")
+                                putExtra(Intent.EXTRA_SUBJECT, "FiChat v1.4.3 Bug Report: $selectedCategory")
+                                putExtra(Intent.EXTRA_TEXT, bodyText)
+                            }
+                            context.startActivity(intent)
+                            onDismissRequest()
+                        } catch (_: Exception) {
+                            Toast.makeText(context, "No email client found. Opening support web...", Toast.LENGTH_SHORT).show()
+                            openWebUrl(context, "https://circlemesh.site/contact")
+                            onDismissRequest()
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(46.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                        containerColor = FiButtonContainer,
+                        contentColor = FiButtonContent
+                    )
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.BugReport,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Send Report via Email",
+                        style = FiTypography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        openWebUrl(context, "https://circlemesh.site/contact")
+                        onDismissRequest()
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Open Online Support (circlemesh.site)",
+                        style = FiTypography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = IosSystemBlue,
+                        fontSize = 12.sp
+                    )
+                }
+            }
+        }
+    }
+}
+

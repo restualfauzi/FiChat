@@ -1,0 +1,691 @@
+package com.visentastudio.fichat.ui.community
+
+import android.content.Context
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.filled.Bluetooth
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.HourglassTop
+import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material.icons.filled.WifiTethering
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import com.visentastudio.fichat.domain.model.formatDisplayUid
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.visentastudio.fichat.domain.model.MeshDevice
+import com.visentastudio.fichat.domain.model.MeshStatus
+import com.visentastudio.fichat.ui.components.UserAvatar
+import com.visentastudio.fichat.ui.components.MeshConnectionCard
+import com.visentastudio.fichat.ui.theme.FiBackground
+import com.visentastudio.fichat.ui.theme.FiBorder
+import com.visentastudio.fichat.ui.theme.FiButtonContainer
+import com.visentastudio.fichat.ui.theme.FiButtonContent
+import com.visentastudio.fichat.ui.theme.FiPrimary
+import com.visentastudio.fichat.ui.theme.FiSecondaryText
+import com.visentastudio.fichat.ui.theme.FiSurface
+import com.visentastudio.fichat.ui.theme.FiSurfaceVariant
+import com.visentastudio.fichat.ui.theme.FiTypography
+import com.visentastudio.fichat.ui.theme.IosSystemBlue
+
+@Composable
+fun ActiveUsersScreen(
+    viewModel: CommunityViewModel,
+    onNavigateToPrivateChat: (contactId: String, contactName: String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val connectedDevices by viewModel.connectedDevices.collectAsState()
+    val cloudMessages by viewModel.cloudMessages.collectAsState()
+    val cloudUsers by viewModel.cloudUsers.collectAsState()
+    val meshStatus by viewModel.meshStatus.collectAsState()
+    val allContacts by viewModel.allContacts.collectAsState()
+    val currentUser by viewModel.currentUser.collectAsState()
+
+    val context = LocalContext.current
+    var myLocation by remember { mutableStateOf<android.location.Location?>(null) }
+
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        try {
+            val locationManager = context.getSystemService(Context.LOCATION_SERVICE) as? android.location.LocationManager
+            val gpsLoc = locationManager?.getLastKnownLocation(android.location.LocationManager.GPS_PROVIDER)
+            val netLoc = locationManager?.getLastKnownLocation(android.location.LocationManager.NETWORK_PROVIDER)
+            myLocation = listOfNotNull(gpsLoc, netLoc).maxByOrNull { it.time }
+        } catch (_: SecurityException) {}
+    }
+
+    var searchQuery by remember { mutableStateOf("") }
+    // Filter index: 0 = Semua, 1 = Cloud Online, 2 = Mesh Nearby, 3 = Offline Users
+    var selectedFilterIndex by remember { mutableIntStateOf(0) }
+
+    // Combine active connected devices (Cloud/BLE) and offline saved contacts into deduplicated list
+    val allDisplayDevices = remember(connectedDevices, cloudMessages, cloudUsers, allContacts, currentUser) {
+        val myId = currentUser.id.trim()
+        val myDisplayUid = formatDisplayUid(myId)
+
+        fun isSelf(id: String, name: String): Boolean {
+            if (myId.isBlank()) return false
+            if (id.isBlank()) return false
+            return id.trim() == myId || (myDisplayUid.isNotBlank() && myDisplayUid != "00000000" && formatDisplayUid(id) == myDisplayUid)
+        }
+
+        val map = LinkedHashMap<String, MeshDevice>()
+
+        val now = System.currentTimeMillis()
+        val fiveMinsAgo = now - (5 * 60 * 1000L)
+
+        // 1. Connected devices (Mesh Bluetooth)
+        connectedDevices.forEach { dev ->
+            if (!isSelf(dev.id, dev.name)) {
+                map[dev.id.trim()] = dev.copy(isMesh = true, isCloud = dev.isCloud)
+            }
+        }
+        
+        // 1.b. Realtime Active Cloud Users from Firestore (Cloud Wifi)
+        cloudUsers.forEach { user ->
+            if (!isSelf(user.id, user.name)) {
+                val isStillOnline = user.lastSeen >= fiveMinsAgo
+                val existing = map[user.id.trim()]
+                if (existing == null) {
+                    map[user.id.trim()] = user.copy(
+                        isMesh = false,
+                        isCloud = true,
+                        isConnected = isStillOnline
+                    )
+                } else {
+                    val maxLastSeen = maxOf(existing.lastSeen, user.lastSeen)
+                    map[user.id.trim()] = existing.copy(
+                        isMesh = existing.isMesh,
+                        isCloud = true,
+                        isConnected = existing.isMesh || maxLastSeen >= fiveMinsAgo,
+                        lastSeen = maxLastSeen
+                    )
+                }
+            }
+        }
+
+        // 1.c. Connected devices (Cloud Messages Senders)
+        cloudMessages.forEach { msg ->
+            if (!isSelf(msg.senderId, msg.senderName)) {
+                val isStillOnline = msg.timestamp >= fiveMinsAgo
+                val existing = map[msg.senderId.trim()]
+                if (existing == null) {
+                    map[msg.senderId.trim()] = MeshDevice(
+                        id = msg.senderId,
+                        name = msg.senderName,
+                        rssi = -50,
+                        distanceKm = 0.0,
+                        isConnected = isStillOnline,
+                        lastSeen = msg.timestamp,
+                        isMesh = false,
+                        isCloud = true,
+                        photoUrl = msg.senderPhotoUrl
+                    )
+                } else {
+                    val maxLastSeen = maxOf(existing.lastSeen, msg.timestamp)
+                    map[msg.senderId.trim()] = existing.copy(
+                        isCloud = true,
+                        isConnected = existing.isMesh || maxLastSeen >= fiveMinsAgo,
+                        lastSeen = maxLastSeen
+                    )
+                }
+            }
+        }
+
+        // 2. Offline contacts
+        allContacts.forEach { contact ->
+            if (!contact.isBlocked && !isSelf(contact.id, contact.name)) {
+                val existingKey = map.keys.find { k ->
+                    k == contact.id ||
+                    formatDisplayUid(k) == formatDisplayUid(contact.id) ||
+                    map[k]?.name?.equals(contact.name, ignoreCase = true) == true
+                }
+                if (existingKey == null) {
+                    map[contact.id.trim()] = MeshDevice(
+                        id = contact.id,
+                        name = contact.name,
+                        rssi = -100,
+                        distanceKm = 0.0,
+                        isConnected = false, // OFFLINE USER
+                        lastSeen = contact.lastSeenTimestamp,
+                        isMesh = false,
+                        isCloud = false,
+                        photoUrl = contact.photoUrl
+                    )
+                }
+            }
+        }
+
+        map.values.toList()
+    }
+
+    val meshCount = remember(allDisplayDevices) { allDisplayDevices.count { it.isConnected && !it.isCloud } }
+    val cloudCount = remember(allDisplayDevices) { allDisplayDevices.count { it.isConnected && it.isCloud } }
+    val offlineCount = remember(allDisplayDevices) { allDisplayDevices.count { !it.isConnected } }
+
+    val filteredDevices = remember(allDisplayDevices, currentUser, searchQuery, selectedFilterIndex) {
+        allDisplayDevices.filter { device ->
+            val isNotSelf = currentUser.id.isBlank() || (
+                device.id != currentUser.id &&
+                !device.name.equals(currentUser.name, ignoreCase = true)
+            )
+
+            val matchesQuery = searchQuery.isEmpty() ||
+                    device.name.contains(searchQuery, ignoreCase = true) ||
+                    device.id.contains(searchQuery, ignoreCase = true) ||
+                    formatDisplayUid(device.id).contains(searchQuery, ignoreCase = true)
+
+            val matchesFilter = when (selectedFilterIndex) {
+                1 -> device.isConnected && device.isCloud // Cloud Online
+                2 -> device.isConnected && !device.isCloud // Mesh Offline (Nearby)
+                3 -> !device.isConnected // Disconnected/Offline
+                else -> true             // Semua
+            }
+
+            isNotSelf && matchesQuery && matchesFilter
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(FiBackground)
+    ) {
+        // Title Bar
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column {
+                Text(
+                    text = "Active Users",
+                    style = FiTypography.headlineLarge,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 28.sp,
+                    color = FiPrimary,
+                    letterSpacing = (-0.5).sp
+                )
+                Text(
+                    text = "${allDisplayDevices.size} Users ($meshCount Active Online • $offlineCount Offline)",
+                    style = FiTypography.bodySmall,
+                    color = FiSecondaryText,
+                    fontSize = 12.sp
+                )
+            }
+
+            // Rescan Button
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(IosSystemBlue.copy(alpha = 0.12f))
+                    .clickable { viewModel.rescanMesh() }
+                    .padding(8.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Refresh,
+                    contentDescription = "Pindai Ulang",
+                    tint = IosSystemBlue,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp)
+        ) {
+            val hardwareStatus by viewModel.networkHardwareStatus.collectAsState()
+
+            val permissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+                androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
+            ) { _ ->
+                viewModel.rescanMesh()
+            }
+
+            if (hardwareStatus.needsAttention) {
+                com.visentastudio.fichat.ui.components.HardwareStatusBannerCard(
+                    status = hardwareStatus,
+                    onRequestPermissions = {
+                        val permissionsToRequest = mutableListOf<String>()
+                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                            permissionsToRequest.add(android.Manifest.permission.BLUETOOTH_SCAN)
+                            permissionsToRequest.add(android.Manifest.permission.BLUETOOTH_CONNECT)
+                            permissionsToRequest.add(android.Manifest.permission.BLUETOOTH_ADVERTISE)
+                        }
+                        permissionsToRequest.add(android.Manifest.permission.ACCESS_FINE_LOCATION)
+                        permissionsToRequest.add(android.Manifest.permission.ACCESS_COARSE_LOCATION)
+                        permissionLauncher.launch(permissionsToRequest.toTypedArray())
+                    }
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+            } else if (meshStatus != MeshStatus.CONNECTED && selectedFilterIndex == 2) {
+                MeshConnectionCard(
+                    connectedCount = meshCount,
+                    meshStatus = meshStatus,
+                    onClick = { viewModel.rescanMesh() }
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+            }
+
+            // Segmented Control Filters (Semua | Online | Mesh | Offline)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(FiSurfaceVariant)
+                    .padding(3.dp)
+            ) {
+                val filters = listOf(
+                    "All (${allDisplayDevices.size})",
+                    "Cloud ($cloudCount)",
+                    "Mesh ($meshCount)",
+                    "Offline ($offlineCount)"
+                )
+
+                filters.forEachIndexed { index, title ->
+                    val isSelected = selectedFilterIndex == index
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (isSelected) FiSurface else Color.Transparent)
+                            .clickable { selectedFilterIndex = index }
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = title,
+                            fontSize = 11.sp,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (isSelected) FiPrimary else FiSecondaryText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Search Bar
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
+                placeholder = { Text("Search username or ID...", fontSize = 13.sp, color = FiSecondaryText) },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = "Search",
+                        tint = FiSecondaryText,
+                        modifier = Modifier.size(20.dp)
+                    )
+                },
+                shape = RoundedCornerShape(12.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = FiSurface,
+                    unfocusedContainerColor = FiSurface,
+                    focusedBorderColor = IosSystemBlue,
+                    unfocusedBorderColor = FiBorder
+                ),
+                singleLine = true
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            if (filteredDevices.isEmpty()) {
+                // Empty State
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Box(
+                            modifier = Modifier.size(50.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.WifiTethering,
+                                contentDescription = "Scan Mesh",
+                                tint = IosSystemBlue,
+                                modifier = Modifier.size(44.dp)
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(16.dp))
+
+                        Text(
+                            text = if (searchQuery.isNotEmpty()) "User Not Found" else "Searching for Nearby Users (Mesh & Cloud)...",
+                            style = FiTypography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = FiPrimary,
+                            fontSize = 16.sp,
+                            textAlign = TextAlign.Center
+                        )
+
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        Text(
+                            text = "Ensure Bluetooth, Location, or Internet (Cloud) is connected.",
+                            style = FiTypography.bodySmall,
+                            color = FiSecondaryText,
+                            fontSize = 12.sp,
+                            textAlign = TextAlign.Center,
+                            lineHeight = 16.sp
+                        )
+
+                        Spacer(modifier = Modifier.height(18.dp))
+
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(FiButtonContainer)
+                                .clickable { viewModel.rescanMesh() }
+                                .padding(horizontal = 18.dp, vertical = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Default.Refresh,
+                                    contentDescription = "Rescan Signal",
+                                    tint = FiButtonContent,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Rescan Signal",
+                                    color = FiButtonContent,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                Text(
+                    text = "ACTIVE USERS DIRECTORY (${filteredDevices.size})",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = FiSecondaryText,
+                    modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
+                )
+
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    items(
+                        items = filteredDevices,
+                        key = { it.id }
+                    ) { device ->
+                        ActiveUserCardItem(
+                            device = device,
+                            myLocation = myLocation,
+                            onChatClick = {
+                                onNavigateToPrivateChat(device.id, device.name)
+                            }
+                        )
+                    }
+
+                    item {
+                        Spacer(modifier = Modifier.height(24.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActiveUserCardItem(
+    device: MeshDevice,
+    myLocation: android.location.Location? = null,
+    onChatClick: () -> Unit
+) {
+    val context = LocalContext.current
+    val distanceText = remember(device.distanceKm, device.latitude, device.longitude, myLocation) {
+        if (myLocation != null && device.latitude != null && device.longitude != null && device.latitude != 0.0 && device.longitude != 0.0 && myLocation.latitude != 0.0 && myLocation.longitude != 0.0) {
+            val results = FloatArray(1)
+            android.location.Location.distanceBetween(
+                myLocation.latitude, myLocation.longitude,
+                device.latitude, device.longitude,
+                results
+            )
+            val meters = results[0].toInt()
+            if (meters <= 0) "Very Close"
+            else if (meters < 1000) "${meters}m"
+            else if (meters > 5_000_000) "Internet Cloud"
+            else "${String.format(java.util.Locale.US, "%.1f", meters / 1000.0)} km"
+        } else if (device.distanceKm > 0) {
+            val meters = (device.distanceKm * 1000.0).toInt()
+            if (meters <= 0) "Very Close"
+            else if (meters < 1000) "${meters}m"
+            else "${String.format(java.util.Locale.US, "%.1f", device.distanceKm)} km"
+        } else {
+            "Location Unknown"
+        }
+    }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .shadow(2.dp, RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(18.dp))
+            .clickable { onChatClick() },
+        color = FiSurface
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box {
+                    UserAvatar(
+                        name = device.name,
+                        avatarUrl = device.photoUrl,
+                        identifier = device.id,
+                        modifier = Modifier.size(48.dp),
+                        fontSize = 18.sp
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(13.dp)
+                            .clip(CircleShape)
+                            .background(FiSurface)
+                            .padding(2.dp)
+                            .clip(CircleShape)
+                            .background(if (device.isConnected) Color(0xFF34C759) else Color(0xFF8E8E93))
+                            .align(Alignment.BottomEnd)
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(14.dp))
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = device.name,
+                        style = FiTypography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp,
+                        color = FiPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    Spacer(modifier = Modifier.height(2.dp))
+
+                    val displayUid = remember(device.id) { formatDisplayUid(device.id) }
+                    val timeAgoStr = remember(device.lastSeen) {
+                        val diffMins = ((System.currentTimeMillis() - device.lastSeen) / 60000L).coerceAtLeast(1)
+                        if (diffMins < 60) "${diffMins}m ago" else "${diffMins / 60}h ago"
+                    }
+                    val subtitleText = if (!device.isConnected) {
+                        "ID: $displayUid • Offline ($timeAgoStr)"
+                    } else if (device.isCloud && device.isMesh) {
+                        "ID: $displayUid • Dual (Mesh & Cloud)"
+                    } else if (device.isCloud) {
+                        "ID: $displayUid • Internet Cloud"
+                    } else {
+                        "ID: $displayUid • Mesh Local"
+                    }
+                    Text(
+                        text = subtitleText,
+                        style = FiTypography.bodySmall,
+                        color = FiSecondaryText,
+                        fontSize = 11.sp,
+                        modifier = Modifier.clickable {
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                            val clip = android.content.ClipData.newPlainText("ID", displayUid)
+                            clipboard?.setPrimaryClip(clip)
+                            android.widget.Toast.makeText(context, "ID copied: $displayUid", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    )
+                }
+
+                // Mode Badge (Mesh vs Cloud vs Offline)
+                if (!device.isConnected) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(FiSecondaryText.copy(alpha = 0.15f))
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = "Offline",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = FiSecondaryText
+                        )
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFF34C759).copy(alpha = 0.12f))
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            // If Cloud connected: Show Wifi Icon
+                            if (device.isCloud) {
+                                Icon(
+                                    imageVector = Icons.Default.Wifi,
+                                    contentDescription = "Cloud Wifi",
+                                    tint = Color(0xFF34C759),
+                                    modifier = Modifier.size(13.dp)
+                                )
+                            }
+
+                            if (device.isCloud && device.isMesh) {
+                                Spacer(modifier = Modifier.width(3.dp))
+                            }
+
+                            // If Mesh connected: Show Bluetooth Icon
+                            if (device.isMesh) {
+                                Icon(
+                                    imageVector = Icons.Default.Bluetooth,
+                                    contentDescription = "Mesh Bluetooth",
+                                    tint = Color(0xFF34C759),
+                                    modifier = Modifier.size(13.dp)
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.width(5.dp))
+
+                            Text(
+                                text = distanceText,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF34C759)
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // Direct Private Chat Button for Everyone!
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(FiButtonContainer)
+                        .clickable { onChatClick() }
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Chat,
+                            contentDescription = "Chat",
+                            tint = FiButtonContent,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Private Chat",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = FiButtonContent
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

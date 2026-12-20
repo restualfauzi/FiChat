@@ -1,0 +1,102 @@
+package com.visentastudio.fichat.ui.components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.sp
+import kotlin.math.abs
+
+object AvatarUtils {
+
+    private val avatarGradientPairs = listOf(
+        listOf(Color(0xFFFF9500), Color(0xFFFF2D55)), // Sunset Orange
+        listOf(Color(0xFF007AFF), Color(0xFF5856D6)), // Ocean Blue
+        listOf(Color(0xFF34C759), Color(0xFF00C7BE)), // Emerald Mint
+        listOf(Color(0xFFAF52DE), Color(0xFF5856D6)), // Purple Glow
+        listOf(Color(0xFFFF3B30), Color(0xFFFF9500)), // Coral Peach
+        listOf(Color(0xFF30B0C7), Color(0xFF007AFF)), // Electric Cyan
+        listOf(Color(0xFFFF2D55), Color(0xFFAF52DE)), // Berry Pink
+        listOf(Color(0xFF30B0C7), Color(0xFF34C759))  // Forest Teal
+    )
+
+    fun getAvatarGradient(identifier: String): Brush {
+        val index = abs(identifier.hashCode()) % avatarGradientPairs.size
+        return Brush.linearGradient(avatarGradientPairs[index])
+    }
+}
+
+@Composable
+fun UserAvatar(
+    name: String,
+    modifier: Modifier = Modifier,
+    avatarUrl: String? = null,
+    identifier: String = name,
+    fontSize: TextUnit = 20.sp
+) {
+    var isError by remember(avatarUrl) { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+
+    if (!avatarUrl.isNullOrBlank() && !isError) {
+        val imageRequest = remember(avatarUrl, context) {
+            coil.request.ImageRequest.Builder(context)
+                .data(avatarUrl)
+                .crossfade(true)
+                .size(128, 128)
+                .diskCacheKey(avatarUrl)
+                .memoryCacheKey(avatarUrl)
+                .build()
+        }
+        coil.compose.AsyncImage(
+            model = imageRequest,
+            contentDescription = name,
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+            onError = { isError = true },
+            modifier = modifier.clip(CircleShape)
+        )
+    } else {
+        GradientAvatar(
+            name = name,
+            modifier = modifier,
+            identifier = identifier,
+            fontSize = fontSize
+        )
+    }
+}
+
+@Composable
+fun GradientAvatar(
+    name: String,
+    modifier: Modifier = Modifier,
+    identifier: String = name,
+    fontSize: TextUnit = 20.sp
+) {
+    val initial = name.trim().take(1).uppercase().ifBlank { "U" }
+    val gradientBrush = AvatarUtils.getAvatarGradient(identifier)
+
+    Box(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(gradientBrush),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = initial,
+            color = Color.White,
+            fontWeight = FontWeight.Bold,
+            fontSize = fontSize
+        )
+    }
+}

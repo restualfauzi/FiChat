@@ -1,0 +1,245 @@
+package com.visentastudio.fichat.ui
+
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material3.Scaffold
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import com.visentastudio.fichat.ui.chat.ChatScreen
+import com.visentastudio.fichat.ui.chat.ChatViewModel
+import com.visentastudio.fichat.ui.chat.ContactListScreen
+import com.visentastudio.fichat.ui.chat.ContactListViewModel
+import com.visentastudio.fichat.ui.chat.PrivateChatScreen
+import com.visentastudio.fichat.ui.community.ActiveUsersScreen
+import com.visentastudio.fichat.ui.community.CommunityViewModel
+import com.visentastudio.fichat.ui.components.FiChatBottomNavigation
+import com.visentastudio.fichat.ui.maps.MapsScreen
+import com.visentastudio.fichat.ui.maps.MapsViewModel
+import com.visentastudio.fichat.ui.navigation.BottomNavItem
+import com.visentastudio.fichat.ui.navigation.Screen
+import com.visentastudio.fichat.ui.profile.ProfileScreen
+import com.visentastudio.fichat.ui.profile.ProfileViewModel
+import com.visentastudio.fichat.ui.tools.ToolsScreen
+import com.visentastudio.fichat.ui.tools.ToolsViewModel
+
+@Composable
+fun MainScreen(
+    mainViewModel: MainViewModel,
+    chatViewModel: ChatViewModel,
+    mapsViewModel: MapsViewModel,
+    toolsViewModel: ToolsViewModel,
+    profileViewModel: ProfileViewModel,
+    contactListViewModel: ContactListViewModel,
+    communityViewModel: CommunityViewModel,
+    cloudRepository: com.visentastudio.fichat.data.repository.CloudRepository = com.visentastudio.fichat.data.repository.CloudRepository(),
+    onGoogleSignIn: () -> Unit = {}
+) {
+    val navController = rememberNavController()
+    val navBackStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = navBackStackEntry?.destination?.route ?: BottomNavItem.Chat.route
+
+    val activeSosMessage by mainViewModel.activeSosMessage.collectAsState()
+    val appUpdateInfo by mainViewModel.appUpdateInfo.collectAsState()
+    var dismissUpdateDialog by remember { mutableStateOf(false) }
+
+    if (appUpdateInfo != null && !dismissUpdateDialog) {
+        com.visentastudio.fichat.ui.components.IosAppUpdateDialog(
+            updateInfo = appUpdateInfo!!,
+            onDismissRequest = { dismissUpdateDialog = true }
+        )
+    }
+
+    val showBottomBar = currentRoute in BottomNavItem.items.map { it.route }
+
+    val pagerState = rememberPagerState(pageCount = { 5 })
+    val coroutineScope = rememberCoroutineScope()
+
+    val currentTabRoute = when (pagerState.currentPage) {
+        0 -> BottomNavItem.Chat.route
+        1 -> BottomNavItem.ActiveUsers.route
+        2 -> BottomNavItem.Maps.route
+        3 -> BottomNavItem.Tools.route
+        4 -> BottomNavItem.Profile.route
+        else -> BottomNavItem.Chat.route
+    }
+
+    val activeNavRoute = if (currentRoute in BottomNavItem.items.map { it.route }) currentTabRoute else currentRoute
+
+    Scaffold(
+        bottomBar = {
+            if (showBottomBar) {
+                FiChatBottomNavigation(
+                    currentRoute = activeNavRoute,
+                    onItemSelected = { item ->
+                        val targetIndex = when (item.route) {
+                            BottomNavItem.Chat.route -> 0
+                            BottomNavItem.ActiveUsers.route -> 1
+                            BottomNavItem.Maps.route -> 2
+                            BottomNavItem.Tools.route -> 3
+                            BottomNavItem.Profile.route -> 4
+                            else -> 0
+                        }
+                        coroutineScope.launch {
+                            pagerState.animateScrollToPage(targetIndex)
+                        }
+                        if (currentRoute !in BottomNavItem.items.map { it.route }) {
+                            navController.popBackStack(BottomNavItem.Chat.route, false)
+                        }
+                    }
+                )
+            }
+        }
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 840.dp)
+            ) {
+                NavHost(
+                    navController = navController,
+                    startDestination = BottomNavItem.Chat.route,
+                    enterTransition = { slideInHorizontally(initialOffsetX = { it / 4 }, animationSpec = tween(280)) + fadeIn(animationSpec = tween(280)) },
+                    exitTransition = { slideOutHorizontally(targetOffsetX = { -it / 4 }, animationSpec = tween(280)) + fadeOut(animationSpec = tween(280)) },
+                    popEnterTransition = { slideInHorizontally(initialOffsetX = { -it / 4 }, animationSpec = tween(280)) + fadeIn(animationSpec = tween(280)) },
+                    popExitTransition = { slideOutHorizontally(targetOffsetX = { it / 4 }, animationSpec = tween(280)) + fadeOut(animationSpec = tween(280)) }
+                ) {
+                    composable(BottomNavItem.Chat.route) {
+                        HorizontalPager(
+                            state = pagerState,
+                            modifier = Modifier.fillMaxSize()
+                        ) { page ->
+                            when (page) {
+                                0 -> ChatScreen(
+                                    viewModel = chatViewModel,
+                                    onNavigateToContactList = {
+                                        navController.navigate(Screen.ContactList.route)
+                                    },
+                                    onNavigateToPrivateChat = { contactId, contactName ->
+                                        navController.navigate(Screen.PrivateChat.createRoute(contactId, contactName))
+                                    }
+                                )
+                                1 -> ActiveUsersScreen(
+                                    viewModel = communityViewModel,
+                                    onNavigateToPrivateChat = { contactId, contactName ->
+                                        navController.navigate(Screen.PrivateChat.createRoute(contactId, contactName))
+                                    }
+                                )
+                                2 -> MapsScreen(viewModel = mapsViewModel)
+                                3 -> ToolsScreen(viewModel = toolsViewModel)
+                                4 -> ProfileScreen(
+                                    viewModel = profileViewModel,
+                                    onGoogleSignIn = onGoogleSignIn
+                                )
+                            }
+                        }
+                    }
+                    composable(Screen.ContactList.route) {
+                        ContactListScreen(
+                            viewModel = contactListViewModel,
+                            onNavigateBack = { navController.popBackStack() },
+                            onNavigateToPrivateChat = { contactId, contactName ->
+                                navController.navigate(Screen.PrivateChat.createRoute(contactId, contactName))
+                            }
+                        )
+                    }
+                composable(Screen.PrivateChat.route) { backStackEntry ->
+                    val contactId = backStackEntry.arguments?.getString("contactId") ?: ""
+                    val contactName = backStackEntry.arguments?.getString("contactName") ?: ""
+                    val context = androidx.compose.ui.platform.LocalContext.current
+                    val voiceNoteManager = remember { com.visentastudio.fichat.data.media.VoiceNoteManager(context.applicationContext) }
+                    val voiceNotePlayer = remember { com.visentastudio.fichat.data.media.VoiceNotePlayer(context.applicationContext) }
+
+                    val privateChatViewModel: com.visentastudio.fichat.ui.chat.PrivateChatViewModel = androidx.lifecycle.viewmodel.compose.viewModel(
+                        factory = com.visentastudio.fichat.ui.chat.PrivateChatViewModelFactory(
+                            repository = com.visentastudio.fichat.data.repository.MeshRepositoryImpl(
+                                context.applicationContext,
+                                com.visentastudio.fichat.data.local.database.FiChatDatabase.getInstance(context),
+                                com.visentastudio.fichat.data.local.preference.UserPreferencesRepository(context),
+                                com.visentastudio.fichat.data.bluetooth.BluetoothMeshManager(context),
+                                cloudRepository
+                            ),
+                            cloudRepository = cloudRepository,
+                            contactId = contactId,
+                            contactName = contactName,
+                            voiceNoteManager = voiceNoteManager,
+                            voiceNotePlayer = voiceNotePlayer
+                        )
+                    )
+
+                    PrivateChatScreen(
+                        contactId = contactId,
+                        contactName = contactName,
+                        viewModel = privateChatViewModel,
+                        onNavigateBack = { navController.popBackStack() }
+                    )
+                }
+            }
+            }
+
+            activeSosMessage?.let { sosMessage ->
+                com.visentastudio.fichat.ui.components.SosEmergencyOverlay(
+                    message = sosMessage,
+                    onDismiss = { mainViewModel.dismissSos(sosMessage.id) },
+                    onOpenMap = { _, _ ->
+                        mainViewModel.dismissSos(sosMessage.id)
+                        coroutineScope.launch {
+                            pagerState.animateScrollToPage(2)
+                        }
+                        if (currentRoute != BottomNavItem.Chat.route) {
+                            navController.popBackStack(BottomNavItem.Chat.route, false)
+                        }
+                    },
+                    onOpenChat = { senderId, senderName ->
+                        mainViewModel.dismissSos(sosMessage.id)
+                        navController.navigate(Screen.PrivateChat.createRoute(senderId, senderName))
+                    }
+                )
+            }
+
+            val isCoachMarksCompleted by mainViewModel.isCoachMarksCompleted.collectAsState()
+            if (!isCoachMarksCompleted) {
+                com.visentastudio.fichat.ui.components.CoachMarksOverlay(
+                    onComplete = {
+                        mainViewModel.completeCoachMarks()
+                    },
+                    onTabSelected = { tabIndex ->
+                        coroutineScope.launch {
+                            pagerState.animateScrollToPage(tabIndex)
+                        }
+                        if (currentRoute != BottomNavItem.Chat.route) {
+                            navController.popBackStack(BottomNavItem.Chat.route, false)
+                        }
+                    }
+                )
+            }
+        }
+    }
+}
