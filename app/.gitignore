@@ -8,6 +8,10 @@
 .gradle/
 build/
 **/build/
+release/
+*.apk
+*.aab
+*.dm
 
 # Local configuration
 local.properties
