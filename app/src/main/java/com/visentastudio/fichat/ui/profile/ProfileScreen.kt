@@ -1,4 +1,5 @@
 @file:Suppress("UsePropertyAccessSyntax")
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 
 package com.visentastudio.fichat.ui.profile
 

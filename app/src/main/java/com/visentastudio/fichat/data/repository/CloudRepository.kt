@@ -32,18 +32,9 @@ class CloudRepository {
     private val MESSAGES_PATH = "public_messages"
     private val PRIVATE_MESSAGES_PATH = "private_messages"
     private val USERS_PATH = "active_users"
-    private var isAuthenticated = false
 
-    init {
-        auth.signInAnonymously().addOnCompleteListener { task ->
-            if (task.isSuccessful) {
-                isAuthenticated = true
-                Log.d("CloudRepository", "Firebase anonymous auth successful")
-            } else {
-                Log.e("CloudRepository", "Firebase anonymous auth failed", task.exception)
-            }
-        }
-    }
+    private val isSignedIn: Boolean
+        get() = auth.currentUser != null
 
     private fun DataSnapshot.toMeshMessage(): MeshMessage? {
         return try {
@@ -83,22 +74,47 @@ class CloudRepository {
             .orderByChild("timestamp")
             .limitToLast(50) // Low-bandwidth optimization: limit to last 50 messages
 
-        val listener = object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) {
-                val messages = snapshot.children.mapNotNull { child ->
-                    val msg = child.toMeshMessage()
-                    if (msg != null && msg.recipientId.isNullOrBlank()) msg else null
-                }
-                trySend(messages)
-            }
+        var listener: ValueEventListener? = null
 
-            override fun onCancelled(error: DatabaseError) {
-                Log.e("CloudRepository", "RTDB public messages listener cancelled: ${error.message}")
+        fun detachListener() {
+            listener?.let { query.removeEventListener(it) }
+            listener = null
+        }
+
+        fun attachListener() {
+            if (listener != null) return
+            val valueListener = object : ValueEventListener {
+                override fun onDataChange(snapshot: DataSnapshot) {
+                    val messages = snapshot.children.mapNotNull { child ->
+                        val msg = child.toMeshMessage()
+                        if (msg != null && msg.recipientId.isNullOrBlank()) msg else null
+                    }
+                    trySend(messages)
+                }
+
+                override fun onCancelled(error: DatabaseError) {
+                    Log.w("CloudRepository", "RTDB public messages listener cancelled: ${error.message}")
+                }
+            }
+            listener = valueListener
+            query.addValueEventListener(valueListener)
+        }
+
+        val authListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+            if (firebaseAuth.currentUser != null) {
+                attachListener()
+            } else {
+                detachListener()
+                trySend(emptyList())
             }
         }
 
-        query.addValueEventListener(listener)
-        awaitClose { query.removeEventListener(listener) }
+        auth.addAuthStateListener(authListener)
+
+        awaitClose {
+            auth.removeAuthStateListener(authListener)
+            detachListener()
+        }
     }
 
     fun getPrivateCloudMessagesFlow(): Flow<List<MeshMessage>> = callbackFlow {
@@ -106,24 +122,50 @@ class CloudRepository {
             .orderByChild("timestamp")
             .limitToLast(50) // Low-bandwidth optimization
 
-        val listener = object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) {
-                val messages = snapshot.children.mapNotNull { child ->
-                    child.toMeshMessage()
-                }
-                trySend(messages)
-            }
+        var listener: ValueEventListener? = null
 
-            override fun onCancelled(error: DatabaseError) {
-                Log.e("CloudRepository", "RTDB private messages listener cancelled: ${error.message}")
+        fun detachListener() {
+            listener?.let { query.removeEventListener(it) }
+            listener = null
+        }
+
+        fun attachListener() {
+            if (listener != null) return
+            val valueListener = object : ValueEventListener {
+                override fun onDataChange(snapshot: DataSnapshot) {
+                    val messages = snapshot.children.mapNotNull { child ->
+                        child.toMeshMessage()
+                    }
+                    trySend(messages)
+                }
+
+                override fun onCancelled(error: DatabaseError) {
+                    Log.w("CloudRepository", "RTDB private messages listener cancelled: ${error.message}")
+                }
+            }
+            listener = valueListener
+            query.addValueEventListener(valueListener)
+        }
+
+        val authListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+            if (firebaseAuth.currentUser != null) {
+                attachListener()
+            } else {
+                detachListener()
+                trySend(emptyList())
             }
         }
 
-        query.addValueEventListener(listener)
-        awaitClose { query.removeEventListener(listener) }
+        auth.addAuthStateListener(authListener)
+
+        awaitClose {
+            auth.removeAuthStateListener(authListener)
+            detachListener()
+        }
     }
 
     fun sendCloudMessage(message: MeshMessage) {
+        if (!isSignedIn) return
         val targetPath = if (!message.recipientId.isNullOrBlank()) PRIVATE_MESSAGES_PATH else MESSAGES_PATH
         val ref = database.getReference(targetPath).child(message.id)
 
@@ -144,36 +186,36 @@ class CloudRepository {
                 Log.d("CloudRepository", "RTDB message sent successfully to $targetPath/${message.id}")
             }
             .addOnFailureListener { e ->
-                Log.e("CloudRepository", "Error sending RTDB message to $targetPath", e)
+                Log.w("CloudRepository", "Error sending RTDB message to $targetPath", e)
             }
     }
 
     fun deleteCloudMessage(messageId: String) {
-        if (messageId.isBlank()) return
+        if (messageId.isBlank() || !isSignedIn) return
         database.getReference(MESSAGES_PATH).child(messageId).removeValue()
             .addOnSuccessListener {
                 Log.d("CloudRepository", "Public cloud message deleted: $messageId")
             }
             .addOnFailureListener { e ->
-                Log.e("CloudRepository", "Error deleting public cloud message", e)
+                Log.w("CloudRepository", "Error deleting public cloud message", e)
             }
 
         deletePrivateCloudMessage(messageId)
     }
 
     fun deletePrivateCloudMessage(messageId: String) {
-        if (messageId.isBlank()) return
+        if (messageId.isBlank() || !isSignedIn) return
         database.getReference(PRIVATE_MESSAGES_PATH).child(messageId).removeValue()
             .addOnSuccessListener {
                 Log.d("CloudRepository", "Private cloud message deleted: $messageId")
             }
             .addOnFailureListener { e ->
-                Log.e("CloudRepository", "Error deleting private cloud message: $messageId", e)
+                Log.w("CloudRepository", "Error deleting private cloud message: $messageId", e)
             }
     }
 
     fun deletePrivateCloudConversation(myId: String, partnerId: String) {
-        if (myId.isBlank() || partnerId.isBlank()) return
+        if (myId.isBlank() || partnerId.isBlank() || !isSignedIn) return
         val ref = database.getReference(PRIVATE_MESSAGES_PATH)
         ref.addListenerForSingleValueEvent(object : ValueEventListener {
             override fun onDataChange(snapshot: DataSnapshot) {
@@ -193,23 +235,24 @@ class CloudRepository {
             }
 
             override fun onCancelled(error: DatabaseError) {
-                Log.e("CloudRepository", "Error deleting private cloud conversation: ${error.message}")
+                Log.w("CloudRepository", "Error deleting private cloud conversation: ${error.message}")
             }
         })
     }
 
     fun clearAllCloudMessages() {
+        if (!isSignedIn) return
         database.getReference(MESSAGES_PATH).removeValue()
             .addOnSuccessListener {
                 Log.d("CloudRepository", "All public cloud messages cleared in RTDB")
             }
             .addOnFailureListener { e ->
-                Log.e("CloudRepository", "Error clearing public cloud messages in RTDB", e)
+                Log.w("CloudRepository", "Error clearing public cloud messages in RTDB", e)
             }
     }
 
     fun updateUserPresence(userId: String, userName: String, photoUrl: String? = null, latitude: Double? = null, longitude: Double? = null) {
-        if (userId.isBlank()) return
+        if (userId.isBlank() || !isSignedIn) return
         val userRef = database.getReference(USERS_PATH).child(userId)
 
         val userData = hashMapOf<String, Any?>(
@@ -238,111 +281,140 @@ class CloudRepository {
         }
 
         val usersRef = database.getReference(USERS_PATH)
-        val usersListener = object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) {
-                val currentTime = System.currentTimeMillis()
-                val activeCutoff = 15 * 60 * 1000L // 15 minutes
-                snapshot.children.forEach { child ->
-                    val uid = child.child("userId").getValue(String::class.java)
-                        ?: child.child("senderId").getValue(String::class.java)
-                        ?: child.key ?: ""
-                    val name = child.child("userName").getValue(String::class.java)
-                        ?: child.child("senderName").getValue(String::class.java) ?: "Cloud User"
-                    val lastActive = child.child("lastActive").getValue(Long::class.java)
-                        ?: child.child("timestamp").getValue(Long::class.java) ?: System.currentTimeMillis()
-                    val photoUrl = child.child("photoUrl").getValue(String::class.java)
-                    val lat = child.child("latitude").getValue(Double::class.java)
-                    val lon = child.child("longitude").getValue(Double::class.java)
+        val msgRef = database.getReference(MESSAGES_PATH).limitToLast(50)
 
-                    if (uid.isNotBlank() && (currentTime - lastActive <= activeCutoff)) {
-                        val existing = userMap[uid]
-                        userMap[uid] = MeshDevice(
-                            id = uid,
-                            name = name,
-                            rssi = -50,
-                            distanceKm = 0.0,
-                            latitude = lat ?: existing?.latitude,
-                            longitude = lon ?: existing?.longitude,
-                            isConnected = true,
-                            lastSeen = lastActive,
-                            isMesh = existing?.isMesh ?: false,
-                            isCloud = true,
-                            photoUrl = photoUrl
-                        )
-                    } else if (uid.isNotBlank() && (currentTime - lastActive > activeCutoff)) {
-                        userMap.remove(uid)
-                    }
-                }
-                emitUsers()
-            }
+        var usersListener: ValueEventListener? = null
+        var msgListener: ValueEventListener? = null
 
-            override fun onCancelled(error: DatabaseError) {
-                Log.e("CloudRepository", "RTDB users listener cancelled: ${error.message}")
-            }
+        fun detachListeners() {
+            usersListener?.let { usersRef.removeEventListener(it) }
+            msgListener?.let { msgRef.removeEventListener(it) }
+            usersListener = null
+            msgListener = null
         }
 
-        val msgRef = database.getReference(MESSAGES_PATH).limitToLast(50)
-        val msgListener = object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) {
-                snapshot.children.forEach { child ->
-                    val senderId = child.child("senderId").getValue(String::class.java) ?: ""
-                    val senderName = child.child("senderName").getValue(String::class.java) ?: "Cloud User"
-                    val ts = child.child("timestamp").getValue(Long::class.java) ?: System.currentTimeMillis()
-                    val photoUrl = child.child("photoUrl").getValue(String::class.java)
-                    val content = child.child("content").getValue(String::class.java) ?: ""
+        fun attachListeners() {
+            if (usersListener != null || msgListener != null) return
 
-                    var lat = child.child("latitude").getValue(Double::class.java)
-                    var lon = child.child("longitude").getValue(Double::class.java)
-                    if (lat == null || lon == null) {
-                        val parts = content.split("|")
-                        val latStr = parts.find { it.startsWith("LAT:") }?.removePrefix("LAT:")
-                        val lonStr = parts.find { it.startsWith("LON:") }?.removePrefix("LON:")
-                        if (latStr != null && lonStr != null) {
-                            lat = latStr.toDoubleOrNull()
-                            lon = lonStr.toDoubleOrNull()
-                        }
-                    }
+            val activeUsersListener = object : ValueEventListener {
+                override fun onDataChange(snapshot: DataSnapshot) {
+                    val currentTime = System.currentTimeMillis()
+                    val activeCutoff = 15 * 60 * 1000L // 15 minutes
+                    snapshot.children.forEach { child ->
+                        val uid = child.child("userId").getValue(String::class.java)
+                            ?: child.child("senderId").getValue(String::class.java)
+                            ?: child.key ?: ""
+                        val name = child.child("userName").getValue(String::class.java)
+                            ?: child.child("senderName").getValue(String::class.java) ?: "Cloud User"
+                        val lastActive = child.child("lastActive").getValue(Long::class.java)
+                            ?: child.child("timestamp").getValue(Long::class.java) ?: System.currentTimeMillis()
+                        val photoUrl = child.child("photoUrl").getValue(String::class.java)
+                        val lat = child.child("latitude").getValue(Double::class.java)
+                        val lon = child.child("longitude").getValue(Double::class.java)
 
-                    if (senderId.isNotBlank()) {
-                        val existing = userMap[senderId]
-                        if (existing == null) {
-                            userMap[senderId] = MeshDevice(
-                                id = senderId,
-                                name = senderName,
+                        if (uid.isNotBlank() && (currentTime - lastActive <= activeCutoff)) {
+                            val existing = userMap[uid]
+                            userMap[uid] = MeshDevice(
+                                id = uid,
+                                name = name,
                                 rssi = -50,
                                 distanceKm = 0.0,
-                                latitude = lat,
-                                longitude = lon,
+                                latitude = lat ?: existing?.latitude,
+                                longitude = lon ?: existing?.longitude,
                                 isConnected = true,
-                                lastSeen = ts,
-                                isMesh = false,
+                                lastSeen = lastActive,
+                                isMesh = existing?.isMesh ?: false,
                                 isCloud = true,
                                 photoUrl = photoUrl
                             )
-                        } else {
-                            userMap[senderId] = existing.copy(
-                                isCloud = true,
-                                latitude = lat ?: existing.latitude,
-                                longitude = lon ?: existing.longitude,
-                                lastSeen = maxOf(existing.lastSeen, ts)
-                            )
+                        } else if (uid.isNotBlank() && (currentTime - lastActive > activeCutoff)) {
+                            userMap.remove(uid)
                         }
                     }
+                    emitUsers()
                 }
-                emitUsers()
+
+                override fun onCancelled(error: DatabaseError) {
+                    Log.w("CloudRepository", "RTDB users listener cancelled: ${error.message}")
+                }
             }
 
-            override fun onCancelled(error: DatabaseError) {
-                Log.e("CloudRepository", "RTDB msg users listener cancelled: ${error.message}")
+            val messagesUsersListener = object : ValueEventListener {
+                override fun onDataChange(snapshot: DataSnapshot) {
+                    snapshot.children.forEach { child ->
+                        val senderId = child.child("senderId").getValue(String::class.java) ?: ""
+                        val senderName = child.child("senderName").getValue(String::class.java) ?: "Cloud User"
+                        val ts = child.child("timestamp").getValue(Long::class.java) ?: System.currentTimeMillis()
+                        val photoUrl = child.child("photoUrl").getValue(String::class.java)
+                        val content = child.child("content").getValue(String::class.java) ?: ""
+
+                        var lat = child.child("latitude").getValue(Double::class.java)
+                        var lon = child.child("longitude").getValue(Double::class.java)
+                        if (lat == null || lon == null) {
+                            val parts = content.split("|")
+                            val latStr = parts.find { it.startsWith("LAT:") }?.removePrefix("LAT:")
+                            val lonStr = parts.find { it.startsWith("LON:") }?.removePrefix("LON:")
+                            if (latStr != null && lonStr != null) {
+                                lat = latStr.toDoubleOrNull()
+                                lon = lonStr.toDoubleOrNull()
+                            }
+                        }
+
+                        if (senderId.isNotBlank()) {
+                            val existing = userMap[senderId]
+                            if (existing == null) {
+                                userMap[senderId] = MeshDevice(
+                                    id = senderId,
+                                    name = senderName,
+                                    rssi = -50,
+                                    distanceKm = 0.0,
+                                    latitude = lat,
+                                    longitude = lon,
+                                    isConnected = true,
+                                    lastSeen = ts,
+                                    isMesh = false,
+                                    isCloud = true,
+                                    photoUrl = photoUrl
+                                )
+                            } else {
+                                userMap[senderId] = existing.copy(
+                                    isCloud = true,
+                                    latitude = lat ?: existing.latitude,
+                                    longitude = lon ?: existing.longitude,
+                                    lastSeen = maxOf(existing.lastSeen, ts)
+                                )
+                            }
+                        }
+                    }
+                    emitUsers()
+                }
+
+                override fun onCancelled(error: DatabaseError) {
+                    Log.w("CloudRepository", "RTDB msg users listener cancelled: ${error.message}")
+                }
+            }
+
+            usersListener = activeUsersListener
+            msgListener = messagesUsersListener
+            usersRef.addValueEventListener(activeUsersListener)
+            msgRef.addValueEventListener(messagesUsersListener)
+        }
+
+        val authListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+            if (firebaseAuth.currentUser != null) {
+                attachListeners()
+            } else {
+                detachListeners()
+                userMap.clear()
+                emitUsers()
             }
         }
 
-        usersRef.addValueEventListener(usersListener)
-        msgRef.addValueEventListener(msgListener)
+        auth.addAuthStateListener(authListener)
 
         awaitClose {
-            usersRef.removeEventListener(usersListener)
-            msgRef.removeEventListener(msgListener)
+            auth.removeAuthStateListener(authListener)
+            detachListeners()
         }
     }
 
@@ -350,9 +422,14 @@ class CloudRepository {
         var listener: ValueEventListener? = null
         val versionRef = database.getReference("app_config").child("version")
 
+        fun detachListener() {
+            listener?.let { versionRef.removeEventListener(it) }
+            listener = null
+        }
+
         fun attachListener() {
             if (listener != null) return
-            listener = object : ValueEventListener {
+            val valueListener = object : ValueEventListener {
                 override fun onDataChange(snapshot: DataSnapshot) {
                     if (snapshot.exists()) {
                         val latestCode = snapshot.child("latestVersionCode").getValue(Long::class.java)?.toInt()
@@ -387,34 +464,28 @@ class CloudRepository {
                 }
 
                 override fun onCancelled(error: DatabaseError) {
-                    Log.e("CloudRepository", "App update check cancelled: ${error.message}")
+                    Log.w("CloudRepository", "App update check cancelled: ${error.message}")
                     trySend(null)
                 }
             }
-            val l = listener
-            if (l != null) {
-                versionRef.addValueEventListener(l)
-            }
+            listener = valueListener
+            versionRef.addValueEventListener(valueListener)
         }
 
         val authListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
             if (firebaseAuth.currentUser != null) {
                 attachListener()
+            } else {
+                detachListener()
+                trySend(null)
             }
         }
 
         auth.addAuthStateListener(authListener)
-        if (auth.currentUser != null) {
-            attachListener()
-        } else {
-            auth.signInAnonymously().addOnCompleteListener {
-                attachListener()
-            }
-        }
 
         awaitClose {
             auth.removeAuthStateListener(authListener)
-            listener?.let { versionRef.removeEventListener(it) }
+            detachListener()
         }
     }
 }

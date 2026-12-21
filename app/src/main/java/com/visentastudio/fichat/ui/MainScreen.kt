@@ -53,7 +53,7 @@ fun MainScreen(
     profileViewModel: ProfileViewModel,
     contactListViewModel: ContactListViewModel,
     communityViewModel: CommunityViewModel,
-    cloudRepository: com.visentastudio.fichat.data.repository.CloudRepository = com.visentastudio.fichat.data.repository.CloudRepository(),
+    cloudRepository: com.visentastudio.fichat.data.repository.CloudRepository = remember { com.visentastudio.fichat.data.repository.CloudRepository() },
     onGoogleSignIn: () -> Unit = {}
 ) {
     val navController = rememberNavController()

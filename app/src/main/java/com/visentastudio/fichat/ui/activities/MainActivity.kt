@@ -238,6 +238,7 @@ class MainActivity : FragmentActivity() {
                                 profileViewModel = profileViewModel,
                                 contactListViewModel = contactListViewModel,
                                 communityViewModel = communityViewModel,
+                                cloudRepository = cloudRepository,
                                 onGoogleSignIn = { launchGoogleSignIn() }
                             )
                         }

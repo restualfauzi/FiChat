@@ -36,7 +36,6 @@ class ProfileViewModel(
         viewModelScope.launch {
             try {
                 com.google.firebase.auth.FirebaseAuth.getInstance().signOut()
-                com.google.firebase.auth.FirebaseAuth.getInstance().signInAnonymously()
             } catch (_: Exception) {}
             repository.setOnboardingCompleted(false)
             onComplete()
