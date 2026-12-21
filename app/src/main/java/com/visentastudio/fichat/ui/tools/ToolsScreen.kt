@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.FlashOn
@@ -31,6 +32,7 @@ import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Sensors
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.WifiTethering
+import androidx.compose.ui.platform.testTag
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -57,11 +59,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.visentastudio.fichat.data.sensor.OutdoorSensorManager
 import com.visentastudio.fichat.data.sensor.SensorData
+import com.visentastudio.fichat.ui.localization.LocalAppStrings
 import com.visentastudio.fichat.ui.theme.FiBackground
 import com.visentastudio.fichat.ui.theme.FiBorder
 import com.visentastudio.fichat.ui.theme.FiPrimary
@@ -77,9 +81,13 @@ import com.visentastudio.fichat.ui.theme.IosSystemRed
 fun ToolsScreen(
     viewModel: ToolsViewModel,
     modifier: Modifier = Modifier,
-    showTitle: Boolean = true
+    showTitle: Boolean = true,
+    onNavigateToOfflineAi: () -> Unit = {},
+    offlineAiReady: Boolean = false,
+    offlineAiLanguage: String = "system"
 ) {
     val context = LocalContext.current
+    val strings = LocalAppStrings.current
 
     val connectedDevices by viewModel.connectedDevices.collectAsState()
     val isPinging by viewModel.isPinging.collectAsState()
@@ -123,7 +131,7 @@ fun ToolsScreen(
         if (isGranted) {
             viewModel.startIntercomTransmitting()
         } else {
-            android.widget.Toast.makeText(context, "Microphone permission is required for Walkie-Talkie", android.widget.Toast.LENGTH_SHORT).show()
+            android.widget.Toast.makeText(context, strings.micPermissionWalkieTalkie, android.widget.Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -164,7 +172,7 @@ fun ToolsScreen(
                 horizontalArrangement = Arrangement.Start
             ) {
                 Text(
-                    text = "Diagnostic & Radio Tools",
+                    text = strings.toolsTitle,
                     style = FiTypography.headlineLarge,
                     fontWeight = FontWeight.Bold,
                     fontSize = 26.sp,
@@ -173,6 +181,81 @@ fun ToolsScreen(
             }
             Spacer(modifier = Modifier.height(8.dp))
         }
+
+        // Offline AI Assistant Quick Card
+        val aiStrings = remember(offlineAiLanguage) {
+            com.visentastudio.fichat.ui.ai.offlineAiStringsFor(offlineAiLanguage)
+        }
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .shadow(2.dp, RoundedCornerShape(18.dp))
+                .clip(RoundedCornerShape(18.dp))
+                .border(
+                    width = 1.dp,
+                    color = FiBorder,
+                    shape = RoundedCornerShape(18.dp)
+                )
+                .clickable { onNavigateToOfflineAi() }
+                .testTag("tools_offline_ai_card"),
+            color = FiSurface
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                com.visentastudio.fichat.ui.ai.OfflineAiBrandIcon(
+                    contentDescription = aiStrings.title,
+                    modifier = Modifier.size(30.dp)
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = aiStrings.title,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.5.sp,
+                            color = FiPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(FiSurfaceVariant)
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = aiStrings.badgeOffline,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = FiSecondaryText
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = if (offlineAiReady) aiStrings.cardSubtitleReady else aiStrings.cardSubtitleDownload,
+                        fontSize = 12.sp,
+                        color = FiSecondaryText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
+                    contentDescription = aiStrings.title,
+                    tint = FiSecondaryText.copy(alpha = 0.6f),
+                    modifier = Modifier.size(15.dp)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
 
         // Hero Card: Emergency SOS Panic Beacon (Refined & Tidy iOS Style)
         var isCriticalSos by remember { mutableStateOf(false) }
@@ -232,7 +315,7 @@ fun ToolsScreen(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "EMERGENCY SOS BEACON",
+                                    text = strings.emergencySosBeacon,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color(0xFFFF3B30),
@@ -258,7 +341,7 @@ fun ToolsScreen(
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = if (isCriticalSos) "Alarm ON" else "Alarm OFF",
+                                text = if (isCriticalSos) strings.alarmOn else strings.alarmOff,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = if (isCriticalSos) Color(0xFFFF3B30) else FiSecondaryText
@@ -291,7 +374,7 @@ fun ToolsScreen(
                                     val (lat, lon) = getBestLastKnownLocation(context)
                                     val batt = getBatteryLevel(context)
                                     viewModel.broadcastSosBeacon(batt, lat, lon, isCriticalSos)
-                                    android.widget.Toast.makeText(context, "SOS Beacon Broadcasted! (30s cooldown)", android.widget.Toast.LENGTH_SHORT).show()
+                                    android.widget.Toast.makeText(context, strings.sosBroadcastToast, android.widget.Toast.LENGTH_SHORT).show()
                                 },
                             contentAlignment = Alignment.Center
                         ) {
@@ -309,7 +392,7 @@ fun ToolsScreen(
                     Spacer(modifier = Modifier.height(16.dp))
 
                     Text(
-                        text = "Tap Button to Broadcast Distress Signal",
+                        text = strings.sosTapToBroadcast,
                         style = FiTypography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = Color(0xFFFF3B30),
@@ -320,7 +403,7 @@ fun ToolsScreen(
                     Spacer(modifier = Modifier.height(4.dp))
 
                     Text(
-                        text = "Broadcasts GPS coordinates, battery level, and sounds an emergency alarm across all Mesh network devices.",
+                        text = strings.sosDescription,
                         style = FiTypography.bodySmall,
                         color = FiSecondaryText,
                         textAlign = TextAlign.Center,
@@ -334,7 +417,7 @@ fun ToolsScreen(
         Spacer(modifier = Modifier.height(18.dp))
 
         // TOOL: Realtime Radio Walkie-Talkie (Push-To-Talk)
-        IosToolSectionTitle(title = "OFF-GRID WALKIE-TALKIE RADIO (REALTIME PTT)")
+        IosToolSectionTitle(title = strings.walkieTalkieSection)
 
         Surface(
             modifier = Modifier
@@ -370,14 +453,14 @@ fun ToolsScreen(
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
                             Text(
-                                text = "Walkie-Talkie Radio",
+                                text = strings.walkieTalkieTitle,
                                 style = FiTypography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 15.sp,
                                 color = FiPrimary
                             )
                             Text(
-                                text = "$intercomChannel • ${connectedDevices.size} Nearby Nodes",
+                                text = "$intercomChannel • ${connectedDevices.size} ${strings.nearbyNodes}",
                                 style = FiTypography.bodySmall,
                                 color = FiSecondaryText,
                                 fontSize = 11.sp
@@ -417,13 +500,13 @@ fun ToolsScreen(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.VolumeUp,
-                            contentDescription = "Audio Receiving",
+                            contentDescription = strings.receivingLiveAudio,
                             tint = Color(0xFF34C759),
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "🔊 Receiving Live Audio Transmission...",
+                            text = strings.receivingLiveAudio,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color(0xFF34C759)
@@ -482,7 +565,7 @@ fun ToolsScreen(
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = if (isTransmittingIntercom) "TRANSMITTING" else "PUSH TO TALK",
+                                text = if (isTransmittingIntercom) strings.transmitting else strings.pushToTalk,
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Black,
                                 color = Color.White,
@@ -495,7 +578,7 @@ fun ToolsScreen(
                 Spacer(modifier = Modifier.height(14.dp))
 
                 Text(
-                    text = if (isTransmittingIntercom) "🔴 Live Voice Broadcast Active" else "Tap button to start live radio transmission",
+                    text = if (isTransmittingIntercom) strings.liveVoiceBroadcastActive else strings.tapToStartTransmission,
                     style = FiTypography.bodySmall,
                     fontWeight = FontWeight.SemiBold,
                     color = if (isTransmittingIntercom) Color(0xFFFF3B30) else FiSecondaryText,
@@ -504,7 +587,7 @@ fun ToolsScreen(
                 )
 
                 Text(
-                    text = "Audio is streamed in real-time to all nearby users connected on $intercomChannel.",
+                    text = "${strings.audioStreamedOn} $intercomChannel.",
                     style = FiTypography.labelSmall,
                     color = FiSecondaryText.copy(alpha = 0.8f),
                     fontSize = 10.sp,
@@ -517,7 +600,7 @@ fun ToolsScreen(
         Spacer(modifier = Modifier.height(18.dp))
 
         // TOOL 1: LoRa Radio Transceiver (Meshtastic / LilyGO / RAK)
-        IosToolSectionTitle(title = "HARDWARE LORA MESH RADIO (5-15 KM)")
+        IosToolSectionTitle(title = strings.loraSection)
 
         Surface(
             modifier = Modifier
@@ -547,14 +630,14 @@ fun ToolsScreen(
                         Spacer(modifier = Modifier.width(12.dp))
                         Column {
                             Text(
-                                text = if (isLoraConnected) loraDeviceName else "LoRa Radio Disconnected",
+                                text = if (isLoraConnected) loraDeviceName else strings.loraDisconnected,
                                 style = FiTypography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 15.sp,
                                 color = FiPrimary
                             )
                             Text(
-                                text = if (isLoraConnected) "$loraFrequency • $loraNodesCount Active Nodes" else "Connect LoRa Transceiver via BLE / USB",
+                                text = if (isLoraConnected) "$loraFrequency • $loraNodesCount ${strings.activeNodes}" else strings.loraConnectHint,
                                 style = FiTypography.bodySmall,
                                 color = FiSecondaryText,
                                 fontSize = 11.sp
@@ -577,15 +660,15 @@ fun ToolsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column {
-                            Text("Signal RSSI", fontSize = 10.sp, color = FiSecondaryText)
+                            Text(strings.signalRssi, fontSize = 10.sp, color = FiSecondaryText)
                             Text("$loraRssi dBm", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFF34C759))
                         }
                         Column {
-                            Text("SNR Quality", fontSize = 10.sp, color = FiSecondaryText)
+                            Text(strings.snrQuality, fontSize = 10.sp, color = FiSecondaryText)
                             Text("+$loraSnr dB", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = IosSystemBlue)
                         }
                         Column {
-                            Text("Radio Preset", fontSize = 10.sp, color = FiSecondaryText)
+                            Text(strings.radioPreset, fontSize = 10.sp, color = FiSecondaryText)
                             Text(
                                 text = loraModemPreset,
                                 fontSize = 13.sp,
@@ -602,7 +685,7 @@ fun ToolsScreen(
         Spacer(modifier = Modifier.height(18.dp))
 
         // TOOL 2: Outdoor Sensors (Realtime Compass & Altimeter)
-        IosToolSectionTitle(title = "REALTIME COMPASS & ALTIMETER SENSORS")
+        IosToolSectionTitle(title = strings.sensorsSection)
 
         Surface(
             modifier = Modifier
@@ -638,7 +721,7 @@ fun ToolsScreen(
                         fontSize = 16.sp,
                         color = FiPrimary
                     )
-                    Text("Compass Heading", fontSize = 11.sp, color = FiSecondaryText)
+                    Text(strings.compassHeading, fontSize = 11.sp, color = FiSecondaryText)
                 }
 
                 Box(
@@ -656,7 +739,7 @@ fun ToolsScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Height,
-                            contentDescription = "Altitude",
+                            contentDescription = strings.sosAltitude,
                             tint = Color(0xFFFF9500),
                             modifier = Modifier.size(30.dp)
                         )
@@ -675,7 +758,7 @@ fun ToolsScreen(
         Spacer(modifier = Modifier.height(18.dp))
 
         // TOOL 3: Emergency Beacons
-        IosToolSectionTitle(title = "EMERGENCY BEACON SIGNALS")
+        IosToolSectionTitle(title = strings.emergencyBeaconsSection)
 
         Surface(
             modifier = Modifier
@@ -692,17 +775,20 @@ fun ToolsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
                         Icon(
                             imageVector = Icons.Default.FlashOn,
-                            contentDescription = "Flashlight",
+                            contentDescription = strings.sosFlashlightTitle,
                             tint = if (isSosFlashlightActive) Color(0xFFFFCC00) else FiSecondaryText,
                             modifier = Modifier.size(22.dp)
                         )
                         Spacer(modifier = Modifier.width(14.dp))
                         Column {
-                            Text("S.O.S Flashlight Strobe (Morse)", style = FiTypography.bodyMedium, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                            Text("Flash camera light in SOS Morse code rhythm", style = FiTypography.bodySmall, color = FiSecondaryText, fontSize = 11.sp)
+                            Text(strings.sosFlashlightTitle, style = FiTypography.bodyMedium, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                            Text(strings.sosFlashlightDesc, style = FiTypography.bodySmall, color = FiSecondaryText, fontSize = 11.sp)
                         }
                     }
                     Switch(
@@ -721,17 +807,20 @@ fun ToolsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.VolumeUp,
-                            contentDescription = "Whistle",
+                            contentDescription = strings.mountainWhistleTitle,
                             tint = if (isEmergencySirenActive) Color(0xFFFF3B30) else FiSecondaryText,
                             modifier = Modifier.size(22.dp)
                         )
                         Spacer(modifier = Modifier.width(14.dp))
                         Column {
-                            Text("High-Pitch Mountain Whistle", style = FiTypography.bodyMedium, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                            Text("Emit high-frequency fog-penetrating siren sound", style = FiTypography.bodySmall, color = FiSecondaryText, fontSize = 11.sp)
+                            Text(strings.mountainWhistleTitle, style = FiTypography.bodyMedium, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                            Text(strings.mountainWhistleDesc, style = FiTypography.bodySmall, color = FiSecondaryText, fontSize = 11.sp)
                         }
                     }
                     Switch(
@@ -746,7 +835,7 @@ fun ToolsScreen(
         Spacer(modifier = Modifier.height(18.dp))
 
         // TOOL 4: Mesh Topology & Ping Latency
-        IosToolSectionTitle(title = "MESH TOPOLOGY & PING LATENCY")
+        IosToolSectionTitle(title = strings.meshTopologySection)
 
         Surface(
             modifier = Modifier
@@ -775,7 +864,7 @@ fun ToolsScreen(
                         )
                         Spacer(modifier = Modifier.width(14.dp))
                         Text(
-                            text = "Send Ping Signal to All Nodes",
+                            text = strings.sendPingAllNodes,
                             style = FiTypography.bodyLarge,
                             fontWeight = FontWeight.Medium,
                             color = if (connectedDevices.isNotEmpty()) IosSystemBlue else FiSecondaryText,
@@ -850,7 +939,7 @@ fun ToolsScreen(
                     horizontalAlignment = Alignment.Start
                 ) {
                     Text(
-                        text = "LoRa Radio Modem Preset",
+                        text = strings.loraPresetDialogTitle,
                         style = FiTypography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = FiPrimary,
@@ -859,7 +948,7 @@ fun ToolsScreen(
                     Spacer(modifier = Modifier.height(12.dp))
 
                     val presets = listOf(
-                        "Long Range / Fast" to "Long Range & High Speed (Recommended)",
+                        "Long Range / Fast" to "Long Range & High Speed (${strings.recommended})",
                         "Long Range / Slow" to "Very Long Range / Dense Environment",
                         "Medium Range / Fast" to "Medium Range & Max Speed",
                         "Short Range / Fast" to "Short Range for Battery Saving"
@@ -894,61 +983,61 @@ fun ToolsScreen(
                 }
             }
         }
+    }
 
-        // Walkie-Talkie Radio Channel Dialog
-        if (showChannelDialog) {
-            Dialog(onDismissRequest = { showChannelDialog = false }) {
-                Surface(
-                    modifier = Modifier
-                        .width(300.dp)
-                        .shadow(24.dp, RoundedCornerShape(20.dp))
-                        .clip(RoundedCornerShape(20.dp)),
-                    color = FiSurface
+    // Walkie-Talkie Radio Channel Dialog
+    if (showChannelDialog) {
+        Dialog(onDismissRequest = { showChannelDialog = false }) {
+            Surface(
+                modifier = Modifier
+                    .width(300.dp)
+                    .shadow(24.dp, RoundedCornerShape(20.dp))
+                    .clip(RoundedCornerShape(20.dp)),
+                color = FiSurface
+            ) {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    horizontalAlignment = Alignment.Start
                 ) {
-                    Column(
-                        modifier = Modifier.padding(20.dp),
-                        horizontalAlignment = Alignment.Start
-                    ) {
-                        Text(
-                            text = "Radio Walkie-Talkie Channel",
-                            style = FiTypography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = FiPrimary,
-                            fontSize = 17.sp
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = strings.radioChannelDialogTitle,
+                        style = FiTypography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = FiPrimary,
+                        fontSize = 17.sp
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
 
-                        val radioChannels = listOf(
-                            "CH 1 (Public Mesh)" to "Public channel for all nearby users",
-                            "CH 2 (Emergency SOS)" to "Emergency & Search & Rescue channel",
-                            "CH 3 (Tactical Team)" to "Tactical group communication",
-                            "CH 4 (Custom Frequency)" to "Private custom frequency channel"
-                        )
+                    val radioChannels = listOf(
+                        "CH 1 (Public Mesh)" to strings.publicMeshTab,
+                        "CH 2 (Emergency SOS)" to strings.emergencySosBeacon,
+                        "CH 3 (Tactical Team)" to strings.walkieTalkieTitle,
+                        "CH 4 (Custom Frequency)" to strings.radioPreset
+                    )
 
-                        radioChannels.forEach { (ch, label) ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        viewModel.setIntercomChannel(ch)
-                                        showChannelDialog = false
-                                    }
-                                    .padding(vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                RadioButton(
-                                    selected = intercomChannel == ch,
-                                    onClick = {
-                                        viewModel.setIntercomChannel(ch)
-                                        showChannelDialog = false
-                                    },
-                                    colors = RadioButtonDefaults.colors(selectedColor = IosSystemBlue)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Column {
-                                    Text(ch, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = FiPrimary)
-                                    Text(label, fontSize = 10.sp, color = FiSecondaryText)
+                    radioChannels.forEach { (ch, label) ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    viewModel.setIntercomChannel(ch)
+                                    showChannelDialog = false
                                 }
+                                .padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = intercomChannel == ch,
+                                onClick = {
+                                    viewModel.setIntercomChannel(ch)
+                                    showChannelDialog = false
+                                },
+                                colors = RadioButtonDefaults.colors(selectedColor = IosSystemBlue)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column {
+                                Text(ch, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = FiPrimary)
+                                Text(label, fontSize = 10.sp, color = FiSecondaryText)
                             }
                         }
                     }

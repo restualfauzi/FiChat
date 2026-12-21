@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.visentastudio.fichat.domain.model.MeshStatus
+import com.visentastudio.fichat.ui.localization.LocalAppStrings
 import com.visentastudio.fichat.ui.theme.FiBorder
 import com.visentastudio.fichat.ui.theme.FiPrimary
 import com.visentastudio.fichat.ui.theme.FiSecondaryText
@@ -37,6 +38,7 @@ fun MeshConnectionCard(
     onClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalAppStrings.current
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -56,10 +58,10 @@ fun MeshConnectionCard(
                 Spacer(modifier = Modifier.width(12.dp))
                 Column {
                     val statusTitle = when (meshStatus) {
-                        MeshStatus.CONNECTED -> "$connectedCount Devices Connected"
-                        MeshStatus.CONNECTING -> "Connecting Mesh..."
-                        MeshStatus.SEARCHING -> "Searching Nearby Devices"
-                        MeshStatus.DISCONNECTED -> "Mesh Offline"
+                        MeshStatus.CONNECTED -> "$connectedCount ${strings.mapActiveDevicesCount}"
+                        MeshStatus.CONNECTING -> strings.meshScanning
+                        MeshStatus.SEARCHING -> strings.mapSearchingDevices
+                        MeshStatus.DISCONNECTED -> strings.meshDisconnected
                     }
                     Text(
                         text = statusTitle,
@@ -69,7 +71,7 @@ fun MeshConnectionCard(
                         fontSize = 15.sp
                     )
                     Text(
-                        text = "Public Off-Grid Mesh Network",
+                        text = strings.mapNearbyNetwork,
                         style = FiTypography.bodySmall,
                         color = FiSecondaryText,
                         fontSize = 12.sp

@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.visentastudio.fichat.ui.localization.LocalAppStrings
 import com.visentastudio.fichat.ui.theme.FiBorder
 import com.visentastudio.fichat.ui.theme.FiPrimary
 import com.visentastudio.fichat.ui.theme.FiSecondaryText
@@ -53,6 +54,7 @@ fun ProminentDisclosureDialog(
     onAgree: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val strings = LocalAppStrings.current
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
@@ -96,7 +98,7 @@ fun ProminentDisclosureDialog(
 
                 // Title
                 Text(
-                    text = "Prominent Disclosure",
+                    text = strings.disclosureTitle,
                     style = FiTypography.titleLarge,
                     fontWeight = FontWeight.Bold,
                     fontSize = 18.sp,
@@ -107,7 +109,7 @@ fun ProminentDisclosureDialog(
                 Spacer(modifier = Modifier.height(4.dp))
 
                 Text(
-                    text = "Data Access & Permissions Notice",
+                    text = strings.disclosureSubtitle,
                     style = FiTypography.bodySmall,
                     color = FiSecondaryText,
                     fontSize = 12.sp,
@@ -124,16 +126,16 @@ fun ProminentDisclosureDialog(
                 ) {
                     DisclosurePointItem(
                         icon = Icons.Default.Bluetooth,
-                        title = "Nearby Devices (Bluetooth)",
-                        description = "FiChat uses Bluetooth Low Energy & Nearby Devices permissions to discover, connect, and route offline mesh chat messages with nearby users without requiring cellular network or internet."
+                        title = strings.disclosureBleTitle,
+                        description = strings.disclosureBleDesc
                     )
 
                     Spacer(modifier = Modifier.height(12.dp))
 
                     DisclosurePointItem(
                         icon = Icons.Default.LocationOn,
-                        title = "Location Data",
-                        description = "FiChat accesses Location data to perform Bluetooth LE scanning and transmit emergency SOS beacon coordinates to nearby peers when activated."
+                        title = strings.disclosureLocationTitle,
+                        description = strings.disclosureLocationDesc
                     )
 
                     Spacer(modifier = Modifier.height(12.dp))
@@ -159,11 +161,11 @@ fun ProminentDisclosureDialog(
                         onClick = onDismiss,
                         modifier = Modifier
                             .weight(1f)
-                            .height(46.dp),
+                            .height(48.dp),
                         shape = RoundedCornerShape(12.dp)
                     ) {
                         Text(
-                            text = "Cancel",
+                            text = strings.disclosureDecline,
                             style = FiTypography.bodyMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = FiSecondaryText
@@ -174,12 +176,12 @@ fun ProminentDisclosureDialog(
                         onClick = onAgree,
                         modifier = Modifier
                             .weight(1f)
-                            .height(46.dp),
+                            .height(48.dp),
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = IosSystemBlue)
                     ) {
                         Text(
-                            text = "Agree & Continue",
+                            text = strings.disclosureAccept,
                             style = FiTypography.bodyMedium,
                             fontWeight = FontWeight.Bold,
                             color = FiTextOnPrimary,

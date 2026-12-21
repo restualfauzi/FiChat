@@ -5,17 +5,24 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -23,6 +30,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import com.visentastudio.fichat.ui.theme.FiBorder
+import com.visentastudio.fichat.ui.theme.FiPrimary
+import com.visentastudio.fichat.ui.theme.FiSurface
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -62,6 +72,10 @@ fun MainScreen(
 
     val activeSosMessage by mainViewModel.activeSosMessage.collectAsState()
     val appUpdateInfo by mainViewModel.appUpdateInfo.collectAsState()
+    val appLanguage by profileViewModel.appLanguage.collectAsState()
+    val offlineAiViewModel: com.visentastudio.fichat.ui.ai.OfflineAiViewModel =
+        androidx.lifecycle.viewmodel.compose.viewModel()
+    val offlineAiUiState by offlineAiViewModel.uiState.collectAsState()
     var dismissUpdateDialog by remember { mutableStateOf(false) }
 
     if (appUpdateInfo != null && !dismissUpdateDialog) {
@@ -87,7 +101,39 @@ fun MainScreen(
 
     val activeNavRoute = if (currentRoute in BottomNavItem.items.map { it.route }) currentTabRoute else currentRoute
 
+    val offlineAiStrings = remember(appLanguage) {
+        com.visentastudio.fichat.ui.ai.offlineAiStringsFor(appLanguage)
+    }
+
     Scaffold(
+        floatingActionButton = {
+            if (showBottomBar && currentTabRoute != BottomNavItem.Maps.route) {
+                FloatingActionButton(
+                    onClick = {
+                        navController.navigate(Screen.OfflineAiChat.route) {
+                            launchSingleTop = true
+                        }
+                    },
+                    shape = CircleShape,
+                    containerColor = FiSurface,
+                    contentColor = FiPrimary,
+                    elevation = FloatingActionButtonDefaults.elevation(
+                        defaultElevation = 8.dp,
+                        pressedElevation = 12.dp
+                    ),
+                    modifier = Modifier
+                        .size(56.dp)
+                        .shadow(10.dp, CircleShape)
+                        .border(1.dp, FiBorder, CircleShape)
+                        .testTag("floating_offline_ai_button")
+                ) {
+                    com.visentastudio.fichat.ui.ai.OfflineAiBrandIcon(
+                        contentDescription = offlineAiStrings.title,
+                        modifier = Modifier.size(30.dp)
+                    )
+                }
+            }
+        },
         bottomBar = {
             if (showBottomBar) {
                 FiChatBottomNavigation(
@@ -144,7 +190,12 @@ fun MainScreen(
                                     },
                                     onNavigateToPrivateChat = { contactId, contactName ->
                                         navController.navigate(Screen.PrivateChat.createRoute(contactId, contactName))
-                                    }
+                                    },
+                                    onNavigateToOfflineAi = {
+                                        navController.navigate(Screen.OfflineAiChat.route)
+                                    },
+                                    offlineAiReady = offlineAiUiState.downloadedModelIds.isNotEmpty(),
+                                    offlineAiLanguage = appLanguage
                                 )
                                 1 -> ActiveUsersScreen(
                                     viewModel = communityViewModel,
@@ -153,7 +204,14 @@ fun MainScreen(
                                     }
                                 )
                                 2 -> MapsScreen(viewModel = mapsViewModel)
-                                3 -> ToolsScreen(viewModel = toolsViewModel)
+                                3 -> ToolsScreen(
+                                    viewModel = toolsViewModel,
+                                    onNavigateToOfflineAi = {
+                                        navController.navigate(Screen.OfflineAiChat.route)
+                                    },
+                                    offlineAiReady = offlineAiUiState.downloadedModelIds.isNotEmpty(),
+                                    offlineAiLanguage = appLanguage
+                                )
                                 4 -> ProfileScreen(
                                     viewModel = profileViewModel,
                                     onGoogleSignIn = onGoogleSignIn
@@ -168,6 +226,13 @@ fun MainScreen(
                             onNavigateToPrivateChat = { contactId, contactName ->
                                 navController.navigate(Screen.PrivateChat.createRoute(contactId, contactName))
                             }
+                        )
+                    }
+                    composable(Screen.OfflineAiChat.route) {
+                        com.visentastudio.fichat.ui.ai.OfflineAiChatScreen(
+                            viewModel = offlineAiViewModel,
+                            languageCode = appLanguage,
+                            onNavigateBack = { navController.popBackStack() }
                         )
                     }
                 composable(Screen.PrivateChat.route) { backStackEntry ->

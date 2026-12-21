@@ -1,0 +1,12 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Mistral AI pixel-block M mark -->
+    <path android:fillColor="#FFD800" android:pathData="M3,4h3.6v3.2H3z M17.4,4H21v3.2h-3.6z" />
+    <path android:fillColor="#FFAF00" android:pathData="M3,7.2h7.2v3.2H3z M13.8,7.2H21v3.2h-7.2z" />
+    <path android:fillColor="#FF8205" android:pathData="M3,10.4h18v3.2H3z" />
+    <path android:fillColor="#FA500F" android:pathData="M3,13.6h3.6v3.2H3z M10.2,13.6h3.6v3.2h-3.6z M17.4,13.6H21v3.2h-3.6z" />
+    <path android:fillColor="#E10500" android:pathData="M3,16.8h7.2V20H3z M13.8,16.8H21V20h-7.2z" />
+</vector>

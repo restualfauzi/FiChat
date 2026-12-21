@@ -38,6 +38,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.visentastudio.fichat.R
+import com.visentastudio.fichat.ui.localization.LocalAppStrings
 import com.visentastudio.fichat.ui.theme.FiBackground
 import com.visentastudio.fichat.ui.theme.FiPrimary
 import com.visentastudio.fichat.ui.theme.FiSecondaryText
@@ -50,6 +51,7 @@ import kotlinx.coroutines.delay
 fun SplashScreen(
     onNavigateNext: () -> Unit
 ) {
+    val strings = LocalAppStrings.current
     val alphaAnim = remember { Animatable(0f) }
 
     LaunchedEffect(Unit) {
@@ -97,7 +99,7 @@ fun SplashScreen(
             Spacer(modifier = Modifier.height(6.dp))
 
             Text(
-                text = "Offline Messaging Without Internet",
+                text = strings.splashTagline,
                 style = FiTypography.bodyMedium,
                 fontWeight = FontWeight.Medium,
                 color = FiSecondaryText,
@@ -133,7 +135,7 @@ fun SplashScreen(
                         Spacer(modifier = Modifier.width(12.dp))
 
                         Text(
-                            text = "Initializing Mesh Network...",
+                            text = strings.meshScanning,
                             style = FiTypography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.sp,

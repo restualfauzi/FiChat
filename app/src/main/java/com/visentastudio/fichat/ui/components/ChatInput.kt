@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.visentastudio.fichat.R
 import com.visentastudio.fichat.domain.model.MeshMessage
+import com.visentastudio.fichat.ui.localization.LocalAppStrings
 import com.visentastudio.fichat.ui.theme.FiBorder
 import com.visentastudio.fichat.ui.theme.FiButtonContainer
 import com.visentastudio.fichat.ui.theme.FiButtonContent
@@ -86,6 +87,7 @@ fun ChatInput(
     onRequirePremium: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val strings = LocalAppStrings.current
     var text by remember { mutableStateOf("") }
     var showEmojiPicker by remember { mutableStateOf(false) }
     var showAttachmentSheet by remember { mutableStateOf(false) }
@@ -169,7 +171,7 @@ fun ChatInput(
                         modifier = Modifier.weight(1f, fill = false)
                     ) {
                         Text(
-                            text = "Membalas ${replyingToMessage.senderName}",
+                            text = "${strings.replyingTo} ${replyingToMessage.senderName}",
                             style = FiTypography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = FiPrimary,
@@ -246,7 +248,7 @@ fun ChatInput(
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = "Recording voice note...",
+                        text = strings.recordingVoiceNote,
                         style = FiTypography.bodyMedium,
                         fontWeight = FontWeight.Bold,
                         color = Color(0xFFFF3B30)
@@ -315,7 +317,7 @@ fun ChatInput(
                         Box(modifier = Modifier.weight(1f)) {
                             if (text.isEmpty()) {
                                 Text(
-                                    text = if (isSelfDestructMode) "💣 Secret message (auto delete)..." else "Type a message...",
+                                    text = if (isSelfDestructMode) strings.secretMessageHint else strings.typeMessageHint,
                                     style = FiTypography.bodyMedium,
                                     color = if (isSelfDestructMode) Color(0xFFFF3B30).copy(alpha = 0.7f) else FiSecondaryText
                                 )
@@ -327,7 +329,7 @@ fun ChatInput(
                                     if (input.length <= maxChatLength) {
                                         text = input
                                     } else {
-                                        android.widget.Toast.makeText(context, "Message limit reached (max 500 characters)", android.widget.Toast.LENGTH_SHORT).show()
+                                        android.widget.Toast.makeText(context, strings.messageLimitReached, android.widget.Toast.LENGTH_SHORT).show()
                                     }
                                 },
                                 textStyle = FiTypography.bodyMedium.copy(color = FiPrimary),
@@ -439,6 +441,7 @@ private fun IosAttachmentSheet(
     onFileClick: () -> Unit
 ) {
     val context = LocalContext.current
+    val strings = LocalAppStrings.current
     androidx.compose.ui.window.Dialog(
         onDismissRequest = onDismissRequest,
         properties = androidx.compose.ui.window.DialogProperties(
@@ -462,7 +465,7 @@ private fun IosAttachmentSheet(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "SHARE ATTACHMENTS & TOOLS",
+                        text = strings.shareAttachmentsTitle,
                         style = FiTypography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = FiSecondaryText
@@ -490,7 +493,7 @@ private fun IosAttachmentSheet(
                     )
                     Spacer(modifier = Modifier.width(14.dp))
                     Text(
-                        text = "Camera & Photos",
+                        text = strings.cameraAndPhotos,
                         style = FiTypography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = FiPrimary
@@ -512,13 +515,13 @@ private fun IosAttachmentSheet(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Image,
-                        contentDescription = "Gallery",
+                        contentDescription = strings.photoGallery,
                         tint = FiPrimary,
                         modifier = Modifier.size(22.dp)
                     )
                     Spacer(modifier = Modifier.width(14.dp))
                     Text(
-                        text = "Photo Gallery",
+                        text = strings.photoGallery,
                         style = FiTypography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = FiPrimary
@@ -540,13 +543,13 @@ private fun IosAttachmentSheet(
                 ) {
                     Icon(
                         imageVector = Icons.Default.LocalFireDepartment,
-                        contentDescription = "Secret Message",
+                        contentDescription = strings.secretMessageAutoDelete,
                         tint = Color(0xFFFF3B30),
                         modifier = Modifier.size(22.dp)
                     )
                     Spacer(modifier = Modifier.width(14.dp))
                     Text(
-                        text = if (isSelfDestructActive) "Turn Off Secret Message" else "Secret Message (Auto-Delete 10s)",
+                        text = if (isSelfDestructActive) strings.turnOffSecretMessage else strings.secretMessageAutoDelete,
                         style = FiTypography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = Color(0xFFFF3B30)
@@ -568,13 +571,13 @@ private fun IosAttachmentSheet(
                 ) {
                     Icon(
                         imageVector = Icons.Default.LocationOn,
-                        contentDescription = "Location",
+                        contentDescription = strings.sharePreciseLocation,
                         tint = IosSystemBlue,
                         modifier = Modifier.size(22.dp)
                     )
                     Spacer(modifier = Modifier.width(14.dp))
                     Text(
-                        text = "Share Precise Location",
+                        text = strings.sharePreciseLocation,
                         style = FiTypography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = FiPrimary
@@ -596,13 +599,13 @@ private fun IosAttachmentSheet(
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.InsertDriveFile,
-                        contentDescription = "Document",
+                        contentDescription = strings.documentsAndFiles,
                         tint = FiPrimary,
                         modifier = Modifier.size(22.dp)
                     )
                     Spacer(modifier = Modifier.width(14.dp))
                     Text(
-                        text = "Documents & Files",
+                        text = strings.documentsAndFiles,
                         style = FiTypography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = FiPrimary
@@ -620,7 +623,7 @@ private fun IosAttachmentSheet(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "Cancel",
+                        text = strings.cancel,
                         style = FiTypography.bodyMedium,
                         color = FiSecondaryText
                     )
@@ -715,6 +718,7 @@ fun IosPremiumRequiredDialog(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 // Cancel Button
+                val strings = LocalAppStrings.current
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -723,7 +727,7 @@ fun IosPremiumRequiredDialog(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "Nanti Saja",
+                        text = strings.later,
                         style = FiTypography.bodySmall,
                         color = FiSecondaryText
                     )

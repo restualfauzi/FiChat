@@ -31,6 +31,7 @@ class UserPreferencesRepository(private val context: Context) {
         
         val APP_LOCK_ENABLED = booleanPreferencesKey("app_lock_enabled")
         val DARK_MODE_PREF = stringPreferencesKey("dark_mode_pref") // SYSTEM, LIGHT, DARK
+        val APP_LANGUAGE = stringPreferencesKey("app_language") // SYSTEM or BCP-47 language code
         val NOTIF_PUBLIC_ENABLED = booleanPreferencesKey("notif_public_enabled")
         val NOTIF_PRIVATE_ENABLED = booleanPreferencesKey("notif_private_enabled")
         val NOTIF_SOUND_ENABLED = booleanPreferencesKey("notif_sound_enabled")
@@ -102,6 +103,10 @@ class UserPreferencesRepository(private val context: Context) {
 
     val darkModePrefFlow: Flow<String> = context.dataStore.data.map { preferences ->
         preferences[PreferencesKeys.DARK_MODE_PREF] ?: "SYSTEM"
+    }
+
+    val appLanguageFlow: Flow<String> = context.dataStore.data.map { preferences ->
+        preferences[PreferencesKeys.APP_LANGUAGE] ?: "SYSTEM"
     }
 
     val notifPublicEnabledFlow: Flow<Boolean> = context.dataStore.data.map { preferences ->
@@ -178,6 +183,12 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun setDarkModePref(pref: String) {
         context.dataStore.edit { preferences ->
             preferences[PreferencesKeys.DARK_MODE_PREF] = pref
+        }
+    }
+
+    suspend fun setAppLanguage(languageCode: String) {
+        context.dataStore.edit { preferences ->
+            preferences[PreferencesKeys.APP_LANGUAGE] = languageCode
         }
     }
 

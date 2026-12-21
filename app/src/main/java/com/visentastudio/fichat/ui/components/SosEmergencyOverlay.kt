@@ -56,6 +56,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.visentastudio.fichat.domain.model.MeshMessage
+import com.visentastudio.fichat.ui.localization.LocalAppStrings
 import com.visentastudio.fichat.ui.theme.FiTypography
 import com.visentastudio.fichat.ui.theme.IosSystemBlue
 import com.visentastudio.fichat.ui.theme.IosSystemRed
@@ -71,6 +72,7 @@ fun SosEmergencyOverlay(
     onOpenChat: (String, String) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
+    val strings = LocalAppStrings.current
 
     // Play Loud Alarm using Default Alarm Ringtone
     val mediaPlayer = remember {
@@ -165,7 +167,7 @@ fun SosEmergencyOverlay(
                 Spacer(modifier = Modifier.height(14.dp))
 
                 Text(
-                    text = "EMERGENCY SOS BEACON",
+                    text = strings.emergencySosBeacon,
                     style = FiTypography.headlineSmall,
                     fontWeight = FontWeight.Black,
                     color = IosSystemRed,
@@ -176,7 +178,7 @@ fun SosEmergencyOverlay(
                 Spacer(modifier = Modifier.height(2.dp))
 
                 Text(
-                    text = "Pengirim: ${message.senderName}",
+                    text = "${strings.sosSenderPrefix} ${message.senderName}",
                     style = FiTypography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = Color.Black,
@@ -184,7 +186,7 @@ fun SosEmergencyOverlay(
                 )
 
                 Text(
-                    text = "Diterima pukul $timeString",
+                    text = "${strings.sosReceivedAt} $timeString",
                     style = FiTypography.bodySmall,
                     color = Color.Gray,
                     fontSize = 11.sp
@@ -226,7 +228,7 @@ fun SosEmergencyOverlay(
                                 }
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Column {
-                                    Text("Koordinat GPS Presisi", fontSize = 10.sp, color = Color.Gray)
+                                    Text(strings.sosGpsCoords, fontSize = 10.sp, color = Color.Gray)
                                     Text("$lat, $lon", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.Black)
                                 }
                             }
@@ -238,13 +240,12 @@ fun SosEmergencyOverlay(
                                     val clip = ClipData.newPlainText("GPS SOS", "$lat, $lon")
                                     @Suppress("UsePropertyAccessSyntax")
                                     clipboard.setPrimaryClip(clip)
-                                    Toast.makeText(context, "Koordinat disalin ke clipboard", Toast.LENGTH_SHORT).show()
-                                },
-                                modifier = Modifier.size(28.dp)
+                                    Toast.makeText(context, strings.sosCoordsCopied, Toast.LENGTH_SHORT).show()
+                                }
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.ContentCopy,
-                                    contentDescription = "Salin",
+                                    contentDescription = strings.copyText,
                                     tint = IosSystemBlue,
                                     modifier = Modifier.size(16.dp)
                                 )
@@ -275,7 +276,7 @@ fun SosEmergencyOverlay(
                                 }
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Column {
-                                    Text("Sisa Baterai", fontSize = 10.sp, color = Color.Gray)
+                                    Text(strings.sosBatteryRemaining, fontSize = 10.sp, color = Color.Gray)
                                     Text("$battery%", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.Black)
                                 }
                             }
@@ -290,14 +291,14 @@ fun SosEmergencyOverlay(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Height,
-                                        contentDescription = "Altitude",
+                                        contentDescription = strings.sosAltitude,
                                         tint = IosSystemBlue,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Column {
-                                    Text("Altitude", fontSize = 10.sp, color = Color.Gray)
+                                    Text(strings.sosAltitude, fontSize = 10.sp, color = Color.Gray)
                                     Text("$alt m (ASL)", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.Black)
                                 }
                             }
@@ -317,16 +318,16 @@ fun SosEmergencyOverlay(
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .weight(1f)
-                            .height(44.dp)
+                            .height(48.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Map,
-                            contentDescription = "Open Map",
+                            contentDescription = strings.openMap,
                             tint = IosSystemBlue,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Open Map", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = IosSystemBlue)
+                        Text(strings.openMap, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = IosSystemBlue)
                     }
 
                     OutlinedButton(
@@ -334,16 +335,16 @@ fun SosEmergencyOverlay(
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .weight(1f)
-                            .height(44.dp)
+                            .height(48.dp)
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.Chat,
-                            contentDescription = "Chat",
+                            contentDescription = strings.openChat,
                             tint = IosSystemBlue,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Open Chat", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = IosSystemBlue)
+                        Text(strings.openChat, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = IosSystemBlue)
                     }
                 }
 
@@ -359,7 +360,7 @@ fun SosEmergencyOverlay(
                         .height(48.dp)
                 ) {
                     Text(
-                        text = "MUTE SIREN & DISMISS",
+                        text = strings.muteSirenAndDismiss,
                         fontWeight = FontWeight.Bold,
                         color = Color.White,
                         fontSize = 13.sp,

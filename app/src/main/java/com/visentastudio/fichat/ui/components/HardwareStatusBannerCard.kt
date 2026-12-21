@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.visentastudio.fichat.R
 import com.visentastudio.fichat.domain.model.MeshHardwareStatus
+import com.visentastudio.fichat.ui.localization.LocalAppStrings
 import com.visentastudio.fichat.ui.theme.FiBorder
 import com.visentastudio.fichat.ui.theme.FiPrimary
 import com.visentastudio.fichat.ui.theme.FiSecondaryText
@@ -52,6 +53,7 @@ fun HardwareStatusBannerCard(
     if (!status.needsAttention) return
 
     val context = LocalContext.current
+    val strings = LocalAppStrings.current
     var showDisclosure by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
 
     if (showDisclosure) {
@@ -67,23 +69,23 @@ fun HardwareStatusBannerCard(
     }
 
     val title = when {
-        !status.hasPermissions -> "Bluetooth & Location Permissions Required"
-        !status.isBluetoothEnabled -> "Bluetooth is Disabled"
-        !status.isLocationEnabled -> "Location / GPS Services Disabled"
+        !status.hasPermissions -> strings.disclosureTitle
+        !status.isBluetoothEnabled -> strings.bluetoothOffWarning
+        !status.isLocationEnabled -> strings.locationOffWarning
         else -> ""
     }
 
     val description = when {
-        !status.hasPermissions -> "FiChat requires Bluetooth and Location permissions to scan and pair nearby devices automatically."
-        !status.isBluetoothEnabled -> "Enable Bluetooth so your device can broadcast and receive messages from nearby peers."
-        !status.isLocationEnabled -> "Android system requires GPS/Location to be active for Bluetooth LE Mesh scanning."
+        !status.hasPermissions -> strings.disclosureBleDesc
+        !status.isBluetoothEnabled -> strings.disclosureBleDesc
+        !status.isLocationEnabled -> strings.disclosureLocationDesc
         else -> ""
     }
 
     val buttonText = when {
-        !status.hasPermissions -> "Grant Permissions"
-        !status.isBluetoothEnabled -> "Turn On Bluetooth"
-        !status.isLocationEnabled -> "Turn On GPS / Location"
+        !status.hasPermissions -> strings.disclosureAccept
+        !status.isBluetoothEnabled -> strings.disclosureAccept
+        !status.isLocationEnabled -> strings.disclosureAccept
         else -> ""
     }
 

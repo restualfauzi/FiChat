@@ -55,6 +55,7 @@ import com.visentastudio.fichat.domain.model.MeshMessage
 import com.visentastudio.fichat.ui.components.ChatInput
 import com.visentastudio.fichat.ui.components.NoMessagesEmptyState
 import com.visentastudio.fichat.ui.components.PublicChatMessageItem
+import com.visentastudio.fichat.ui.localization.LocalAppStrings
 import com.visentastudio.fichat.ui.theme.FiBackground
 import com.visentastudio.fichat.ui.theme.FiBorder
 import com.visentastudio.fichat.ui.theme.FiPrimary
@@ -74,6 +75,7 @@ fun PrivateChatScreen(
     modifier: Modifier = Modifier
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val strings = LocalAppStrings.current
 
     val audioPermissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
@@ -81,7 +83,7 @@ fun PrivateChatScreen(
         if (isGranted) {
             viewModel.startRecordingVoiceNote()
         } else {
-            android.widget.Toast.makeText(context, "Microphone permission is required for voice notes", android.widget.Toast.LENGTH_SHORT).show()
+            android.widget.Toast.makeText(context, strings.micPermissionVoiceNote, android.widget.Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -143,7 +145,7 @@ fun PrivateChatScreen(
                 IconButton(onClick = onNavigateBack) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back",
+                        contentDescription = strings.back,
                         tint = IosSystemBlue
                     )
                 }
@@ -167,12 +169,12 @@ fun PrivateChatScreen(
 
                         val rssi = connectedDevice?.rssi
                         val signalStatusText = when {
-                            isSelfDestructMode -> "Secret Message Mode Active"
-                            !isConnected -> "Offline • E2E Encrypted"
-                            rssi != null && rssi >= -65 -> "Mesh • Strong Signal (${rssi} dBm)"
-                            rssi != null && rssi >= -85 -> "Mesh • Medium Signal (${rssi} dBm)"
-                            rssi != null -> "Mesh • Weak Signal (${rssi} dBm)"
-                            else -> "Active Connected (Mesh)"
+                            isSelfDestructMode -> strings.secretModeActive
+                            !isConnected -> strings.offlineEncrypted
+                            rssi != null && rssi >= -65 -> "${strings.meshStrongSignal} (${rssi} dBm)"
+                            rssi != null && rssi >= -85 -> "${strings.meshMediumSignal} (${rssi} dBm)"
+                            rssi != null -> "${strings.meshWeakSignal} (${rssi} dBm)"
+                            else -> strings.activeConnectedMesh
                         }
 
                         Text(
@@ -188,7 +190,7 @@ fun PrivateChatScreen(
                 IconButton(onClick = { isSelfDestructMode = !isSelfDestructMode }) {
                     Icon(
                         imageVector = Icons.Default.LocalFireDepartment,
-                        contentDescription = "Secret Message",
+                        contentDescription = strings.secretModeActive,
                         tint = if (isSelfDestructMode) IosSystemRed else FiSecondaryText
                     )
                 }
@@ -197,7 +199,7 @@ fun PrivateChatScreen(
                 IconButton(onClick = { showDeleteConfirmDialog = true }) {
                     Icon(
                         imageVector = Icons.Default.DeleteSweep,
-                        contentDescription = "Delete Chat",
+                        contentDescription = strings.delete,
                         tint = IosSystemRed
                     )
                 }
@@ -297,14 +299,14 @@ fun PrivateChatScreen(
                     .width(300.dp)
                     .shadow(24.dp, RoundedCornerShape(20.dp))
                     .clip(RoundedCornerShape(20.dp)),
-                color = Color(0xFFF2F2F7)
+                color = FiSurface
             ) {
                 Column(
                     modifier = Modifier.padding(20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = "Delete Conversation?",
+                        text = strings.deleteConversationTitle,
                         style = FiTypography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = FiPrimary,
@@ -314,7 +316,7 @@ fun PrivateChatScreen(
                     Spacer(modifier = Modifier.height(8.dp))
 
                     Text(
-                        text = "All private chat history with $contactName will be deleted from your device.",
+                        text = strings.deleteConversationDesc.replace("%s", contactName),
                         style = FiTypography.bodySmall,
                         color = FiSecondaryText,
                         fontSize = 12.sp,
@@ -329,7 +331,7 @@ fun PrivateChatScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = "Cancel",
+                            text = strings.cancel,
                             color = IosSystemBlue,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium,
@@ -339,7 +341,7 @@ fun PrivateChatScreen(
                         )
 
                         Text(
-                            text = "Delete",
+                            text = strings.delete,
                             color = IosSystemRed,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,

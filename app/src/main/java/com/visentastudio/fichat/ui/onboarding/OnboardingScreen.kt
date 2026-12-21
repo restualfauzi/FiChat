@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -26,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material3.Button
@@ -46,12 +48,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.visentastudio.fichat.R
+import com.visentastudio.fichat.ui.localization.LanguageManager
+import com.visentastudio.fichat.ui.localization.LanguagePickerDialog
+import com.visentastudio.fichat.ui.localization.LocalAppStrings
 import com.visentastudio.fichat.ui.theme.FiBackground
 import com.visentastudio.fichat.ui.theme.FiBorder
 import com.visentastudio.fichat.ui.theme.FiButtonContainer
@@ -61,15 +67,29 @@ import com.visentastudio.fichat.ui.theme.FiSecondaryText
 import com.visentastudio.fichat.ui.theme.FiSurface
 import com.visentastudio.fichat.ui.theme.FiSurfaceVariant
 import com.visentastudio.fichat.ui.theme.FiTypography
+import com.visentastudio.fichat.ui.theme.IosSystemBlue
 
 @Composable
 fun OnboardingScreen(
+    selectedLanguageCode: String = LanguageManager.SYSTEM_CODE,
+    onSelectLanguage: (String) -> Unit = {},
     onRequestPermissions: (onComplete: () -> Unit) -> Unit,
     onOpenSettings: () -> Unit,
     onGoogleSignIn: () -> Unit,
     onFinishOnboarding: () -> Unit
 ) {
+    val strings = LocalAppStrings.current
     var showProminentDisclosure by remember { mutableStateOf(false) }
+    var showLanguageDialog by remember { mutableStateOf(false) }
+    val activeLanguage = remember(selectedLanguageCode) { LanguageManager.findLanguage(selectedLanguageCode) }
+
+    if (showLanguageDialog) {
+        LanguagePickerDialog(
+            selectedLanguageCode = selectedLanguageCode,
+            onSelectLanguage = onSelectLanguage,
+            onDismissRequest = { showLanguageDialog = false }
+        )
+    }
 
     if (showProminentDisclosure) {
         com.visentastudio.fichat.ui.components.ProminentDisclosureDialog(
@@ -101,13 +121,52 @@ fun OnboardingScreen(
                 .padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            // Top bar with Language Picker pill
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    onClick = { showLanguageDialog = true },
+                    shape = RoundedCornerShape(24.dp),
+                    color = FiSurface,
+                    border = androidx.compose.foundation.BorderStroke(0.5.dp, FiBorder),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("onboarding_language_button")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Language,
+                            contentDescription = strings.appLanguage,
+                            tint = IosSystemBlue,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = activeLanguage.nativeName,
+                            style = FiTypography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = FiPrimary,
+                            fontSize = 13.sp
+                        )
+                    }
+                }
+            }
+
             Column(
                 modifier = Modifier
                     .weight(1f)
                     .verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
                 val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
                 val logoRes = if (isDark) R.drawable.white else R.drawable.black
@@ -121,7 +180,7 @@ fun OnboardingScreen(
                 Spacer(modifier = Modifier.height(16.dp))
 
                 Text(
-                    text = "Welcome to FiChat",
+                    text = strings.chatsTitle,
                     style = FiTypography.headlineLarge,
                     fontWeight = FontWeight.Bold,
                     fontSize = 26.sp,
@@ -132,14 +191,14 @@ fun OnboardingScreen(
                 Spacer(modifier = Modifier.height(6.dp))
 
                 Text(
-                    text = "Decentralized Off-Grid Mesh Communication",
+                    text = strings.splashTagline,
                     style = FiTypography.bodyMedium,
                     color = FiSecondaryText,
                     fontSize = 13.sp,
                     textAlign = TextAlign.Center
                 )
 
-                Spacer(modifier = Modifier.height(32.dp))
+                Spacer(modifier = Modifier.height(28.dp))
 
                 // Feature Highlights (Clean & Monochrome)
                 Column(
@@ -148,26 +207,26 @@ fun OnboardingScreen(
                 ) {
                     FeatureHighlightRow(
                         icon = Icons.AutoMirrored.Filled.Chat,
-                        title = "Offline Mesh Messaging",
-                        description = "Chat directly with nearby devices over Bluetooth LE without cellular data or internet."
+                        title = strings.onboardingTitle1,
+                        description = strings.onboardingDesc1
                     )
 
                     FeatureHighlightRow(
                         icon = Icons.Default.Security,
-                        title = "Zero Server Tracking",
-                        description = "100% private peer-to-peer architecture. No central servers, tracking, or data collection."
+                        title = strings.onboardingTitle4,
+                        description = strings.onboardingDesc4
                     )
 
                     FeatureHighlightRow(
                         icon = Icons.Default.Radio,
-                        title = "Realtime Radio Walkie-Talkie",
-                        description = "Instant Push-To-Talk voice intercom and emergency beacon broadcasting."
+                        title = strings.onboardingTitle3,
+                        description = strings.onboardingDesc3
                     )
                 }
 
-                Spacer(modifier = Modifier.height(28.dp))
+                Spacer(modifier = Modifier.height(24.dp))
 
-                // Permissions Notice Card (Simple & Monochrome)
+                // Permissions Notice Card
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -185,7 +244,7 @@ fun OnboardingScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "REQUIRED PERMISSIONS",
+                                text = strings.disclosureTitle.uppercase(),
                                 style = FiTypography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = FiSecondaryText,
@@ -194,7 +253,7 @@ fun OnboardingScreen(
                             )
 
                             Text(
-                                text = "Settings ⚙️",
+                                text = strings.profileTitle,
                                 style = FiTypography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = FiPrimary,
@@ -205,9 +264,9 @@ fun OnboardingScreen(
 
                         Spacer(modifier = Modifier.height(10.dp))
 
-                        PermissionSummaryRow(title = "Bluetooth LE & Nearby Devices", desc = "Discover & connect nearby mesh nodes")
-                        PermissionSummaryRow(title = "Location Access", desc = "Required for Android Bluetooth scanning")
-                        PermissionSummaryRow(title = "Notifications & Audio", desc = "Receive incoming messages & voice intercom")
+                        PermissionSummaryRow(title = strings.disclosureBleTitle, desc = strings.disclosureBleDesc)
+                        PermissionSummaryRow(title = strings.disclosureLocationTitle, desc = strings.disclosureLocationDesc)
+                        PermissionSummaryRow(title = strings.disclosureAudioTitle, desc = strings.disclosureAudioDesc)
                     }
                 }
 
@@ -221,12 +280,12 @@ fun OnboardingScreen(
                     .padding(vertical = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // Google Sign In Button
                 androidx.compose.material3.OutlinedButton(
                     onClick = onGoogleSignIn,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(50.dp),
+                        .height(50.dp)
+                        .testTag("onboarding_google_signin_button"),
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.outlinedButtonColors(
                         containerColor = FiSurface,
@@ -241,7 +300,7 @@ fun OnboardingScreen(
                     )
                     Spacer(modifier = Modifier.width(12.dp))
                     Text(
-                        text = "Sign in with Google",
+                        text = strings.signInWithGoogle,
                         style = FiTypography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = FiPrimary,
@@ -255,7 +314,8 @@ fun OnboardingScreen(
                     onClick = { showProminentDisclosure = true },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(50.dp),
+                        .height(50.dp)
+                        .testTag("onboarding_get_started_button"),
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = FiButtonContainer,
@@ -263,7 +323,7 @@ fun OnboardingScreen(
                     )
                 ) {
                     Text(
-                        text = "Get Started & Allow Permissions",
+                        text = strings.getStarted,
                         style = FiTypography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = FiButtonContent,
@@ -273,9 +333,12 @@ fun OnboardingScreen(
 
                 Spacer(modifier = Modifier.height(4.dp))
 
-                TextButton(onClick = { onFinishOnboarding() }) {
+                TextButton(
+                    onClick = { onFinishOnboarding() },
+                    modifier = Modifier.testTag("onboarding_skip_button")
+                ) {
                     Text(
-                        text = "Skip to Main Screen",
+                        text = strings.continueOffline,
                         style = FiTypography.bodyMedium,
                         fontWeight = FontWeight.Medium,
                         color = FiSecondaryText,

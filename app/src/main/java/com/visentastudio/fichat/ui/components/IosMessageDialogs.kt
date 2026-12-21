@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.visentastudio.fichat.domain.model.MeshMessage
+import com.visentastudio.fichat.ui.localization.LocalAppStrings
 import com.visentastudio.fichat.ui.theme.FiBorder
 import com.visentastudio.fichat.ui.theme.FiChatBubbleOther
 import com.visentastudio.fichat.ui.theme.FiPrimary
@@ -66,6 +67,7 @@ fun IosMessageContextMenu(
     onPrivateMessage: () -> Unit = {},
     onDeleteClick: () -> Unit
 ) {
+    val strings = LocalAppStrings.current
     Dialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(
@@ -149,7 +151,7 @@ fun IosMessageContextMenu(
                 ) {
                     Column {
                         IosMenuItem(
-                            title = "Reply",
+                            title = strings.reply,
                             icon = Icons.AutoMirrored.Outlined.Reply,
                             textColor = FiPrimary,
                             onClick = {
@@ -160,7 +162,7 @@ fun IosMessageContextMenu(
                         HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
 
                         IosMenuItem(
-                            title = "Salin Teks",
+                            title = strings.copyText,
                             icon = Icons.Outlined.ContentCopy,
                             textColor = FiPrimary,
                             onClick = {
@@ -172,7 +174,7 @@ fun IosMessageContextMenu(
 
                         if (!isCurrentUser) {
                             IosMenuItem(
-                                title = "Private Message (DM)",
+                                title = strings.privateMessageDm,
                                 icon = Icons.Outlined.Lock,
                                 textColor = IosBlue,
                                 onClick = {
@@ -184,7 +186,7 @@ fun IosMessageContextMenu(
                         }
 
                         IosMenuItem(
-                            title = "Delete Message",
+                            title = strings.deleteMessage,
                             icon = Icons.Outlined.Delete,
                             textColor = IosRed,
                             isDestructive = true,
@@ -238,6 +240,7 @@ fun IosDeleteConfirmationDialog(
     onDeleteForMe: () -> Unit,
     onDeleteForEveryone: (() -> Unit)? = null
 ) {
+    val strings = LocalAppStrings.current
     Dialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(
@@ -261,7 +264,7 @@ fun IosDeleteConfirmationDialog(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = "Delete Message?",
+                        text = strings.deleteMessageTitle,
                         style = FiTypography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = FiPrimary,
@@ -270,9 +273,9 @@ fun IosDeleteConfirmationDialog(
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = if (isSender && onDeleteForEveryone != null)
-                            "Choose your message deletion option."
+                            strings.deleteMessagePromptSender
                         else
-                            "This message will be deleted from your chat history.",
+                            strings.deleteMessagePromptReceiver,
                         style = FiTypography.bodySmall,
                         color = FiSecondaryText,
                         textAlign = TextAlign.Center,
@@ -287,7 +290,7 @@ fun IosDeleteConfirmationDialog(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(44.dp)
+                            .height(48.dp)
                             .clickable {
                                 onDeleteForEveryone()
                                 onDismissRequest()
@@ -295,7 +298,7 @@ fun IosDeleteConfirmationDialog(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "Delete for Everyone",
+                            text = strings.deleteForEveryone,
                             style = FiTypography.bodyMedium,
                             color = IosRed,
                             fontWeight = FontWeight.Bold
@@ -308,7 +311,7 @@ fun IosDeleteConfirmationDialog(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(44.dp)
+                            .height(48.dp)
                             .clickable {
                                 onDeleteForMe()
                                 onDismissRequest()
@@ -316,7 +319,7 @@ fun IosDeleteConfirmationDialog(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "Delete for Me",
+                            text = strings.deleteForMe,
                             style = FiTypography.bodyMedium,
                             color = IosRed,
                             fontWeight = FontWeight.Medium
@@ -329,12 +332,12 @@ fun IosDeleteConfirmationDialog(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(44.dp)
+                            .height(48.dp)
                             .clickable { onDismissRequest() },
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "Cancel",
+                            text = strings.cancel,
                             style = FiTypography.bodyMedium,
                             color = IosBlue,
                             fontWeight = FontWeight.Medium
@@ -349,12 +352,12 @@ fun IosDeleteConfirmationDialog(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(44.dp)
+                                .height(48.dp)
                                 .clickable { onDismissRequest() },
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "Cancel",
+                                text = strings.cancel,
                                 style = FiTypography.bodyMedium,
                                 color = IosBlue,
                                 fontWeight = FontWeight.Medium
@@ -366,7 +369,7 @@ fun IosDeleteConfirmationDialog(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(44.dp)
+                                .height(48.dp)
                                 .clickable {
                                     onDeleteForMe()
                                     onDismissRequest()
@@ -374,7 +377,7 @@ fun IosDeleteConfirmationDialog(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "Delete for Me",
+                                text = strings.deleteForMe,
                                 style = FiTypography.bodyMedium,
                                 color = IosRed,
                                 fontWeight = FontWeight.Bold

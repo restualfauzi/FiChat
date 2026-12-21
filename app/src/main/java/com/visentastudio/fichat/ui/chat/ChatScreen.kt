@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import com.visentastudio.fichat.R
 import androidx.compose.material3.DropdownMenu
@@ -88,6 +89,7 @@ import com.visentastudio.fichat.ui.components.UserAvatar
 import com.visentastudio.fichat.ui.components.MeshConnectionCard
 import com.visentastudio.fichat.ui.components.MeshStatusDot
 import com.visentastudio.fichat.ui.components.PublicChatMessageItem
+import com.visentastudio.fichat.ui.localization.LocalAppStrings
 import com.visentastudio.fichat.ui.theme.FiBackground
 import com.visentastudio.fichat.ui.theme.FiBorder
 import com.visentastudio.fichat.ui.theme.FiButtonContainer
@@ -120,7 +122,10 @@ fun ChatScreen(
     viewModel: ChatViewModel,
     onNavigateToContactList: () -> Unit,
     onNavigateToPrivateChat: (contactId: String, contactName: String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onNavigateToOfflineAi: () -> Unit = {},
+    offlineAiReady: Boolean = false,
+    offlineAiLanguage: String = "system"
 ) {
     val messages by viewModel.messages.collectAsState()
     val contacts by viewModel.contacts.collectAsState()
@@ -131,6 +136,7 @@ fun ChatScreen(
     var selectedTabIndex by remember { mutableIntStateOf(0) }
 
     val context = LocalContext.current
+    val strings = LocalAppStrings.current
     var myLocation by remember { mutableStateOf<android.location.Location?>(null) }
 
     LaunchedEffect(Unit) {
@@ -321,7 +327,7 @@ fun ChatScreen(
         ) {
             Column {
                 Text(
-                    text = "Chats",
+                    text = strings.chatsTitle,
                     style = FiTypography.headlineLarge,
                     fontWeight = FontWeight.Bold,
                     fontSize = 32.sp,
@@ -329,24 +335,38 @@ fun ChatScreen(
                     letterSpacing = (-0.5).sp
                 )
                 Text(
-                    text = if (activeConnectedDevices.isNotEmpty()) "${activeConnectedDevices.size} Active Connected Users" else "Offline Mesh System",
+                    text = if (activeConnectedDevices.isNotEmpty()) "${activeConnectedDevices.size} ${strings.activeConnected}" else strings.mapNearbyNetwork,
                     style = FiTypography.bodySmall,
                     color = FiSecondaryText,
                     fontSize = 12.sp
                 )
             }
 
-            // New Direct Message / Contact List Button
-            IconButton(
-                onClick = { onNavigateToContactList() },
-                modifier = Modifier.size(40.dp)
-            ) {
-                Icon(
-                    painter = painterResource(id = R.drawable.message),
-                    contentDescription = "New Direct Message",
-                    tint = FiPrimary,
-                    modifier = Modifier.size(24.dp)
-                )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val aiStringsHeader = remember(offlineAiLanguage) {
+                    com.visentastudio.fichat.ui.ai.offlineAiStringsFor(offlineAiLanguage)
+                }
+                IconButton(
+                    onClick = { onNavigateToOfflineAi() },
+                    modifier = Modifier.testTag("open_offline_ai_header_button")
+                ) {
+                    com.visentastudio.fichat.ui.ai.OfflineAiBrandIcon(
+                        contentDescription = aiStringsHeader.title,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+                // New Direct Message / Contact List Button
+                IconButton(
+                    onClick = { onNavigateToContactList() },
+                    modifier = Modifier.testTag("open_contact_list_button")
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.message),
+                        contentDescription = strings.dmAndContactsTitle,
+                        tint = FiPrimary,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
             }
         }
 
@@ -362,11 +382,11 @@ fun ChatScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp),
-                placeholder = { Text("Search private chat or friend...", fontSize = 13.sp, color = FiSecondaryText) },
+                placeholder = { Text(strings.searchContactsHint, fontSize = 13.sp, color = FiSecondaryText) },
                 leadingIcon = {
                     Icon(
                         imageVector = Icons.Default.Search,
-                        contentDescription = "Search",
+                        contentDescription = strings.search,
                         tint = FiSecondaryText,
                         modifier = Modifier.size(20.dp)
                     )
@@ -439,7 +459,7 @@ fun ChatScreen(
                         .background(FiSurfaceVariant)
                         .padding(3.dp)
                 ) {
-                    listOf("Offline (Mesh)", "Online (Cloud)").forEachIndexed { index, title ->
+                    listOf(strings.publicMeshTab, strings.cloudGlobalTab).forEachIndexed { index, title ->
                         androidx.compose.foundation.layout.Box(
                             modifier = Modifier
                                 .weight(1f)
@@ -463,7 +483,7 @@ fun ChatScreen(
             // 1. PINNED HERO CARD: GLOBAL CHAT BAR (Conditional on tab)
             item {
                 Text(
-                    text = if (selectedTabIndex == 0) "GLOBAL MESH CHAT (PUBLIC OFFLINE)" else "GLOBAL CLOUD CHAT (PUBLIC ONLINE)",
+                    text = if (selectedTabIndex == 0) strings.publicMeshTab.uppercase() else strings.cloudGlobalTab.uppercase(),
                     style = FiTypography.labelSmall,
                     fontWeight = FontWeight.Bold,
                     color = FiSecondaryText,
@@ -487,7 +507,7 @@ fun ChatScreen(
                         // Global Chat Icon
                         Icon(
                             painter = painterResource(id = R.drawable.messages),
-                            contentDescription = "Global Chat",
+                            contentDescription = strings.chatsTitle,
                             tint = if (selectedTabIndex == 0) FiPrimary else Color(0xFF34C759),
                             modifier = Modifier.size(28.dp)
                         )
@@ -497,7 +517,7 @@ fun ChatScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    text = if (selectedTabIndex == 0) "Global Mesh Chat" else "Global Cloud Chat",
+                                    text = if (selectedTabIndex == 0) strings.publicMeshTab else strings.cloudGlobalTab,
                                     style = FiTypography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 16.sp,
@@ -512,7 +532,7 @@ fun ChatScreen(
                                             .padding(horizontal = 6.dp, vertical = 2.dp)
                                     ) {
                                         Text(
-                                            text = "$activeMeshCount Active",
+                                            text = "$activeMeshCount ${strings.active}",
                                             fontSize = 10.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = IosSystemBlue
@@ -528,13 +548,13 @@ fun ChatScreen(
                                     if (latestOfflineMessage != null) {
                                         "${latestOfflineMessage.senderName}: ${formatConversationPreview(latestOfflineMessage)}"
                                     } else {
-                                        "Hub for all nearby Mesh users"
+                                        strings.noMessagesSubtitle
                                     }
                                 } else {
                                     if (latestCloudMessage != null) {
                                         "${latestCloudMessage.senderName}: ${formatConversationPreview(latestCloudMessage)}"
                                     } else {
-                                        "Hub for all global Online Cloud users"
+                                        strings.noMessagesSubtitle
                                     }
                                 },
                                 style = FiTypography.bodySmall,
@@ -549,7 +569,82 @@ fun ChatScreen(
 
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
-                            contentDescription = "Open Global Chat",
+                            contentDescription = strings.openChat,
+                            tint = FiSecondaryText.copy(alpha = 0.5f),
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            }
+
+            // 2. FEATURED OFFLINE AI ASSISTANT CARD
+            item {
+                val aiStrings = remember(offlineAiLanguage) {
+                    com.visentastudio.fichat.ui.ai.offlineAiStringsFor(offlineAiLanguage)
+                }
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .shadow(2.dp, RoundedCornerShape(20.dp))
+                        .clip(RoundedCornerShape(20.dp))
+                        .clickable { onNavigateToOfflineAi() }
+                        .testTag("offline_ai_chat_card"),
+                    color = FiSurface
+                ) {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        com.visentastudio.fichat.ui.ai.OfflineAiBrandIcon(
+                            contentDescription = aiStrings.title,
+                            modifier = Modifier.size(30.dp)
+                        )
+
+                        Spacer(modifier = Modifier.width(14.dp))
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = aiStrings.title,
+                                    style = FiTypography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 15.sp,
+                                    color = FiPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(FiSurfaceVariant)
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = aiStrings.badgeOffline,
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = FiSecondaryText
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(3.dp))
+                            Text(
+                                text = if (offlineAiReady) aiStrings.cardSubtitleReady else aiStrings.cardSubtitleDownload,
+                                style = FiTypography.bodySmall,
+                                color = FiSecondaryText,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.width(8.dp))
+
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
+                            contentDescription = aiStrings.title,
                             tint = FiSecondaryText.copy(alpha = 0.5f),
                             modifier = Modifier.size(16.dp)
                         )
@@ -561,7 +656,7 @@ fun ChatScreen(
             if (activeConnectedDevices.isNotEmpty()) {
                 item {
                     Text(
-                        text = "ACTIVE CONNECTED USERS (${activeConnectedDevices.size})",
+                        text = "${strings.activeUsersTitle.uppercase()} (${activeConnectedDevices.size})",
                         style = FiTypography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = FiSecondaryText,
@@ -636,14 +731,14 @@ fun ChatScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "PRIVATE CHATS (DIRECT MESSAGES)",
+                        text = strings.directMessagesTab.uppercase(),
                         style = FiTypography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = FiSecondaryText
                     )
 
                     Text(
-                        text = "Contacts (${contacts.size})",
+                        text = "${strings.contactListSection} (${contacts.size})",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = FiPrimary,
@@ -669,7 +764,7 @@ fun ChatScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.Chat,
-                                contentDescription = "Start Direct Message",
+                                contentDescription = strings.directMessagesTab,
                                 tint = FiPrimary,
                                 modifier = Modifier.size(36.dp)
                             )
@@ -677,7 +772,7 @@ fun ChatScreen(
                             Spacer(modifier = Modifier.height(10.dp))
 
                             Text(
-                                text = if (searchQuery.isNotEmpty()) "No Chats Found" else "No Private Chats Yet",
+                                text = if (searchQuery.isNotEmpty()) strings.noFriendsFound else strings.noMessagesTitle,
                                 style = FiTypography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = FiPrimary,
@@ -687,7 +782,7 @@ fun ChatScreen(
                             Spacer(modifier = Modifier.height(4.dp))
 
                             Text(
-                                text = "Select any nearby user or enter a user ID to start an encrypted private message.",
+                                text = strings.contactsEmptyDesc,
                                 style = FiTypography.bodySmall,
                                 color = FiSecondaryText,
                                 fontSize = 12.sp,
@@ -702,10 +797,10 @@ fun ChatScreen(
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(FiButtonContainer)
                                     .bounceClick { onNavigateToContactList() }
-                                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                                    .padding(horizontal = 16.dp, vertical = 10.dp)
                             ) {
                                 Text(
-                                    text = "+ Start Direct Message",
+                                    text = "+ ${strings.chatNow}",
                                     color = FiButtonContent,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold
@@ -761,7 +856,7 @@ fun ChatScreen(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Your private messages are end-to-end encrypted",
+                        text = strings.offlineEncrypted,
                         style = FiTypography.labelSmall,
                         color = FiSecondaryText.copy(alpha = 0.65f),
                         fontSize = 11.sp,
@@ -775,7 +870,7 @@ fun ChatScreen(
     // Full Public Global Offline Mesh Chat Room Sheet/Dialog
     if (showGlobalChatRoom) {
         GlobalMeshChatRoomDialog(
-            title = "Global Offline Mesh Chat",
+            title = strings.publicMeshTab,
             viewModel = viewModel,
             publicMessages = offlineMeshMessages,
             userProfileId = userProfile.id,
@@ -787,7 +882,7 @@ fun ChatScreen(
 
     if (showGlobalCloudChatRoom) {
         GlobalMeshChatRoomDialog(
-            title = "Global Online Cloud Chat",
+            title = strings.cloudGlobalTab,
             viewModel = viewModel,
             publicMessages = filteredCloudMessages,
             userProfileId = userProfile.id,
@@ -807,14 +902,14 @@ fun ChatScreen(
                     .width(300.dp)
                     .shadow(24.dp, RoundedCornerShape(20.dp))
                     .clip(RoundedCornerShape(20.dp)),
-                color = Color(0xFFF2F2F7)
+                color = FiSurface
             ) {
                 Column(
                     modifier = Modifier.padding(20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = "Delete Conversation?",
+                        text = strings.deleteConversationTitle,
                         style = FiTypography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = FiPrimary,
@@ -824,7 +919,7 @@ fun ChatScreen(
                     Spacer(modifier = Modifier.height(8.dp))
 
                     Text(
-                        text = "All private chat history with $partnerName will be deleted.",
+                        text = strings.deleteConversationDesc.replace("%s", partnerName),
                         style = FiTypography.bodySmall,
                         color = FiSecondaryText,
                         fontSize = 12.sp,
@@ -839,7 +934,7 @@ fun ChatScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = "Cancel",
+                            text = strings.cancel,
                             color = IosSystemBlue,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium,
@@ -849,7 +944,7 @@ fun ChatScreen(
                         )
 
                         Text(
-                            text = "Delete",
+                            text = strings.delete,
                             color = IosSystemRed,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
@@ -1142,6 +1237,7 @@ private fun GlobalMeshChatRoomDialog(
     onNavigateToPrivateChat: (String, String) -> Unit = { _, _ -> }
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val strings = LocalAppStrings.current
 
     val audioPermissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
@@ -1149,7 +1245,7 @@ private fun GlobalMeshChatRoomDialog(
         if (isGranted) {
             viewModel.startRecordingVoiceNote()
         } else {
-            android.widget.Toast.makeText(context, "Microphone permission is required for voice notes", android.widget.Toast.LENGTH_SHORT).show()
+            android.widget.Toast.makeText(context, strings.micPermissionVoiceNote, android.widget.Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -1227,7 +1323,7 @@ private fun GlobalMeshChatRoomDialog(
                                 color = FiPrimary
                             )
                             Text(
-                                text = if (connectedCount >= 0) "$connectedCount Active Nodes Connected" else "Global Cloud Stream",
+                                text = if (connectedCount >= 0) "$connectedCount ${strings.activeNodes}" else strings.cloudGlobalTab,
                                 style = FiTypography.bodySmall,
                                 fontSize = 11.sp,
                                 color = FiSecondaryText
@@ -1239,7 +1335,7 @@ private fun GlobalMeshChatRoomDialog(
                         IconButton(onClick = { showClearConfirmDialog = true }) {
                             Icon(
                                 imageVector = Icons.Default.Delete,
-                                contentDescription = "Clear All Messages",
+                                contentDescription = strings.delete,
                                 tint = IosSystemRed,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -1248,7 +1344,7 @@ private fun GlobalMeshChatRoomDialog(
                         IconButton(onClick = onDismissRequest) {
                             Icon(
                                 imageVector = Icons.Default.Close,
-                                contentDescription = "Close",
+                                contentDescription = strings.close,
                                 tint = FiSecondaryText
                             )
                         }
@@ -1271,7 +1367,7 @@ private fun GlobalMeshChatRoomDialog(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "No messages in $title yet.\nBe the first to write a message!",
+                                text = "${strings.noMessagesTitle}\n${strings.noMessagesSubtitle}",
                                 style = FiTypography.bodyMedium,
                                 color = FiSecondaryText,
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center

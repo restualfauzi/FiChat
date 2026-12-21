@@ -56,6 +56,7 @@ import com.google.android.gms.location.LocationServices
 import com.visentastudio.fichat.R
 import com.visentastudio.fichat.ui.components.MeshStatusDot
 import com.visentastudio.fichat.domain.model.MeshDevice
+import com.visentastudio.fichat.ui.localization.LocalAppStrings
 import com.visentastudio.fichat.ui.theme.FiBackground
 import com.visentastudio.fichat.ui.theme.FiBorder
 import com.visentastudio.fichat.ui.theme.FiPrimary
@@ -200,6 +201,7 @@ fun MapsScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val strings = LocalAppStrings.current
     val connectedDevices by viewModel.connectedDevices.collectAsState()
     val cloudUsers by viewModel.cloudUsers.collectAsState()
     val cloudMessages by viewModel.cloudMessages.collectAsState()
@@ -444,14 +446,14 @@ fun MapsScreen(
             }
 
             Text(
-                text = "Mesh & Cloud Map",
+                text = strings.mapTitle,
                 style = FiTypography.headlineMedium,
                 fontWeight = FontWeight.Bold,
                 fontSize = 22.sp,
                 color = FiPrimary
             )
             Text(
-                text = if (allActiveDevices.isNotEmpty()) "${allActiveDevices.size} Active users (Mesh & Cloud)" else "Searching active devices (Mesh & Cloud)...",
+                text = if (allActiveDevices.isNotEmpty()) "${allActiveDevices.size} ${strings.mapActiveUsers}" else strings.mapSearchingDevices,
                 style = FiTypography.bodySmall,
                 color = FiSecondaryText,
                 fontSize = 12.sp
@@ -521,7 +523,7 @@ fun MapsScreen(
                 ) {
                     Icon(
                         imageVector = Icons.Default.CropFree,
-                        contentDescription = "Fit All Devices",
+                        contentDescription = strings.fitAllDevices,
                         tint = FiPrimary,
                         modifier = Modifier.size(20.dp)
                     )
@@ -559,7 +561,7 @@ fun MapsScreen(
         ) {
             Icon(
                 painter = painterResource(id = R.drawable.locate),
-                contentDescription = "My Location",
+                contentDescription = strings.myLocation,
                 tint = FiPrimary,
                 modifier = Modifier.size(22.dp)
             )
@@ -584,7 +586,7 @@ fun MapsScreen(
             ) {
                 Column {
                     Text(
-                        text = "Nearby Mesh Network",
+                        text = strings.mapNearbyNetwork,
                         style = FiTypography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = FiPrimary,
@@ -594,7 +596,7 @@ fun MapsScreen(
                         MeshStatusDot(status = meshStatus, size = 8.dp)
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "${connectedDevices.size} active devices",
+                            text = "${connectedDevices.size} ${strings.mapActiveDevicesCount}",
                             style = FiTypography.bodySmall,
                             color = FiSecondaryText,
                             fontSize = 12.sp

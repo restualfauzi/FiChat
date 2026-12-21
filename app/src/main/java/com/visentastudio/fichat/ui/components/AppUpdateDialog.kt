@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.visentastudio.fichat.data.repository.AppUpdateInfo
+import com.visentastudio.fichat.ui.localization.LocalAppStrings
 import com.visentastudio.fichat.ui.theme.FiBorder
 import com.visentastudio.fichat.ui.theme.FiButtonContainer
 import com.visentastudio.fichat.ui.theme.FiButtonContent
@@ -47,6 +48,7 @@ fun IosAppUpdateDialog(
     onDismissRequest: () -> Unit
 ) {
     val context = LocalContext.current
+    val strings = LocalAppStrings.current
 
     Dialog(
         onDismissRequest = { if (!updateInfo.isForceUpdate) onDismissRequest() },
@@ -85,7 +87,7 @@ fun IosAppUpdateDialog(
                 Spacer(modifier = Modifier.height(14.dp))
 
                 Text(
-                    text = "New Update Available!",
+                    text = strings.updateAvailableTitle,
                     style = FiTypography.titleMedium,
                     fontWeight = FontWeight.Black,
                     fontSize = 18.sp,
@@ -134,7 +136,7 @@ fun IosAppUpdateDialog(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "Update Now!",
+                        text = strings.updateNow,
                         color = FiButtonContent,
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.sp
@@ -151,7 +153,7 @@ fun IosAppUpdateDialog(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "Later",
+                            text = strings.later,
                             style = FiTypography.bodyMedium,
                             color = FiSecondaryText,
                             fontSize = 13.sp

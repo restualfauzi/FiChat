@@ -57,6 +57,7 @@ import com.visentastudio.fichat.domain.model.MeshDevice
 import com.visentastudio.fichat.domain.model.MeshStatus
 import com.visentastudio.fichat.ui.components.UserAvatar
 import com.visentastudio.fichat.ui.components.MeshConnectionCard
+import com.visentastudio.fichat.ui.localization.LocalAppStrings
 import com.visentastudio.fichat.ui.theme.FiBackground
 import com.visentastudio.fichat.ui.theme.FiBorder
 import com.visentastudio.fichat.ui.theme.FiButtonContainer
@@ -82,6 +83,7 @@ fun ActiveUsersScreen(
     val currentUser by viewModel.currentUser.collectAsState()
 
     val context = LocalContext.current
+    val strings = LocalAppStrings.current
     var myLocation by remember { mutableStateOf<android.location.Location?>(null) }
 
     androidx.compose.runtime.LaunchedEffect(Unit) {
@@ -240,7 +242,7 @@ fun ActiveUsersScreen(
         ) {
             Column {
                 Text(
-                    text = "Active Users",
+                    text = strings.activeUsersTitle,
                     style = FiTypography.headlineLarge,
                     fontWeight = FontWeight.Bold,
                     fontSize = 28.sp,
@@ -248,7 +250,7 @@ fun ActiveUsersScreen(
                     letterSpacing = (-0.5).sp
                 )
                 Text(
-                    text = "${allDisplayDevices.size} Users ($meshCount Active Online • $offlineCount Offline)",
+                    text = "${allDisplayDevices.size} (${meshCount} ${strings.online} • $offlineCount ${strings.offline})",
                     style = FiTypography.bodySmall,
                     color = FiSecondaryText,
                     fontSize = 12.sp
@@ -261,12 +263,12 @@ fun ActiveUsersScreen(
                     .clip(CircleShape)
                     .background(IosSystemBlue.copy(alpha = 0.12f))
                     .clickable { viewModel.rescanMesh() }
-                    .padding(8.dp),
+                    .padding(12.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Default.Refresh,
-                    contentDescription = "Pindai Ulang",
+                    contentDescription = strings.rescanMesh,
                     tint = IosSystemBlue,
                     modifier = Modifier.size(20.dp)
                 )
@@ -320,10 +322,10 @@ fun ActiveUsersScreen(
                     .padding(3.dp)
             ) {
                 val filters = listOf(
-                    "All (${allDisplayDevices.size})",
-                    "Cloud ($cloudCount)",
-                    "Mesh ($meshCount)",
-                    "Offline ($offlineCount)"
+                    "${strings.navUsers} (${allDisplayDevices.size})",
+                    "${strings.globalCloudTab} ($cloudCount)",
+                    "${strings.meshNearbyTab} ($meshCount)",
+                    "${strings.offline} ($offlineCount)"
                 )
 
                 filters.forEachIndexed { index, title ->
@@ -358,11 +360,11 @@ fun ActiveUsersScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp),
-                placeholder = { Text("Search username or ID...", fontSize = 13.sp, color = FiSecondaryText) },
+                placeholder = { Text(strings.searchUsersHint, fontSize = 13.sp, color = FiSecondaryText) },
                 leadingIcon = {
                     Icon(
                         imageVector = Icons.Default.Search,
-                        contentDescription = "Search",
+                        contentDescription = strings.search,
                         tint = FiSecondaryText,
                         modifier = Modifier.size(20.dp)
                     )
@@ -406,7 +408,7 @@ fun ActiveUsersScreen(
                         Spacer(modifier = Modifier.height(16.dp))
 
                         Text(
-                            text = if (searchQuery.isNotEmpty()) "User Not Found" else "Searching for Nearby Users (Mesh & Cloud)...",
+                            text = if (searchQuery.isNotEmpty()) strings.noFriendsFound else strings.mapSearchingDevices,
                             style = FiTypography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = FiPrimary,
@@ -417,7 +419,7 @@ fun ActiveUsersScreen(
                         Spacer(modifier = Modifier.height(6.dp))
 
                         Text(
-                            text = "Ensure Bluetooth, Location, or Internet (Cloud) is connected.",
+                            text = strings.noMeshUsersSubtitle,
                             style = FiTypography.bodySmall,
                             color = FiSecondaryText,
                             fontSize = 12.sp,
@@ -438,13 +440,13 @@ fun ActiveUsersScreen(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
                                     imageVector = Icons.Default.Refresh,
-                                    contentDescription = "Rescan Signal",
+                                    contentDescription = strings.rescanMesh,
                                     tint = FiButtonContent,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "Rescan Signal",
+                                    text = strings.rescanMesh,
                                     color = FiButtonContent,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp
@@ -455,7 +457,7 @@ fun ActiveUsersScreen(
                 }
             } else {
                 Text(
-                    text = "ACTIVE USERS DIRECTORY (${filteredDevices.size})",
+                    text = "${strings.activeUsersTitle.uppercase()} (${filteredDevices.size})",
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     color = FiSecondaryText,
@@ -495,6 +497,7 @@ private fun ActiveUserCardItem(
     onChatClick: () -> Unit
 ) {
     val context = LocalContext.current
+    val strings = LocalAppStrings.current
     val distanceText = remember(device.distanceKm, device.latitude, device.longitude, myLocation) {
         if (myLocation != null && device.latitude != null && device.longitude != null && device.latitude != 0.0 && device.longitude != 0.0 && myLocation.latitude != 0.0 && myLocation.longitude != 0.0) {
             val results = FloatArray(1)
@@ -603,7 +606,7 @@ private fun ActiveUserCardItem(
                             .padding(horizontal = 8.dp, vertical = 4.dp)
                     ) {
                         Text(
-                            text = "Offline",
+                            text = strings.offline,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = FiSecondaryText
@@ -678,7 +681,7 @@ private fun ActiveUserCardItem(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Private Chat",
+                            text = strings.chatNow,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = FiButtonContent

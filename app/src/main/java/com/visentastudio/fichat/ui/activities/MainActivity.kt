@@ -16,9 +16,16 @@ import kotlinx.coroutines.launch
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import com.visentastudio.fichat.ui.localization.LanguageManager
+import com.visentastudio.fichat.ui.localization.LocalAppStrings
+import com.visentastudio.fichat.ui.localization.appStringsFor
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.navigation.compose.NavHost
@@ -124,7 +131,6 @@ class MainActivity : FragmentActivity() {
             )
         )
         super.onCreate(savedInstanceState)
-        com.visentastudio.fichat.ui.localization.LanguageManager.enforceEnglishLocale()
 
         val db = FiChatDatabase.getInstance(applicationContext)
         val userPreferences = UserPreferencesRepository(applicationContext)
@@ -153,6 +159,13 @@ class MainActivity : FragmentActivity() {
 
         setContent {
             val darkModePref by profileViewModel.darkModePref.collectAsState()
+            val appLanguage by profileViewModel.appLanguage.collectAsState()
+            val appStrings = remember(appLanguage) { appStringsFor(appLanguage) }
+            val layoutDirection = if (LanguageManager.isRtl(appLanguage)) {
+                LayoutDirection.Rtl
+            } else {
+                LayoutDirection.Ltr
+            }
 
             val isDarkTheme = when (darkModePref) {
                 "DARK" -> true
@@ -185,6 +198,10 @@ class MainActivity : FragmentActivity() {
             val isOnboardingCompleted by mainViewModel.isOnboardingCompleted.collectAsState()
 
             if (isUnlocked.value) {
+                CompositionLocalProvider(
+                    LocalAppStrings provides appStrings,
+                    LocalLayoutDirection provides layoutDirection
+                ) {
                 FiChatTheme(darkTheme = isDarkTheme) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
@@ -209,6 +226,11 @@ class MainActivity : FragmentActivity() {
 
                         composable(Screen.Onboarding.route) {
                             OnboardingScreen(
+                                selectedLanguageCode = appLanguage,
+                                onSelectLanguage = { code ->
+                                    profileViewModel.updateAppLanguage(code)
+                                    LanguageManager.applyLocale(code)
+                                },
                                 onRequestPermissions = { onComplete ->
                                     requestRequiredPermissions {
                                         onComplete()
@@ -244,6 +266,7 @@ class MainActivity : FragmentActivity() {
                         }
                     }
                 }
+            }
             }
             }
         }

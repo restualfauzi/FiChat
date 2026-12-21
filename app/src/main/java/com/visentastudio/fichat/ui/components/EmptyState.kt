@@ -28,6 +28,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.visentastudio.fichat.R
+import com.visentastudio.fichat.ui.localization.LocalAppStrings
 import com.visentastudio.fichat.ui.theme.FiPrimary
 import com.visentastudio.fichat.ui.theme.FiSecondaryText
 import com.visentastudio.fichat.ui.theme.FiTextOnPrimary
@@ -123,11 +124,12 @@ fun NoMeshUsersEmptyState(
     onScanClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalAppStrings.current
     EmptyState(
-        title = "No Mesh Users Yet",
-        message = "No devices detected nearby.\nEnsure Bluetooth is active and try scanning again.",
+        title = strings.noMeshUsersTitle,
+        message = strings.noMeshUsersSubtitle,
         iconResId = R.drawable.bluetooth,
-        buttonText = "Scan Nearby Devices",
+        buttonText = strings.scanNearbyDevices,
         onButtonClick = onScanClick,
         modifier = modifier
     )
@@ -137,9 +139,10 @@ fun NoMeshUsersEmptyState(
 fun NoMessagesEmptyState(
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalAppStrings.current
     EmptyState(
-        title = "No Messages Yet",
-        message = "Be the first one\nto start a conversation.",
+        title = strings.noMessagesTitle,
+        message = strings.noMessagesSubtitle,
         iconResId = R.drawable.message,
         modifier = modifier
     )

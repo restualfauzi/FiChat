@@ -79,6 +79,12 @@ class ProfileViewModel(
         initialValue = "SYSTEM",
     )
 
+    val appLanguage: StateFlow<String> = repository.appLanguageFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = "SYSTEM",
+    )
+
     val notifPublicEnabled: StateFlow<Boolean> = repository.notifPublicEnabledFlow.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -158,6 +164,10 @@ class ProfileViewModel(
 
     fun updateDarkModePref(pref: String) {
         viewModelScope.launch { repository.setDarkModePref(pref) }
+    }
+
+    fun updateAppLanguage(languageCode: String) {
+        viewModelScope.launch { repository.setAppLanguage(languageCode) }
     }
 
     fun toggleNotifPublic(enabled: Boolean) {

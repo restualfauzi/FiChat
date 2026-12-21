@@ -177,6 +177,7 @@ class MeshRepositoryImpl(
 
     override val appLockEnabledFlow: Flow<Boolean> = preferencesRepository.appLockEnabledFlow
     override val darkModePrefFlow: Flow<String> = preferencesRepository.darkModePrefFlow
+    override val appLanguageFlow: Flow<String> = preferencesRepository.appLanguageFlow
     override val notifPublicEnabledFlow: Flow<Boolean> = preferencesRepository.notifPublicEnabledFlow
     override val notifPrivateEnabledFlow: Flow<Boolean> = preferencesRepository.notifPrivateEnabledFlow
     override val notifSoundEnabledFlow: Flow<Boolean> = preferencesRepository.notifSoundEnabledFlow
@@ -867,6 +868,10 @@ class MeshRepositoryImpl(
 
     override suspend fun setDarkModePref(pref: String) {
         preferencesRepository.setDarkModePref(pref)
+    }
+
+    override suspend fun setAppLanguage(languageCode: String) {
+        preferencesRepository.setAppLanguage(languageCode)
     }
 
     override suspend fun setNotifPublicEnabled(enabled: Boolean) {

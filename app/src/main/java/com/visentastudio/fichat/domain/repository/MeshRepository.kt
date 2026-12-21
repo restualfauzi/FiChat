@@ -29,6 +29,7 @@ interface MeshRepository {
     // Config flows
     val appLockEnabledFlow: Flow<Boolean>
     val darkModePrefFlow: Flow<String>
+    val appLanguageFlow: Flow<String>
     val notifPublicEnabledFlow: Flow<Boolean>
     val notifPrivateEnabledFlow: Flow<Boolean>
     val notifSoundEnabledFlow: Flow<Boolean>
@@ -88,6 +89,7 @@ interface MeshRepository {
     suspend fun setPowerSaverEnabled(enabled: Boolean)
     suspend fun setAppLockEnabled(enabled: Boolean)
     suspend fun setDarkModePref(pref: String)
+    suspend fun setAppLanguage(languageCode: String)
     suspend fun setNotifPublicEnabled(enabled: Boolean)
     suspend fun setNotifPrivateEnabled(enabled: Boolean)
     suspend fun setNotifSoundEnabled(enabled: Boolean)

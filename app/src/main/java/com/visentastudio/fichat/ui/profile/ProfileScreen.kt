@@ -51,6 +51,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExitToApp
 import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.HelpOutline
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.QrCode
@@ -94,9 +95,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.platform.testTag
 import com.visentastudio.fichat.domain.model.MeshStatus
 import com.visentastudio.fichat.domain.model.UserProfile
 import com.visentastudio.fichat.ui.components.UserAvatar
+import com.visentastudio.fichat.ui.localization.LanguageManager
+import com.visentastudio.fichat.ui.localization.LanguagePickerDialog
+import com.visentastudio.fichat.ui.localization.LocalAppStrings
 import com.visentastudio.fichat.ui.theme.FiBackground
 import com.visentastudio.fichat.ui.theme.FiBorder
 import com.visentastudio.fichat.ui.theme.FiButtonContainer
@@ -118,6 +123,7 @@ fun ProfileScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val strings = LocalAppStrings.current
     val userProfile by viewModel.userProfile.collectAsState()
     val meshStatus by viewModel.meshStatus.collectAsState()
     val firebaseUser by viewModel.firebaseUser.collectAsState()
@@ -126,6 +132,7 @@ fun ProfileScreen(
     val isPowerSaverEnabled by viewModel.isPowerSaverEnabled.collectAsState()
     val isAppLockEnabled by viewModel.isAppLockEnabled.collectAsState()
     val darkModePref by viewModel.darkModePref.collectAsState()
+    val appLanguage by viewModel.appLanguage.collectAsState()
 
     val notifPublicEnabled by viewModel.notifPublicEnabled.collectAsState()
     val notifPrivateEnabled by viewModel.notifPrivateEnabled.collectAsState()
@@ -143,6 +150,7 @@ fun ProfileScreen(
     var showEditDialog by remember { mutableStateOf(false) }
     var showResetDialog by remember { mutableStateOf(false) }
     var showPanicDialog by remember { mutableStateOf(false) }
+    var showLanguageDialog by remember { mutableStateOf(false) }
 
     var showPowerDialog by remember { mutableStateOf(false) }
     var showBatteryModeDialog by remember { mutableStateOf(false) }
@@ -187,7 +195,7 @@ fun ProfileScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "Profile & Settings",
+                text = strings.profileTitle,
                 style = FiTypography.headlineLarge,
                 fontWeight = FontWeight.Bold,
                 fontSize = 28.sp,
@@ -314,7 +322,7 @@ fun ProfileScreen(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Edit Profile & Username",
+                            text = strings.editProfile,
                             color = FiButtonContent,
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.sp
@@ -336,7 +344,7 @@ fun ProfileScreen(
         Spacer(modifier = Modifier.height(20.dp))
 
         // Group: Cloud & Google Account
-        IosSectionTitle(title = "CLOUD & GOOGLE ACCOUNT")
+        IosSectionTitle(title = strings.accountSection)
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
@@ -348,9 +356,9 @@ fun ProfileScreen(
                 IosProfileMenuItem(
                     icon = Icons.Default.Cloud,
                     title = "Firebase Realtime Sync",
-                    value = "Connected (asia-southeast1)",
+                    value = if (isGoogleLinked) strings.online else strings.offline,
                     onClick = {
-                        Toast.makeText(context, "Cloud RTDB is active & persistent", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, "Cloud RTDB: ${if (isGoogleLinked) strings.online else strings.offline}", Toast.LENGTH_SHORT).show()
                     }
                 )
                 HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
@@ -358,8 +366,8 @@ fun ProfileScreen(
                 if (isGoogleLinked) {
                     IosProfileMenuItem(
                         icon = Icons.Default.AccountCircle,
-                        title = "Google Account Status",
-                        value = firebaseUser?.email ?: "Linked",
+                        title = strings.googleAccount,
+                        value = firebaseUser?.email ?: strings.active,
                         onClick = {
                             showSignOutDialog = true
                         }
@@ -367,8 +375,8 @@ fun ProfileScreen(
                     HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
                     IosProfileMenuItem(
                         icon = Icons.Default.ExitToApp,
-                        title = "Keluar Akun Google",
-                        value = "Sign Out",
+                        title = strings.signOutAccount,
+                        value = strings.signOutAction,
                         valueColor = IosSystemRed,
                         iconTint = IosSystemRed,
                         onClick = { showSignOutDialog = true }
@@ -376,8 +384,8 @@ fun ProfileScreen(
                 } else {
                     IosProfileMenuItem(
                         icon = Icons.Default.AccountCircle,
-                        title = "Google Account Status",
-                        value = "Guest / Anonymous (Not Linked)",
+                        title = strings.googleAccount,
+                        value = strings.offline,
                         onClick = {
                             onGoogleSignIn()
                         }
@@ -401,14 +409,14 @@ fun ProfileScreen(
                             Spacer(modifier = Modifier.width(12.dp))
                             Column {
                                 Text(
-                                    text = "Sign in with Google",
+                                    text = strings.signInWithGoogle,
                                     style = FiTypography.bodyMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = FiPrimary,
                                     fontSize = 15.sp
                                 )
                                 Text(
-                                    text = "Hubungkan akun Google untuk sync profil & avatar",
+                                    text = strings.connectGoogleSync,
                                     style = FiTypography.bodySmall,
                                     color = IosSystemBlue,
                                     fontSize = 12.sp
@@ -421,8 +429,8 @@ fun ProfileScreen(
                 HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
                 IosProfileMenuItem(
                     icon = Icons.Default.DeleteForever,
-                    title = "Hapus Akun & Data Permanent",
-                    value = "Delete Account",
+                    title = strings.deleteAccountPermanent,
+                    value = strings.delete,
                     valueColor = IosSystemRed,
                     iconTint = IosSystemRed,
                     onClick = { showDeleteAccountDialog = true }
@@ -478,7 +486,7 @@ fun ProfileScreen(
         Spacer(modifier = Modifier.height(20.dp))
 
         // Group 1: Radio & Perangkat Outdoor
-        IosSectionTitle(title = "MESH RADIO SETTINGS")
+        IosSectionTitle(title = strings.meshNetworkSection)
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
@@ -489,30 +497,30 @@ fun ProfileScreen(
             Column {
                 IosProfileMenuItem(
                     icon = Icons.Default.SignalCellularAlt,
-                    title = "Radio Transmitter Power",
+                    title = strings.transmitPower,
                     value = when (meshTransmitPower) {
-                        "HIGH" -> "High (Max Range)"
-                        "BALANCED" -> "Balanced"
-                        else -> "Power Saver"
+                        "HIGH" -> strings.powerHigh
+                        "BALANCED" -> strings.powerBalanced
+                        else -> strings.powerLow
                     },
                     onClick = { showPowerDialog = true }
                 )
                 HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
                 IosProfileMenuItem(
                     icon = Icons.Default.BatteryStd,
-                    title = "Mesh Battery Mode",
+                    title = strings.batteryMode,
                     value = when (meshBatteryMode) {
-                        "HIGH_PERFORMANCE" -> "High Performance"
-                        "STEALTH" -> "Stealth / Silent (Listen Only)"
-                        else -> "Balanced (Default)"
+                        "HIGH_PERFORMANCE" -> strings.batteryHighPerf
+                        "STEALTH" -> strings.batteryStealth
+                        else -> strings.batteryBalanced
                     },
                     onClick = { showBatteryModeDialog = true }
                 )
                 HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
                 IosProfileMenuItem(
                     icon = Icons.Default.CheckCircle,
-                    title = "Auto-Responder Message",
-                    value = if (autoResponderMessage.isNullOrBlank()) "Off" else "Active",
+                    title = strings.autoResponder,
+                    value = if (autoResponderMessage.isNullOrBlank()) strings.disabled else strings.active,
                     onClick = { showAutoResponderDialog = true }
                 )
             }
@@ -521,7 +529,7 @@ fun ProfileScreen(
         Spacer(modifier = Modifier.height(20.dp))
 
         // Group 2: Pengaturan GPS & Navigasi Tim
-        IosSectionTitle(title = "GPS & LOCATION SETTINGS")
+        IosSectionTitle(title = strings.gpsSettingsSection)
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
@@ -539,19 +547,11 @@ fun ProfileScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Auto Share Location (GPS)",
+                            text = strings.autoGpsBroadcast,
                             style = FiTypography.titleMedium,
                             fontWeight = FontWeight.Medium,
                             fontSize = 15.sp,
                             color = FiPrimary
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "Periodically broadcast GPS location updates to team map.",
-                            style = FiTypography.bodySmall,
-                            color = FiSecondaryText,
-                            fontSize = 12.sp,
-                            lineHeight = 15.sp
                         )
                     }
                     Spacer(modifier = Modifier.width(10.dp))
@@ -584,19 +584,11 @@ fun ProfileScreen(
                     Spacer(modifier = Modifier.width(14.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Show Profile on Public Map",
+                            text = strings.showOnMap,
                             style = FiTypography.titleMedium,
                             fontWeight = FontWeight.Medium,
                             fontSize = 15.sp,
                             color = FiPrimary
-                        )
-                        Spacer(modifier = Modifier.height(3.dp))
-                        Text(
-                            text = "Allow other online & mesh users to view your location on the map.",
-                            style = FiTypography.bodySmall,
-                            color = FiSecondaryText,
-                            fontSize = 12.sp,
-                            lineHeight = 15.sp
                         )
                     }
                     Spacer(modifier = Modifier.width(10.dp))
@@ -611,8 +603,8 @@ fun ProfileScreen(
                     HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
                     IosProfileMenuItem(
                         icon = Icons.Default.GpsFixed,
-                        title = "Location Update Interval",
-                        value = "Every $gpsIntervalMinutes Minutes",
+                        title = strings.gpsUpdateInterval,
+                        value = strings.everyMinutes.replace("%d", gpsIntervalMinutes.toString()),
                         onClick = { showGpsIntervalDialog = true }
                     )
                 }
@@ -622,7 +614,7 @@ fun ProfileScreen(
         Spacer(modifier = Modifier.height(20.dp))
 
         // Group 3: Otomatisasi & Pembersihan Pesan
-        IosSectionTitle(title = "MESSAGE RETENTION & CLEANUP")
+        IosSectionTitle(title = strings.dataManagementSection)
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
@@ -633,8 +625,12 @@ fun ProfileScreen(
             Column {
                 IosProfileMenuItem(
                     icon = Icons.Default.AutoDelete,
-                    title = "Auto Message Expiration",
-                    value = "Auto delete after $messageExpirationDays days",
+                    title = strings.messageExpiration,
+                    value = if (messageExpirationDays == 0) {
+                        strings.neverAutoDelete
+                    } else {
+                        strings.autoDeleteAfterDays.replace("%d", messageExpirationDays.toString())
+                    },
                     onClick = { showExpirationDialog = true }
                 )
             }
@@ -643,7 +639,7 @@ fun ProfileScreen(
         Spacer(modifier = Modifier.height(20.dp))
 
         // Group: Pengaturan Notifikasi
-        IosSectionTitle(title = "NOTIFICATION SETTINGS")
+        IosSectionTitle(title = strings.notificationsSection)
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
@@ -659,19 +655,11 @@ fun ProfileScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Public Message Notifications",
+                            text = strings.publicChatNotif,
                             style = FiTypography.titleMedium,
                             fontWeight = FontWeight.Medium,
                             fontSize = 15.sp,
                             color = FiPrimary
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "Receive notifications for public channel messages.",
-                            style = FiTypography.bodySmall,
-                            color = FiSecondaryText,
-                            fontSize = 12.sp,
-                            lineHeight = 15.sp
                         )
                     }
                     Spacer(modifier = Modifier.width(10.dp))
@@ -691,19 +679,11 @@ fun ProfileScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Private Message Notifications",
+                            text = strings.privateChatNotif,
                             style = FiTypography.titleMedium,
                             fontWeight = FontWeight.Medium,
                             fontSize = 15.sp,
                             color = FiPrimary
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "Receive notifications for direct / private messages.",
-                            style = FiTypography.bodySmall,
-                            color = FiSecondaryText,
-                            fontSize = 12.sp,
-                            lineHeight = 15.sp
                         )
                     }
                     Spacer(modifier = Modifier.width(10.dp))
@@ -723,19 +703,11 @@ fun ProfileScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Notification Sound",
+                            text = strings.notifSound,
                             style = FiTypography.titleMedium,
                             fontWeight = FontWeight.Medium,
                             fontSize = 15.sp,
                             color = FiPrimary
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "Play sound when receiving new messages.",
-                            style = FiTypography.bodySmall,
-                            color = FiSecondaryText,
-                            fontSize = 12.sp,
-                            lineHeight = 15.sp
                         )
                     }
                     Spacer(modifier = Modifier.width(10.dp))
@@ -751,7 +723,7 @@ fun ProfileScreen(
         Spacer(modifier = Modifier.height(20.dp))
 
         // Group 4: Keamanan & Privasi
-        IosSectionTitle(title = "SECURITY & PRIVACY")
+        IosSectionTitle(title = strings.privacySecuritySection)
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
@@ -767,18 +739,11 @@ fun ProfileScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Screen Lock (App Lock)",
+                            text = strings.biometricAppLock,
                             style = FiTypography.titleMedium,
                             fontWeight = FontWeight.Medium,
                             fontSize = 15.sp,
                             color = FiPrimary
-                        )
-                        Text(
-                            text = "Use fingerprint or PIN when opening the app.",
-                            style = FiTypography.bodySmall,
-                            color = FiSecondaryText,
-                            fontSize = 12.sp,
-                            lineHeight = 15.sp
                         )
                     }
                     Spacer(modifier = Modifier.width(10.dp))
@@ -798,18 +763,11 @@ fun ProfileScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Radio Power Saver Mode",
+                            text = strings.powerLow,
                             style = FiTypography.titleMedium,
                             fontWeight = FontWeight.Medium,
                             fontSize = 15.sp,
                             color = FiPrimary
-                        )
-                        Text(
-                            text = "Extend phone battery during emergency by slowing scan interval.",
-                            style = FiTypography.bodySmall,
-                            color = FiSecondaryText,
-                            fontSize = 12.sp,
-                            lineHeight = 15.sp
                         )
                     }
                     Spacer(modifier = Modifier.width(10.dp))
@@ -830,25 +788,17 @@ fun ProfileScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Panic Button (Panic Wipe)",
+                            text = strings.panicWipeButton,
                             style = FiTypography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             fontSize = 15.sp,
                             color = IosSystemRed
                         )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "Destroy all message history, contacts, Mesh devices, & reset encryption in 1 sec.",
-                            style = FiTypography.bodySmall,
-                            color = FiSecondaryText,
-                            fontSize = 12.sp,
-                            lineHeight = 15.sp
-                        )
                     }
                     Spacer(modifier = Modifier.width(10.dp))
                     Icon(
                         imageVector = Icons.Default.Warning,
-                        contentDescription = "Panic Wipe",
+                        contentDescription = strings.panicWipeButton,
                         tint = IosSystemRed,
                         modifier = Modifier.size(24.dp)
                     )
@@ -858,8 +808,8 @@ fun ProfileScreen(
 
         Spacer(modifier = Modifier.height(20.dp))
 
-        // Group 5: Tampilan & Tema
-        IosSectionTitle(title = "APP APPEARANCE")
+        // Group 5: Tampilan, Tema & Bahasa
+        IosSectionTitle(title = strings.appAppearanceSection)
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
@@ -870,11 +820,11 @@ fun ProfileScreen(
             Column {
                 IosProfileMenuItem(
                     icon = Icons.Default.Palette,
-                    title = "App Theme",
+                    title = strings.appTheme,
                     value = when (darkModePref) {
-                        "DARK" -> "Dark Mode"
-                        "LIGHT" -> "Light Mode"
-                        else -> "System Default"
+                        "DARK" -> strings.themeDark
+                        "LIGHT" -> strings.themeLight
+                        else -> strings.themeSystem
                     },
                     onClick = {
                         val nextPref = when (darkModePref) {
@@ -885,13 +835,27 @@ fun ProfileScreen(
                         viewModel.updateDarkModePref(nextPref)
                     }
                 )
+                HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
+                val resolvedLanguage = remember(appLanguage) { LanguageManager.findLanguage(appLanguage) }
+                val languageDisplayValue = if (appLanguage == LanguageManager.SYSTEM_CODE) {
+                    "${strings.languageSystemDefault} (${resolvedLanguage.nativeName})"
+                } else {
+                    resolvedLanguage.nativeName
+                }
+                IosProfileMenuItem(
+                    icon = Icons.Default.Language,
+                    title = strings.appLanguage,
+                    value = languageDisplayValue,
+                    onClick = { showLanguageDialog = true },
+                    modifier = Modifier.testTag("language_selector_item")
+                )
             }
         }
 
         Spacer(modifier = Modifier.height(20.dp))
 
         // Group 6: Manajemen Data & Reset
-        IosSectionTitle(title = "STORAGE & CLEANUP")
+        IosSectionTitle(title = strings.dataManagementSection)
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
@@ -909,7 +873,7 @@ fun ProfileScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Clear All Message History",
+                        text = strings.clearLocalData,
                         style = FiTypography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = IosSystemRed,
@@ -928,7 +892,7 @@ fun ProfileScreen(
         Spacer(modifier = Modifier.height(20.dp))
 
         // Group 6: Legal & About
-        IosSectionTitle(title = "LEGAL & ABOUT")
+        IosSectionTitle(title = strings.aboutSupportSection)
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
@@ -939,7 +903,7 @@ fun ProfileScreen(
             Column {
                 IosProfileMenuItem(
                     icon = Icons.Default.Security,
-                    title = "Privacy Policy",
+                    title = strings.privacyPolicy,
                     value = "circlemesh.site",
                     onClick = {
                         openWebUrl(context, "https://circlemesh.site/fichatprivacy")
@@ -948,7 +912,7 @@ fun ProfileScreen(
                 HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
                 IosProfileMenuItem(
                     icon = Icons.Default.Description,
-                    title = "Terms of Service",
+                    title = strings.termsOfService,
                     value = "circlemesh.site",
                     onClick = {
                         openWebUrl(context, "https://circlemesh.site/fichatterms")
@@ -1006,6 +970,18 @@ fun ProfileScreen(
         IosTermsOfServiceDialog(onDismissRequest = { showTermsDialog = false })
     }
 
+    // Language Picker Dialog
+    if (showLanguageDialog) {
+        LanguagePickerDialog(
+            selectedLanguageCode = appLanguage,
+            onSelectLanguage = { code ->
+                viewModel.updateAppLanguage(code)
+                LanguageManager.applyLocale(code)
+            },
+            onDismissRequest = { showLanguageDialog = false }
+        )
+    }
+
     // Dialogs
     if (showEditDialog) {
         IosEditProfileDialog(
@@ -1017,9 +993,9 @@ fun ProfileScreen(
                 viewModel.updateProfileWithCheck(name, username) { success, errorMessage ->
                     if (success) {
                         showEditDialog = false
-                        Toast.makeText(context, "Profile saved successfully!", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, strings.profileSaved, Toast.LENGTH_SHORT).show()
                     } else {
-                        Toast.makeText(context, errorMessage ?: "Username is already taken by another user!", Toast.LENGTH_LONG).show()
+                        Toast.makeText(context, errorMessage ?: "Error", Toast.LENGTH_LONG).show()
                     }
                 }
             }
@@ -1032,7 +1008,7 @@ fun ProfileScreen(
             onConfirmReset = {
                 viewModel.resetData()
                 showResetDialog = false
-                Toast.makeText(context, "All message history cleared.", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, strings.localDataCleared, Toast.LENGTH_SHORT).show()
             }
         )
     }
@@ -1043,18 +1019,18 @@ fun ProfileScreen(
             onConfirmWipe = {
                 viewModel.executePanicWipe()
                 showPanicDialog = false
-                Toast.makeText(context, "System Reset. All data & encryption destroyed.", Toast.LENGTH_LONG).show()
+                Toast.makeText(context, strings.panicWipeDone, Toast.LENGTH_LONG).show()
             }
         )
     }
 
     if (showPowerDialog) {
         IosSelectionDialog(
-            title = "Radio Transmitter Power",
+            title = strings.transmitPower,
             options = listOf(
-                "HIGH" to "High (Max Signal Range - Recommended)",
-                "BALANCED" to "Balanced (Medium Range & Power)",
-                "LOW" to "Power Saver (Limited Range)"
+                "HIGH" to strings.powerHigh,
+                "BALANCED" to strings.powerBalanced,
+                "LOW" to strings.powerLow
             ),
             selectedOption = meshTransmitPower,
             onDismissRequest = { showPowerDialog = false },
@@ -1067,11 +1043,11 @@ fun ProfileScreen(
 
     if (showBatteryModeDialog) {
         IosSelectionDialog(
-            title = "Mesh Network Battery Mode",
+            title = strings.batteryMode,
             options = listOf(
-                "HIGH_PERFORMANCE" to "High Performance (Continuous Broadcast)",
-                "BALANCED" to "Balanced (Default)",
-                "STEALTH" to "Stealth / Silent (Listen Only)"
+                "HIGH_PERFORMANCE" to strings.batteryHighPerf,
+                "BALANCED" to strings.batteryBalanced,
+                "STEALTH" to strings.batteryStealth
             ),
             selectedOption = meshBatteryMode,
             onDismissRequest = { showBatteryModeDialog = false },
@@ -1089,18 +1065,20 @@ fun ProfileScreen(
             onSave = { msg ->
                 viewModel.updateAutoResponderMessage(msg.ifBlank { null })
                 showAutoResponderDialog = false
-            }
+            },
+            title = strings.autoResponder,
+            placeholder = strings.autoResponderHint
         )
     }
 
     if (showGpsIntervalDialog) {
         IosSelectionDialog(
-            title = "GPS Location Update Interval",
+            title = strings.gpsUpdateInterval,
             options = listOf(
-                "1" to "Every 1 Minute (High Accuracy)",
-                "5" to "Every 5 Minutes (Recommended)",
-                "15" to "Every 15 Minutes",
-                "30" to "Every 30 Minutes (Battery Saver)"
+                "1" to strings.everyMinutes.replace("%d", "1"),
+                "5" to strings.everyMinutes.replace("%d", "5"),
+                "15" to strings.everyMinutes.replace("%d", "15"),
+                "30" to strings.everyMinutes.replace("%d", "30")
             ),
             selectedOption = gpsIntervalMinutes.toString(),
             onDismissRequest = { showGpsIntervalDialog = false },
@@ -1113,13 +1091,13 @@ fun ProfileScreen(
 
     if (showExpirationDialog) {
         IosSelectionDialog(
-            title = "Auto Message Expiration",
+            title = strings.messageExpiration,
             options = listOf(
-                "1" to "Auto Delete After 1 Day",
-                "3" to "Auto Delete After 3 Days",
-                "7" to "Auto Delete After 7 Days (Recommended)",
-                "30" to "Auto Delete After 30 Days",
-                "0" to "Never Delete Automatically"
+                "1" to strings.autoDeleteAfterDays.replace("%d", "1"),
+                "3" to strings.autoDeleteAfterDays.replace("%d", "3"),
+                "7" to strings.autoDeleteAfterDays.replace("%d", "7"),
+                "30" to strings.autoDeleteAfterDays.replace("%d", "30"),
+                "0" to strings.neverAutoDelete
             ),
             selectedOption = messageExpirationDays.toString(),
             onDismissRequest = { showExpirationDialog = false },
@@ -1134,28 +1112,28 @@ fun ProfileScreen(
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { showSignOutDialog = false },
             title = {
-                Text("Keluar Akun", fontWeight = FontWeight.Bold, color = FiPrimary)
+                Text(strings.signOutConfirmTitle, fontWeight = FontWeight.Bold, color = FiPrimary)
             },
             text = {
-                Text("Apakah Anda yakin ingin keluar dari akun ini?", color = FiSecondaryText)
+                Text(strings.signOutConfirmMsg, color = FiSecondaryText)
             },
             confirmButton = {
                 androidx.compose.material3.TextButton(
                     onClick = {
                         showSignOutDialog = false
                         viewModel.signOutAccount {
-                            Toast.makeText(context, "Berhasil keluar akun", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, strings.signedOutSuccess, Toast.LENGTH_SHORT).show()
                         }
                     }
                 ) {
-                    Text("Keluar", fontWeight = FontWeight.Bold, color = IosSystemRed)
+                    Text(strings.signOutAction, fontWeight = FontWeight.Bold, color = IosSystemRed)
                 }
             },
             dismissButton = {
                 androidx.compose.material3.TextButton(
                     onClick = { showSignOutDialog = false }
                 ) {
-                    Text("Batal", color = FiPrimary)
+                    Text(strings.cancel, color = FiPrimary)
                 }
             },
             containerColor = FiSurface
@@ -1166,11 +1144,11 @@ fun ProfileScreen(
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { showDeleteAccountDialog = false },
             title = {
-                Text("Hapus Akun & Data Permanent", fontWeight = FontWeight.Bold, color = IosSystemRed)
+                Text(strings.deleteAccountPermanent, fontWeight = FontWeight.Bold, color = IosSystemRed)
             },
             text = {
                 Text(
-                    "Tindakan ini akan menghapus akun dari aplikasi, menghapus semua pesan lokal & cloud, serta mengembalikan aplikasi ke kondisi awal.",
+                    strings.deleteAccountConfirmMsg,
                     color = FiSecondaryText
                 )
             },
@@ -1179,19 +1157,19 @@ fun ProfileScreen(
                     onClick = {
                         showDeleteAccountDialog = false
                         viewModel.deleteAccount {
-                            Toast.makeText(context, "Akun & data berhasil dihapus", Toast.LENGTH_LONG).show()
+                            Toast.makeText(context, strings.accountDeletedSuccess, Toast.LENGTH_LONG).show()
                         }
                     },
                     colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = IosSystemRed)
                 ) {
-                    Text("Hapus Permanent", fontWeight = FontWeight.Bold, color = Color.White)
+                    Text(strings.deletePermanentAction, fontWeight = FontWeight.Bold, color = Color.White)
                 }
             },
             dismissButton = {
                 androidx.compose.material3.TextButton(
                     onClick = { showDeleteAccountDialog = false }
                 ) {
-                    Text("Batal", color = FiPrimary)
+                    Text(strings.cancel, color = FiPrimary)
                 }
             },
             containerColor = FiSurface
@@ -1219,10 +1197,11 @@ private fun IosProfileMenuItem(
     onClick: () -> Unit,
     titleColor: Color = FiPrimary,
     valueColor: Color = FiSecondaryText,
-    iconTint: Color = IosSystemBlue
+    iconTint: Color = IosSystemBlue,
+    modifier: Modifier = Modifier
 ) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clickable { onClick() }
             .padding(horizontal = 16.dp, vertical = 12.dp),
@@ -1335,6 +1314,7 @@ private fun IosSingleInputDialog(
     title: String = "Auto-Responder",
     placeholder: String = "Message for sender..."
 ) {
+    val strings = LocalAppStrings.current
     var textValue by remember { mutableStateOf(initialValue) }
 
     Dialog(
@@ -1360,7 +1340,7 @@ private fun IosSingleInputDialog(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Leave empty to disable",
+                    text = strings.leaveEmptyToDisable,
                     style = FiTypography.bodySmall,
                     color = FiSecondaryText,
                     textAlign = TextAlign.Center,
@@ -1398,7 +1378,7 @@ private fun IosSingleInputDialog(
                             .padding(vertical = 12.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("Cancel", color = IosSystemBlue, fontWeight = FontWeight.Normal)
+                        Text(strings.cancel, color = IosSystemBlue, fontWeight = FontWeight.Normal)
                     }
                     Box(
                         modifier = Modifier
@@ -1413,7 +1393,7 @@ private fun IosSingleInputDialog(
                             .padding(vertical = 12.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("Save", color = IosSystemBlue, fontWeight = FontWeight.Bold)
+                        Text(strings.save, color = IosSystemBlue, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -1429,6 +1409,7 @@ private fun IosEditProfileDialog(
     onDismissRequest: () -> Unit,
     onSave: (String, String) -> Unit
 ) {
+    val strings = LocalAppStrings.current
     val maxNameLength = 25
     val maxUsernameLength = 15
     val context = LocalContext.current
@@ -1455,7 +1436,7 @@ private fun IosEditProfileDialog(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = "Edit Profile",
+                        text = strings.editProfile,
                         style = FiTypography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = FiPrimary,
@@ -1469,11 +1450,11 @@ private fun IosEditProfileDialog(
                             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
                             val clip = android.content.ClipData.newPlainText("UID", displayUid)
                             clipboard?.setPrimaryClip(clip)
-                            Toast.makeText(context, "UID copied: $displayUid", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, "${strings.copied}: $displayUid", Toast.LENGTH_SHORT).show()
                         }
                     ) {
                         Text(
-                            text = "UID: ${com.visentastudio.fichat.domain.model.formatDisplayUid(uid)} (Permanent)",
+                            text = "UID: ${com.visentastudio.fichat.domain.model.formatDisplayUid(uid)} (${strings.permanentUid})",
                             style = FiTypography.bodySmall,
                             color = FiSecondaryText,
                             fontSize = 11.sp
@@ -1481,7 +1462,7 @@ private fun IosEditProfileDialog(
                         Spacer(modifier = Modifier.width(4.dp))
                         Icon(
                             imageVector = Icons.Default.ContentCopy,
-                            contentDescription = "Copy UID",
+                            contentDescription = strings.copyText,
                             tint = IosSystemBlue,
                             modifier = Modifier.size(11.dp)
                         )
@@ -1495,7 +1476,7 @@ private fun IosEditProfileDialog(
                             onValueChange = { input ->
                                 if (input.length <= maxNameLength) editName = input
                             },
-                            label = { Text("Display Name") },
+                            label = { Text(strings.displayNameLabel) },
                             singleLine = true,
                             isError = !isNameValid && editName.isNotBlank(),
                             colors = OutlinedTextFieldDefaults.colors(
@@ -1518,7 +1499,7 @@ private fun IosEditProfileDialog(
                                     .lowercase()
                                 if (clean.length <= maxUsernameLength) editUsername = clean
                             },
-                            label = { Text("Username (@handle)") },
+                            label = { Text(strings.usernameHandleLabel) },
                             prefix = { Text("@") },
                             singleLine = true,
                             isError = !isUsernameValid && editUsername.isNotBlank(),
@@ -1546,7 +1527,7 @@ private fun IosEditProfileDialog(
                             .padding(vertical = 12.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(text = "Cancel", color = IosSystemBlue, fontWeight = FontWeight.Normal)
+                        Text(text = strings.cancel, color = IosSystemBlue, fontWeight = FontWeight.Normal)
                     }
 
                     Box(
@@ -1559,7 +1540,7 @@ private fun IosEditProfileDialog(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "Save",
+                            text = strings.save,
                             color = if (isValid) IosSystemBlue else FiSecondaryText,
                             fontWeight = FontWeight.Bold
                         )
@@ -1575,6 +1556,7 @@ private fun IosResetConfirmationDialog(
     onDismissRequest: () -> Unit,
     onConfirmReset: () -> Unit
 ) {
+    val strings = LocalAppStrings.current
     Dialog(onDismissRequest = onDismissRequest) {
         Surface(
             modifier = Modifier
@@ -1590,7 +1572,7 @@ private fun IosResetConfirmationDialog(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = "Clear Local Data?",
+                        text = strings.clearLocalData,
                         style = FiTypography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = FiPrimary,
@@ -1598,7 +1580,7 @@ private fun IosResetConfirmationDialog(
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "All message history and local cache will be cleared from this device. This action cannot be undone.",
+                        text = strings.clearLocalDataDesc,
                         style = FiTypography.bodySmall,
                         color = FiSecondaryText,
                         textAlign = TextAlign.Center,
@@ -1621,7 +1603,7 @@ private fun IosResetConfirmationDialog(
                             .padding(vertical = 12.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(text = "Cancel", color = IosSystemBlue, fontWeight = FontWeight.Normal)
+                        Text(text = strings.cancel, color = IosSystemBlue, fontWeight = FontWeight.Normal)
                     }
 
                     Box(
@@ -1631,7 +1613,7 @@ private fun IosResetConfirmationDialog(
                             .padding(vertical = 12.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(text = "Delete Data", color = IosSystemRed, fontWeight = FontWeight.Bold)
+                        Text(text = strings.deleteDataAction, color = IosSystemRed, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -1645,6 +1627,7 @@ private fun PanicWipeDialog(
     onDismissRequest: () -> Unit,
     onConfirmWipe: () -> Unit
 ) {
+    val strings = LocalAppStrings.current
     Dialog(onDismissRequest = onDismissRequest) {
         Surface(
             modifier = Modifier
@@ -1661,13 +1644,13 @@ private fun PanicWipeDialog(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Warning,
-                        contentDescription = "Panic Wipe",
+                        contentDescription = strings.panicWipeTitle,
                         tint = IosSystemRed,
                         modifier = Modifier.size(36.dp)
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
-                        text = "Activate Panic Button?",
+                        text = strings.panicWipeTitle,
                         style = FiTypography.titleMedium,
                         fontWeight = FontWeight.ExtraBold,
                         color = IosSystemRed,
@@ -1675,7 +1658,7 @@ private fun PanicWipeDialog(
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = "THIS WILL DESTROY ALL DATA.\nAll private chats, offline group chats, friend data, app settings, and E2E encryption keys will be erased permanently.\nYour identity will be reset.",
+                        text = strings.panicWipeDesc,
                         style = FiTypography.bodySmall,
                         color = FiPrimary,
                         textAlign = TextAlign.Center,
@@ -1698,7 +1681,7 @@ private fun PanicWipeDialog(
                             .padding(vertical = 14.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(text = "Cancel", color = IosSystemBlue, fontWeight = FontWeight.Normal, fontSize = 16.sp)
+                        Text(text = strings.cancel, color = IosSystemBlue, fontWeight = FontWeight.Normal, fontSize = 16.sp)
                     }
 
                     // Vertical Divider
@@ -1711,7 +1694,7 @@ private fun PanicWipeDialog(
                             .padding(vertical = 14.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(text = "WIPE ALL DATA", color = IosSystemRed, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+                        Text(text = strings.wipeAllDataAction, color = IosSystemRed, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
                     }
                 }
             }

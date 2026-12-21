@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.visentastudio.fichat.ui.localization.LocalAppStrings
 import com.visentastudio.fichat.ui.theme.FiBackground
 import com.visentastudio.fichat.ui.theme.FiBorder
 import com.visentastudio.fichat.ui.theme.FiButtonContainer
@@ -64,31 +65,32 @@ fun CoachMarksOverlay(
     onTabSelected: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val steps = remember {
+    val strings = LocalAppStrings.current
+    val steps = remember(strings) {
         listOf(
             CoachMarkStep(
-                title = "Global Offline Mesh Chat",
-                description = "Chat with all nearby FiChat users over Bluetooth LE without internet or cell towers.",
+                title = strings.onboardingTitle1,
+                description = strings.onboardingDesc1,
                 targetTab = 0,
-                highlightName = "Global Mesh Chat Card"
+                highlightName = strings.navChats
             ),
             CoachMarkStep(
-                title = "Realtime Walkie-Talkie Radio",
-                description = "Press and hold Push-To-Talk to transmit live voice intercom audio in real time across local radio channels.",
+                title = strings.onboardingTitle3,
+                description = strings.onboardingDesc3,
                 targetTab = 3,
-                highlightName = "Walkie-Talkie Radio"
+                highlightName = strings.walkieTalkieTitle
             ),
             CoachMarkStep(
-                title = "Offline Maps & Team Radar",
-                description = "Track your team members' geographic locations and distances on an offline map completely off-grid.",
+                title = strings.onboardingTitle2,
+                description = strings.onboardingDesc2,
                 targetTab = 2,
-                highlightName = "Maps & Radar"
+                highlightName = strings.mapTitle
             ),
             CoachMarkStep(
-                title = "Panic Wipe & Total Privacy",
-                description = "One-click 1-second Panic Button to instantly erase all messages, contacts, and encryption keys for emergency privacy protection.",
+                title = strings.onboardingTitle4,
+                description = strings.onboardingDesc4,
                 targetTab = 4,
-                highlightName = "Panic Wipe & Security"
+                highlightName = strings.panicWipeTitle
             )
         )
     }
@@ -136,7 +138,7 @@ fun CoachMarksOverlay(
                             .padding(horizontal = 10.dp, vertical = 4.dp)
                     ) {
                         Text(
-                            text = "STEP ${currentStepIndex + 1} OF ${steps.size}",
+                            text = "${currentStepIndex + 1} / ${steps.size}",
                             style = FiTypography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = IosSystemBlue,
@@ -146,12 +148,11 @@ fun CoachMarksOverlay(
                     }
 
                     IconButton(
-                        onClick = onComplete,
-                        modifier = Modifier.size(28.dp)
+                        onClick = onComplete
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
-                            contentDescription = "Skip Tutorial",
+                            contentDescription = strings.coachSkip,
                             tint = FiSecondaryText,
                             modifier = Modifier.size(18.dp)
                         )
@@ -192,13 +193,13 @@ fun CoachMarksOverlay(
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Previous",
+                                contentDescription = strings.back,
                                 tint = FiSecondaryText,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = "Previous",
+                                text = strings.back,
                                 style = FiTypography.bodyMedium,
                                 color = FiSecondaryText,
                                 fontWeight = FontWeight.SemiBold
@@ -207,7 +208,7 @@ fun CoachMarksOverlay(
                     } else {
                         TextButton(onClick = onComplete) {
                             Text(
-                                text = "Skip",
+                                text = strings.coachSkip,
                                 style = FiTypography.bodyMedium,
                                 color = FiSecondaryText
                             )
@@ -229,7 +230,7 @@ fun CoachMarksOverlay(
                         )
                     ) {
                         Text(
-                            text = if (currentStepIndex == steps.size - 1) "Got It!" else "Next",
+                            text = if (currentStepIndex == steps.size - 1) strings.coachDone else strings.coachNext,
                             style = FiTypography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = FiButtonContent,
@@ -238,7 +239,7 @@ fun CoachMarksOverlay(
                         Spacer(modifier = Modifier.width(6.dp))
                         Icon(
                             imageVector = if (currentStepIndex == steps.size - 1) Icons.Default.Check else Icons.AutoMirrored.Filled.ArrowForward,
-                            contentDescription = "Next",
+                            contentDescription = strings.coachNext,
                             tint = FiButtonContent,
                             modifier = Modifier.size(16.dp)
                         )

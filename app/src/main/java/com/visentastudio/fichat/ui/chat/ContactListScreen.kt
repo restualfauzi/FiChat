@@ -68,6 +68,7 @@ import com.visentastudio.fichat.domain.model.UserProfile
 import com.visentastudio.fichat.ui.components.GradientAvatar
 import com.visentastudio.fichat.ui.components.UserAvatar
 import com.visentastudio.fichat.ui.components.MeshStatusDot
+import com.visentastudio.fichat.ui.localization.LocalAppStrings
 import com.visentastudio.fichat.ui.theme.FiBackground
 import com.visentastudio.fichat.ui.theme.FiBorder
 import com.visentastudio.fichat.ui.theme.FiButtonContainer
@@ -87,6 +88,7 @@ fun ContactListScreen(
     onNavigateToPrivateChat: (String, String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalAppStrings.current
     val currentUser by viewModel.currentUser.collectAsState()
     val localContacts by viewModel.contacts.collectAsState()
     val blockedContacts by viewModel.blockedContacts.collectAsState()
@@ -139,12 +141,12 @@ fun ContactListScreen(
                 IconButton(onClick = onNavigateBack) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back",
+                        contentDescription = strings.back,
                         tint = IosSystemBlue
                     )
                 }
                 Text(
-                    text = "Direct Messages & Contacts",
+                    text = strings.dmAndContactsTitle,
                     style = FiTypography.headlineMedium,
                     fontWeight = FontWeight.Bold,
                     color = FiPrimary,
@@ -172,7 +174,7 @@ fun ContactListScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         imageVector = Icons.Default.Search,
-                        contentDescription = "Cari",
+                        contentDescription = strings.search,
                         tint = FiSecondaryText,
                         modifier = Modifier.size(18.dp)
                     )
@@ -180,7 +182,7 @@ fun ContactListScreen(
                     Box(modifier = Modifier.weight(1f)) {
                         if (searchQuery.isEmpty()) {
                             Text(
-                                text = "Search friend, UID, or @username...",
+                                text = strings.searchContactsHint,
                                 style = FiTypography.bodyMedium,
                                 color = FiSecondaryText,
                                 fontSize = 13.sp
@@ -235,7 +237,7 @@ fun ContactListScreen(
             // SECTION: ALL SAVED CONTACTS LIST
             item {
                 Text(
-                    text = "CONTACT LIST (${filteredContacts.size})",
+                    text = "${strings.contactListSection} (${filteredContacts.size})",
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     color = FiSecondaryText,
@@ -257,7 +259,7 @@ fun ContactListScreen(
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Text(
-                                text = if (searchQuery.isNotBlank()) "No friends found for '$searchQuery'" else "No Saved Contacts",
+                                text = if (searchQuery.isNotBlank()) strings.noFriendsFound else strings.noSavedContacts,
                                 style = FiTypography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = FiPrimary,
@@ -265,7 +267,7 @@ fun ContactListScreen(
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "Scan your friend's QR code above or accept friend requests from nearby users.",
+                                text = strings.contactsEmptyDesc,
                                 style = FiTypography.bodySmall,
                                 color = FiSecondaryText,
                                 fontSize = 12.sp,
@@ -304,7 +306,7 @@ fun ContactListScreen(
             if (blockedContacts.isNotEmpty()) {
                 item {
                     Text(
-                        text = "BLOCKED USERS (${blockedContacts.size})",
+                        text = "${strings.blockedUsersSection} (${blockedContacts.size})",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = IosSystemRed,
@@ -356,6 +358,7 @@ private fun SavedContactItem(
     onDeleteContact: () -> Unit,
     onBlockContact: () -> Unit
 ) {
+    val strings = LocalAppStrings.current
     var showMenu by remember { mutableStateOf(false) }
 
     val isConnected = remember(connectedDevices, contact.id, contact.name) {
@@ -407,7 +410,7 @@ private fun SavedContactItem(
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-                text = if (isConnected) "${contact.username} • Active Connected" else "${contact.username} • Offline",
+                text = if (isConnected) "${contact.username} • ${strings.activeConnected}" else "${contact.username} • ${strings.offline}",
                 style = FiTypography.bodySmall,
                 color = if (isConnected) Color(0xFF34C759) else FiSecondaryText,
                 fontSize = 12.sp
@@ -418,7 +421,7 @@ private fun SavedContactItem(
             IconButton(onClick = { showMenu = true }) {
                 Icon(
                     imageVector = Icons.Default.MoreVert,
-                    contentDescription = "Options",
+                    contentDescription = strings.editProfile,
                     tint = FiSecondaryText
                 )
             }
@@ -428,7 +431,7 @@ private fun SavedContactItem(
                 onDismissRequest = { showMenu = false }
             ) {
                 DropdownMenuItem(
-                    text = { Text("Remove Friend", color = IosSystemRed, fontSize = 13.sp) },
+                    text = { Text(strings.removeFriend, color = IosSystemRed, fontSize = 13.sp) },
                     leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = IosSystemRed, modifier = Modifier.size(16.dp)) },
                     onClick = {
                         showMenu = false
@@ -437,7 +440,7 @@ private fun SavedContactItem(
                 )
 
                 DropdownMenuItem(
-                    text = { Text("Block User", color = IosSystemRed, fontSize = 13.sp) },
+                    text = { Text(strings.blockUser, color = IosSystemRed, fontSize = 13.sp) },
                     leadingIcon = { Icon(Icons.Default.Block, contentDescription = null, tint = IosSystemRed, modifier = Modifier.size(16.dp)) },
                     onClick = {
                         showMenu = false
@@ -454,6 +457,7 @@ private fun BlockedContactItem(
     contact: ContactEntity,
     onUnblock: () -> Unit
 ) {
+    val strings = LocalAppStrings.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -480,7 +484,7 @@ private fun BlockedContactItem(
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-                text = "${contact.username} • Diblokir",
+                text = "${contact.username} • ${strings.blockedLabel}",
                 style = FiTypography.bodySmall,
                 color = IosSystemRed,
                 fontSize = 12.sp
@@ -493,10 +497,10 @@ private fun BlockedContactItem(
                 .clip(RoundedCornerShape(10.dp))
                 .background(FiButtonContainer)
                 .clickable { onUnblock() }
-                .padding(horizontal = 12.dp, vertical = 6.dp)
+                .padding(horizontal = 12.dp, vertical = 8.dp)
         ) {
             Text(
-                text = "Unblock",
+                text = strings.unblock,
                 color = FiButtonContent,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold
@@ -510,6 +514,7 @@ private fun AddContactManualDialog(
     onDismissRequest: () -> Unit,
     onAdd: (id: String, name: String, username: String) -> Unit
 ) {
+    val strings = LocalAppStrings.current
     var idInput by remember { mutableStateOf("") }
     var nameInput by remember { mutableStateOf("") }
 
@@ -527,7 +532,7 @@ private fun AddContactManualDialog(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
-                    text = "Start Direct Chat by ID",
+                    text = strings.startDirectChatById,
                     style = FiTypography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = FiPrimary,
@@ -539,7 +544,7 @@ private fun AddContactManualDialog(
                 OutlinedTextField(
                     value = idInput,
                     onValueChange = { idInput = it },
-                    label = { Text("Node ID / UID") },
+                    label = { Text(strings.nodeIdLabel) },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = IosSystemBlue),
                     modifier = Modifier.fillMaxWidth()
@@ -550,7 +555,7 @@ private fun AddContactManualDialog(
                 OutlinedTextField(
                     value = nameInput,
                     onValueChange = { nameInput = it },
-                    label = { Text("Friend Name") },
+                    label = { Text(strings.friendNameLabel) },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = IosSystemBlue),
                     modifier = Modifier.fillMaxWidth()
@@ -563,7 +568,7 @@ private fun AddContactManualDialog(
                     horizontalArrangement = Arrangement.End
                 ) {
                     Text(
-                        text = "Cancel",
+                        text = strings.cancel,
                         color = IosSystemRed,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium,
@@ -573,7 +578,7 @@ private fun AddContactManualDialog(
                     )
                     Spacer(modifier = Modifier.width(12.dp))
                     Text(
-                        text = "Save",
+                        text = strings.save,
                         color = IosSystemBlue,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,

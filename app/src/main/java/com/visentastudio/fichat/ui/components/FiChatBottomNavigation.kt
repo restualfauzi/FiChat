@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.visentastudio.fichat.ui.localization.LocalAppStrings
 import com.visentastudio.fichat.ui.navigation.BottomNavItem
 import com.visentastudio.fichat.ui.theme.FiBorder
 import com.visentastudio.fichat.ui.theme.FiPrimary
@@ -48,6 +49,7 @@ fun FiChatBottomNavigation(
     modifier: Modifier = Modifier
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val strings = LocalAppStrings.current
     val activeColor = FiPrimary
 
     // Apple Liquid Glass Floating Navigation Bar (Monochrome Gray & White Aesthetic)
@@ -100,6 +102,13 @@ fun FiChatBottomNavigation(
                 ) {
                     BottomNavItem.items.forEach { item ->
                         val selected = currentRoute == item.route
+                        val label = when (item) {
+                            BottomNavItem.Chat -> strings.navChats
+                            BottomNavItem.ActiveUsers -> strings.navUsers
+                            BottomNavItem.Maps -> strings.navMap
+                            BottomNavItem.Tools -> strings.navTools
+                            BottomNavItem.Profile -> strings.navProfile
+                        }
 
                         // Fast Snappy Scale for Tab Item
                         val scaleState by animateFloatAsState(
@@ -168,24 +177,25 @@ fun FiChatBottomNavigation(
                                 if (item.iconVector != null) {
                                     Icon(
                                         imageVector = item.iconVector,
-                                        contentDescription = item.title,
+                                        contentDescription = label,
                                         tint = itemColor,
                                         modifier = Modifier.size(20.dp)
                                     )
                                 } else if (item.iconResId != null) {
                                     Icon(
                                         painter = androidx.compose.ui.res.painterResource(id = item.iconResId),
-                                        contentDescription = item.title,
+                                        contentDescription = label,
                                         tint = itemColor,
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = item.title,
+                                    text = label,
                                     fontSize = 10.sp,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    color = itemColor
+                                    color = itemColor,
+                                    maxLines = 1
                                 )
                             }
                         }
