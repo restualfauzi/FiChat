@@ -105,10 +105,15 @@ fun OfflineAiChatScreen(
     viewModel: OfflineAiViewModel,
     languageCode: String,
     onNavigateBack: () -> Unit,
+    isPremium: Boolean = false,
+    onRequirePremium: (String?) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val strings = remember(languageCode) { offlineAiStringsFor(languageCode) }
+    val subStrings = remember(languageCode) {
+        com.visentastudio.fichat.ui.subscription.subscriptionStringsFor(languageCode)
+    }
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
 
@@ -144,7 +149,11 @@ fun OfflineAiChatScreen(
                     showModelSheet = true
                 },
                 onSelectSession = { viewModel.selectSession(it) },
-                onDeleteSession = { viewModel.deleteSession(it) }
+                onDeleteSession = { viewModel.deleteSession(it) },
+                isPremium = isPremium,
+                onRequirePremium = { customNotice ->
+                    onRequirePremium(customNotice ?: subStrings.freeLimitHistoryNotice)
+                }
             )
         }
     ) {
@@ -164,7 +173,13 @@ fun OfflineAiChatScreen(
                         autoFocusSheetSearch = false
                         showModelSheet = true
                     },
-                    onNewChat = { viewModel.startNewChat() }
+                    onNewChat = {
+                        if (!isPremium && uiState.sessions.size >= FREE_MAX_OFFLINE_AI_SESSIONS && uiState.messages.isNotEmpty()) {
+                            onRequirePremium(subStrings.freeLimitHistoryNotice)
+                        } else {
+                            viewModel.startNewChat()
+                        }
+                    }
                 )
             },
             bottomBar = {
@@ -212,6 +227,7 @@ fun OfflineAiChatScreen(
                         val bannerText = uiState.errorMessage ?: uiState.infoNotice ?: ""
                         val textColor = if (isError) IosSystemRed else FiPrimary
                         val bgColor = if (isError) IosSystemRed.copy(alpha = 0.10f) else FiSurfaceVariant
+                        val hasDownloadedModel = uiState.downloadedModelIds.isNotEmpty()
                         Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -232,6 +248,28 @@ fun OfflineAiChatScreen(
                                     fontWeight = FontWeight.Medium,
                                     modifier = Modifier.weight(1f)
                                 )
+                                if (isError && hasDownloadedModel && !uiState.isModelLoading && !uiState.isGenerating) {
+                                    androidx.compose.material3.TextButton(
+                                        onClick = {
+                                            if (!uiState.isModelReady) {
+                                                viewModel.retryActiveModelOnCpu()
+                                            } else if (uiState.messages.any { it.role == OfflineAiRole.USER }) {
+                                                viewModel.regenerateLastResponse()
+                                            } else {
+                                                viewModel.retryActiveModelOnCpu()
+                                            }
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                        modifier = Modifier.testTag("offline_ai_error_retry_button")
+                                    ) {
+                                        Text(
+                                            text = strings.retryAction,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = textColor
+                                        )
+                                    }
+                                }
                                 IconButton(onClick = { viewModel.clearBannerMessages() }) {
                                     Icon(
                                         imageVector = Icons.Default.Close,
@@ -251,6 +289,7 @@ fun OfflineAiChatScreen(
                             onPromptClick = { prompt -> viewModel.sendMessage(prompt) },
                             onDownloadQuickModel = { model -> viewModel.downloadModel(model) },
                             onCancelDownload = { viewModel.cancelDownload() },
+                            onReloadModel = { viewModel.retryActiveModelOnCpu() },
                             onBrowseModels = {
                                 viewModel.refreshStorageState()
                                 autoFocusSheetSearch = true
@@ -347,7 +386,13 @@ fun OfflineAiChatScreen(
                         onRefreshCatalog = { viewModel.refreshOnlineCatalog(userInitiated = true) },
                         externalSearchQuery = sheetSearchQuery,
                         onExternalSearchQueryChange = { sheetSearchQuery = it },
-                        showInlineSearchBar = false
+                        showInlineSearchBar = false,
+                        isPremium = isPremium,
+                        onRequirePremium = { notice ->
+                            showModelSheet = false
+                            autoFocusSheetSearch = false
+                            onRequirePremium(notice)
+                        }
                     )
                     Spacer(modifier = Modifier.height(22.dp))
                 }
@@ -470,6 +515,7 @@ private fun ChatGptWelcomeCanvas(
     onPromptClick: (String) -> Unit,
     onDownloadQuickModel: (OfflineAiModel) -> Unit,
     onCancelDownload: () -> Unit,
+    onReloadModel: () -> Unit,
     onBrowseModels: () -> Unit
 ) {
     val promptIcons = listOf(
@@ -605,6 +651,30 @@ private fun ChatGptWelcomeCanvas(
                 }
             }
         } else {
+            if (!uiState.isModelReady && !uiState.isModelLoading) {
+                OutlinedButton(
+                    onClick = onReloadModel,
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(vertical = 11.dp, horizontal = 18.dp),
+                    modifier = Modifier.testTag("offline_ai_reload_cpu_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Refresh,
+                        contentDescription = strings.reloadOnCpu,
+                        tint = FiPrimary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = strings.reloadOnCpu,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = FiPrimary
+                    )
+                }
+                Spacer(modifier = Modifier.height(14.dp))
+            }
+
             // ChatGPT-style 2x2 Quick Suggestion Chips
             val rows = strings.quickPrompts.chunked(2)
             Column(
@@ -623,7 +693,7 @@ private fun ChatGptWelcomeCanvas(
                             ChatGptSuggestionChip(
                                 icon = promptIcons.getOrElse(flatIndex) { Icons.Default.Search },
                                 item = item,
-                                enabled = uiState.isModelReady && !uiState.isGenerating,
+                                enabled = !uiState.isModelLoading && !uiState.isGenerating,
                                 onClick = { onPromptClick(item.fullPrompt) },
                                 modifier = Modifier
                                     .weight(1f)
@@ -883,9 +953,10 @@ private fun ChatGptComposerBar(
                         )
                     }
 
+                    val hasDownloaded = uiState.downloadedModelIds.isNotEmpty()
                     val placeholder = when {
                         uiState.isModelLoading -> strings.inputPlaceholderLoading
-                        uiState.isModelReady -> strings.inputPlaceholderReady
+                        hasDownloaded -> strings.inputPlaceholderReady
                         else -> strings.inputPlaceholderDownload
                     }
 
@@ -904,7 +975,7 @@ private fun ChatGptComposerBar(
                                 overflow = TextOverflow.Ellipsis
                             )
                         },
-                        enabled = uiState.isModelReady,
+                        enabled = hasDownloaded && !uiState.isModelLoading,
                         maxLines = 4,
                         colors = TextFieldDefaults.colors(
                             focusedContainerColor = Color.Transparent,
@@ -936,10 +1007,10 @@ private fun ChatGptComposerBar(
                             )
                         }
                     } else {
-                        val canSend = uiState.isModelReady && inputText.isNotBlank()
+                        val canSend = hasDownloaded && !uiState.isModelLoading && inputText.isNotBlank()
                         IconButton(
                             onClick = onSend,
-                            enabled = canSend || uiState.downloadedModelIds.isEmpty(),
+                            enabled = canSend || !hasDownloaded,
                             modifier = Modifier
                                 .padding(bottom = 2.dp)
                                 .clip(CircleShape)

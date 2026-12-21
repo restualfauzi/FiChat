@@ -46,9 +46,9 @@ class OfflineAiHistoryStore(private val context: Context) {
     }
 
     fun getPreferredBackend(): OfflineAiBackendChoice {
-        val raw = prefs.getString(KEY_BACKEND, OfflineAiBackendChoice.GPU.name)
-        return runCatching { OfflineAiBackendChoice.valueOf(raw ?: OfflineAiBackendChoice.GPU.name) }
-            .getOrDefault(OfflineAiBackendChoice.GPU)
+        val raw = prefs.getString(KEY_BACKEND, OfflineAiBackendChoice.CPU.name)
+        return runCatching { OfflineAiBackendChoice.valueOf(raw ?: OfflineAiBackendChoice.CPU.name) }
+            .getOrDefault(OfflineAiBackendChoice.CPU)
     }
 
     fun setPreferredBackend(choice: OfflineAiBackendChoice) {

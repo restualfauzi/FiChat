@@ -78,7 +78,9 @@ data class OfflineAiStrings(
     val openMenu: String,
     val browseAllModels: String,
     val regenerate: String,
-    val footerDisclaimer: String
+    val footerDisclaimer: String,
+    val retryAction: String,
+    val reloadOnCpu: String
 )
 
 fun offlineAiStringsFor(languageCode: String): OfflineAiStrings {
@@ -180,7 +182,9 @@ fun offlineAiStringsFor(languageCode: String): OfflineAiStrings {
             openMenu = "Menu & Riwayat",
             browseAllModels = "Cari & Pilih Model Lain",
             regenerate = "Buat ulang",
-            footerDisclaimer = "FiChat Assistance Offline berjalan 100% langsung di perangkat Anda."
+            footerDisclaimer = "FiChat Assistance Offline berjalan 100% langsung di perangkat Anda.",
+            retryAction = "Coba Lagi",
+            reloadOnCpu = "Muat Ulang (CPU)"
         )
 
         "ms" -> OfflineAiStrings(
@@ -274,7 +278,9 @@ fun offlineAiStringsFor(languageCode: String): OfflineAiStrings {
             openMenu = "Menu & Sejarah",
             browseAllModels = "Cari & Pilih Model Lain",
             regenerate = "Jana semula",
-            footerDisclaimer = "FiChat Assistance Offline berjalan 100% terus pada peranti anda."
+            footerDisclaimer = "FiChat Assistance Offline berjalan 100% terus pada peranti anda.",
+            retryAction = "Cuba Lagi",
+            reloadOnCpu = "Muat Semula (CPU)"
         )
 
         else -> OfflineAiStrings(
@@ -368,7 +374,9 @@ fun offlineAiStringsFor(languageCode: String): OfflineAiStrings {
             openMenu = "Menu & History",
             browseAllModels = "Search & Browse Models",
             regenerate = "Regenerate",
-            footerDisclaimer = "FiChat Assistance Offline runs 100% locally on your device."
+            footerDisclaimer = "FiChat Assistance Offline runs 100% locally on your device.",
+            retryAction = "Retry",
+            reloadOnCpu = "Reload on CPU"
         )
     }
 }

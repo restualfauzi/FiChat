@@ -55,8 +55,11 @@ fun OfflineAiHistoryDrawer(
     onNewChat: () -> Unit,
     onSearchModels: () -> Unit,
     onSelectSession: (String) -> Unit,
-    onDeleteSession: (String) -> Unit
+    onDeleteSession: (String) -> Unit,
+    isPremium: Boolean = false,
+    onRequirePremium: (String?) -> Unit = {}
 ) {
+    val isHistoryLimitReached = !isPremium && uiState.sessions.size >= FREE_MAX_OFFLINE_AI_SESSIONS && uiState.messages.isNotEmpty()
     ModalDrawerSheet(
         drawerContainerColor = FiBackground,
         modifier = Modifier.widthIn(max = 304.dp)
@@ -116,8 +119,12 @@ fun OfflineAiHistoryDrawer(
                     .clip(RoundedCornerShape(14.dp))
                     .border(1.dp, FiBorder, RoundedCornerShape(14.dp))
                     .clickable {
-                        onNewChat()
                         onCloseDrawer()
+                        if (isHistoryLimitReached) {
+                            onRequirePremium(null)
+                        } else {
+                            onNewChat()
+                        }
                     }
                     .testTag("offline_ai_drawer_new_chat"),
                 color = FiSurface
@@ -127,20 +134,31 @@ fun OfflineAiHistoryDrawer(
                         .fillMaxWidth()
                         .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.EditNote,
-                        contentDescription = strings.newChat,
-                        tint = FiPrimary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Text(
-                        text = strings.newChat,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = FiPrimary
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.EditNote,
+                            contentDescription = strings.newChat,
+                            tint = FiPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = strings.newChat,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = FiPrimary
+                        )
+                    }
+                    if (isHistoryLimitReached) {
+                        com.visentastudio.fichat.ui.subscription.PremiumLockBadge(
+                            label = "PRO",
+                            compact = true
+                        )
+                    }
                 }
             }
 
@@ -179,13 +197,28 @@ fun OfflineAiHistoryDrawer(
                 modifier = Modifier.padding(vertical = 10.dp)
             )
 
-            Text(
-                text = strings.chatHistoryTitle,
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = FiSecondaryText,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = strings.chatHistoryTitle,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = FiSecondaryText
+                )
+                if (!isPremium) {
+                    Text(
+                        text = "${uiState.sessions.size}/$FREE_MAX_OFFLINE_AI_SESSIONS",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = FiSecondaryText
+                    )
+                }
+            }
 
             Spacer(modifier = Modifier.height(4.dp))
 

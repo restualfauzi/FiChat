@@ -28,6 +28,7 @@ class UserPreferencesRepository(private val context: Context) {
         val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
         val POWER_SAVER_ENABLED = booleanPreferencesKey("power_saver_enabled")
         val IS_PREMIUM = booleanPreferencesKey("is_premium")
+        val PREMIUM_PLAN_ID = stringPreferencesKey("premium_plan_id")
         
         val APP_LOCK_ENABLED = booleanPreferencesKey("app_lock_enabled")
         val DARK_MODE_PREF = stringPreferencesKey("dark_mode_pref") // SYSTEM, LIGHT, DARK
@@ -84,12 +85,30 @@ class UserPreferencesRepository(private val context: Context) {
     }
 
     val isPremiumFlow: Flow<Boolean> = context.dataStore.data.map { preferences ->
-        preferences[PreferencesKeys.IS_PREMIUM] ?: true
+        preferences[PreferencesKeys.IS_PREMIUM] ?: false
+    }
+
+    val premiumPlanIdFlow: Flow<String?> = context.dataStore.data.map { preferences ->
+        preferences[PreferencesKeys.PREMIUM_PLAN_ID]
     }
 
     suspend fun setPremium(isPremium: Boolean) {
         context.dataStore.edit { preferences ->
             preferences[PreferencesKeys.IS_PREMIUM] = isPremium
+            if (!isPremium) {
+                preferences.remove(PreferencesKeys.PREMIUM_PLAN_ID)
+            }
+        }
+    }
+
+    suspend fun setPremiumPlan(isPremium: Boolean, planId: String?) {
+        context.dataStore.edit { preferences ->
+            preferences[PreferencesKeys.IS_PREMIUM] = isPremium
+            if (isPremium && !planId.isNullOrBlank()) {
+                preferences[PreferencesKeys.PREMIUM_PLAN_ID] = planId
+            } else if (!isPremium) {
+                preferences.remove(PreferencesKeys.PREMIUM_PLAN_ID)
+            }
         }
     }
 

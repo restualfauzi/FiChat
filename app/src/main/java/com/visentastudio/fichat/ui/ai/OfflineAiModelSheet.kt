@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -92,6 +93,8 @@ import com.visentastudio.fichat.ui.theme.IosSystemRed
 
 private const val FILTER_ALL = "__ALL__"
 private const val FILTER_DOWNLOADED = "__DOWNLOADED__"
+const val FREE_OFFLINE_AI_MODEL_ID = "qwen3_0_6b"
+const val FREE_MAX_OFFLINE_AI_SESSIONS = 3
 
 @Composable
 fun OfflineAiQuickStartCard(
@@ -300,6 +303,8 @@ fun OfflineAiModelManagerContent(
     onExternalSearchQueryChange: ((String) -> Unit)? = null,
     showInlineSearchBar: Boolean = true,
     autoFocusSearch: Boolean = false,
+    isPremium: Boolean = false,
+    onRequirePremium: (String?) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var pendingDeleteModel by remember { mutableStateOf<OfflineAiModel?>(null) }
@@ -576,6 +581,7 @@ fun OfflineAiModelManagerContent(
                     val activeDownload = uiState.downloadProgress?.takeIf { it.modelId == model.id }
                     val anyDownloadRunning = uiState.downloadProgress != null
                     val partialBytes = uiState.partialDownloadSizes[model.id] ?: 0L
+                    val isLocked = !isPremium && model.id != FREE_OFFLINE_AI_MODEL_ID
 
                     OfflineAiModelCard(
                         model = model,
@@ -583,12 +589,17 @@ fun OfflineAiModelManagerContent(
                         isDownloaded = isDownloaded,
                         isActive = isActive,
                         isLoading = isLoadingThis,
+                        isLocked = isLocked,
                         downloadProgress = activeDownload,
                         disableDownload = anyDownloadRunning && activeDownload == null,
                         hasPartial = !isDownloaded && partialBytes > 0L,
-                        onDownload = { onDownloadModel(model) },
+                        onDownload = {
+                            if (isLocked) onRequirePremium(null) else onDownloadModel(model)
+                        },
                         onCancelDownload = onCancelDownload,
-                        onSelect = { onSelectModel(model) },
+                        onSelect = {
+                            if (isLocked) onRequirePremium(null) else onSelectModel(model)
+                        },
                         onRequestDelete = { pendingDeleteModel = model }
                     )
                 }
@@ -607,7 +618,13 @@ fun OfflineAiModelManagerContent(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { showPerformanceSettings = !showPerformanceSettings }
+                        .clickable {
+                            if (isPremium) {
+                                showPerformanceSettings = !showPerformanceSettings
+                            } else {
+                                onRequirePremium(null)
+                            }
+                        }
                         .padding(horizontal = 14.dp, vertical = 13.dp)
                         .testTag("offline_ai_performance_toggle"),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -615,7 +632,8 @@ fun OfflineAiModelManagerContent(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Memory,
@@ -641,15 +659,26 @@ fun OfflineAiModelManagerContent(
                             )
                         }
                     }
-                    Icon(
-                        imageVector = if (showPerformanceSettings) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                        contentDescription = strings.performanceTitle,
-                        tint = FiSecondaryText,
-                        modifier = Modifier.size(20.dp)
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (!isPremium) {
+                            com.visentastudio.fichat.ui.subscription.PremiumLockBadge(
+                                label = "PRO",
+                                compact = true
+                            )
+                        }
+                        Icon(
+                            imageVector = if (showPerformanceSettings && isPremium) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                            contentDescription = strings.performanceTitle,
+                            tint = FiSecondaryText,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
 
-                AnimatedVisibility(visible = showPerformanceSettings) {
+                AnimatedVisibility(visible = showPerformanceSettings && isPremium) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -751,6 +780,7 @@ private fun OfflineAiModelCard(
     isDownloaded: Boolean,
     isActive: Boolean,
     isLoading: Boolean,
+    isLocked: Boolean,
     downloadProgress: ModelDownloadProgress?,
     disableDownload: Boolean,
     hasPartial: Boolean,
@@ -801,14 +831,26 @@ private fun OfflineAiModelCard(
                 )
 
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = model.name,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp,
-                        color = FiPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = model.name,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp,
+                            color = FiPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (isLocked) {
+                            com.visentastudio.fichat.ui.subscription.PremiumLockBadge(
+                                label = "PRO",
+                                compact = true
+                            )
+                        }
+                    }
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = description,
@@ -896,6 +938,29 @@ private fun OfflineAiModelCard(
                                 Spacer(modifier = Modifier.width(5.dp))
                                 Text(
                                     text = strings.active,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = FiPrimary
+                                )
+                            }
+                        }
+
+                        isLocked -> {
+                            OutlinedButton(
+                                onClick = onDownload,
+                                shape = RoundedCornerShape(11.dp),
+                                contentPadding = PaddingValues(horizontal = 13.dp, vertical = 8.dp),
+                                modifier = Modifier.testTag("offline_ai_locked_${model.id}")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Lock,
+                                    contentDescription = "Pro",
+                                    tint = FiPrimary,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = "Pro",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = FiPrimary

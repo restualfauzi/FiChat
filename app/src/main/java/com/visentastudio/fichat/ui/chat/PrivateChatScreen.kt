@@ -72,6 +72,8 @@ fun PrivateChatScreen(
     contactName: String,
     viewModel: PrivateChatViewModel,
     onNavigateBack: () -> Unit,
+    isPremium: Boolean = false,
+    onRequirePremium: (String?) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -275,6 +277,8 @@ fun PrivateChatScreen(
             onCancelReply = { replyingToMessage = null },
             isRecordingVoiceNote = isRecordingVoiceNote,
             isCloud = false,
+            isPremium = isPremium,
+            onRequirePremium = { onRequirePremium(null) },
             onStartVoiceNote = {
                 if (androidx.core.content.ContextCompat.checkSelfPermission(
                         context,

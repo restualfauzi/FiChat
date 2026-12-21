@@ -120,9 +120,14 @@ fun ChatInput(
     if (showAttachmentSheet) {
         IosAttachmentSheet(
             isSelfDestructActive = isSelfDestructMode,
+            isPremium = isPremium,
             onDismissRequest = { showAttachmentSheet = false },
             onToggleSelfDestruct = {
-                isSelfDestructMode = !isSelfDestructMode
+                if (isPremium) {
+                    isSelfDestructMode = !isSelfDestructMode
+                } else {
+                    onRequirePremium()
+                }
             },
             onCameraClick = {
                 imageLauncher.launch("image/*")
@@ -134,7 +139,11 @@ fun ChatInput(
                 onSendLocation()
             },
             onFileClick = {
-                fileLauncher.launch("*/*")
+                if (isPremium) {
+                    fileLauncher.launch("*/*")
+                } else {
+                    onRequirePremium()
+                }
             }
         )
     }
@@ -433,6 +442,7 @@ fun ChatInput(
 @Composable
 private fun IosAttachmentSheet(
     isSelfDestructActive: Boolean,
+    isPremium: Boolean = false,
     onDismissRequest: () -> Unit,
     onToggleSelfDestruct: () -> Unit,
     onCameraClick: () -> Unit,
@@ -552,8 +562,15 @@ private fun IosAttachmentSheet(
                         text = if (isSelfDestructActive) strings.turnOffSecretMessage else strings.secretMessageAutoDelete,
                         style = FiTypography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFFFF3B30)
+                        color = Color(0xFFFF3B30),
+                        modifier = Modifier.weight(1f)
                     )
+                    if (!isPremium) {
+                        com.visentastudio.fichat.ui.subscription.PremiumLockBadge(
+                            label = "PRO",
+                            compact = true
+                        )
+                    }
                 }
 
                 HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
@@ -608,8 +625,15 @@ private fun IosAttachmentSheet(
                         text = strings.documentsAndFiles,
                         style = FiTypography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = FiPrimary
+                        color = FiPrimary,
+                        modifier = Modifier.weight(1f)
                     )
+                    if (!isPremium) {
+                        com.visentastudio.fichat.ui.subscription.PremiumLockBadge(
+                            label = "PRO",
+                            compact = true
+                        )
+                    }
                 }
 
                 HorizontalDivider(color = FiBorder, thickness = 0.5.dp)

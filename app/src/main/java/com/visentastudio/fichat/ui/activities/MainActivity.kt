@@ -106,7 +106,7 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun launchGoogleSignIn() {
-        val webClientId = "57825976154-nhamutl340as93lmpta7pc00spua7mdi.apps.googleusercontent.com"
+        val webClientId = getString(com.visentastudio.fichat.R.string.default_web_client_id)
         val gso = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
             .requestIdToken(webClientId)
             .requestEmail()

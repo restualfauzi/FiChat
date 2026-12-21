@@ -120,10 +120,17 @@ import androidx.compose.material.icons.filled.Info
 fun ProfileScreen(
     viewModel: ProfileViewModel,
     onGoogleSignIn: () -> Unit = {},
+    isPremium: Boolean = false,
+    activePlanId: String? = null,
+    onOpenPaywall: (String?) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val strings = LocalAppStrings.current
+    val appLanguageForSub by viewModel.appLanguage.collectAsState()
+    val subStrings = remember(appLanguageForSub) {
+        com.visentastudio.fichat.ui.subscription.subscriptionStringsFor(appLanguageForSub)
+    }
     val userProfile by viewModel.userProfile.collectAsState()
     val meshStatus by viewModel.meshStatus.collectAsState()
     val firebaseUser by viewModel.firebaseUser.collectAsState()
@@ -341,6 +348,111 @@ fun ProfileScreen(
             onClick = { viewModel.rescanMesh() }
         )
 
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // FiChat Pro Subscription Banner Card
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .shadow(1.dp, RoundedCornerShape(18.dp))
+                .clip(RoundedCornerShape(18.dp))
+                .border(
+                    width = if (isPremium) 1.5.dp else 1.dp,
+                    color = if (isPremium) FiPrimary else FiBorder,
+                    shape = RoundedCornerShape(18.dp)
+                )
+                .clickable { onOpenPaywall(null) }
+                .testTag("profile_fichat_pro_card"),
+            color = FiSurface
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = if (isPremium) subStrings.activeTitle else subStrings.profileCardFreeTitle,
+                            style = FiTypography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp,
+                            color = FiPrimary
+                        )
+                        if (isPremium) {
+                            com.visentastudio.fichat.ui.subscription.FiChatProActiveBadge(
+                                label = subStrings.proBadge
+                            )
+                        } else {
+                            com.visentastudio.fichat.ui.subscription.PremiumLockBadge(
+                                label = subStrings.proBadge,
+                                compact = true
+                            )
+                        }
+                    }
+                    val activePlanLabel = remember(activePlanId, subStrings) {
+                        val plan = com.visentastudio.fichat.data.billing.SubscriptionPlan.fromPlanId(activePlanId)
+                        if (plan != null) {
+                            with(com.visentastudio.fichat.ui.subscription.SubscriptionStrings::class) {
+                                when (plan) {
+                                    com.visentastudio.fichat.data.billing.SubscriptionPlan.MONTHLY -> subStrings.plan1Month
+                                    com.visentastudio.fichat.data.billing.SubscriptionPlan.QUARTERLY -> subStrings.plan3Months
+                                    com.visentastudio.fichat.data.billing.SubscriptionPlan.YEARLY -> subStrings.plan1Year
+                                }
+                            }
+                        } else {
+                            subStrings.proBadge
+                        }
+                    }
+                    Text(
+                        text = if (isPremium) {
+                            subStrings.profileCardActiveSubtitle(activePlanLabel)
+                        } else {
+                            subStrings.profileCardFreeSubtitle
+                        },
+                        style = FiTypography.bodySmall,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                        color = FiSecondaryText
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(10.dp))
+
+                if (!isPremium) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(FiButtonContainer)
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = subStrings.profileCardUpgradeCta,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = FiButtonContent
+                        )
+                    }
+                } else {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = subStrings.manageInPlayStore,
+                        tint = FiSecondaryText,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+
         Spacer(modifier = Modifier.height(20.dp))
 
         // Group: Cloud & Google Account
@@ -521,7 +633,11 @@ fun ProfileScreen(
                     icon = Icons.Default.CheckCircle,
                     title = strings.autoResponder,
                     value = if (autoResponderMessage.isNullOrBlank()) strings.disabled else strings.active,
-                    onClick = { showAutoResponderDialog = true }
+                    isLocked = !isPremium,
+                    onClick = {
+                        if (isPremium) showAutoResponderDialog = true else onOpenPaywall(null)
+                    },
+                    modifier = Modifier.testTag("profile_auto_responder_item")
                 )
             }
         }
@@ -631,7 +747,11 @@ fun ProfileScreen(
                     } else {
                         strings.autoDeleteAfterDays.replace("%d", messageExpirationDays.toString())
                     },
-                    onClick = { showExpirationDialog = true }
+                    isLocked = !isPremium,
+                    onClick = {
+                        if (isPremium) showExpirationDialog = true else onOpenPaywall(null)
+                    },
+                    modifier = Modifier.testTag("profile_message_expiration_item")
                 )
             }
         }
@@ -733,11 +853,19 @@ fun ProfileScreen(
         ) {
             Column {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = !isPremium) { onOpenPaywall(null) }
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                        .testTag("profile_biometric_lock_row"),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         Text(
                             text = strings.biometricAppLock,
                             style = FiTypography.titleMedium,
@@ -745,11 +873,19 @@ fun ProfileScreen(
                             fontSize = 15.sp,
                             color = FiPrimary
                         )
+                        if (!isPremium) {
+                            com.visentastudio.fichat.ui.subscription.PremiumLockBadge(
+                                label = "PRO",
+                                compact = true
+                            )
+                        }
                     }
                     Spacer(modifier = Modifier.width(10.dp))
                     Switch(
-                        checked = isAppLockEnabled,
-                        onCheckedChange = { viewModel.toggleAppLock(it) },
+                        checked = isAppLockEnabled && isPremium,
+                        onCheckedChange = {
+                            if (isPremium) viewModel.toggleAppLock(it) else onOpenPaywall(null)
+                        },
                         colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = IosSystemBlue)
                     )
                 }
@@ -1198,6 +1334,7 @@ private fun IosProfileMenuItem(
     titleColor: Color = FiPrimary,
     valueColor: Color = FiSecondaryText,
     iconTint: Color = IosSystemBlue,
+    isLocked: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     Row(
@@ -1240,12 +1377,23 @@ private fun IosProfileMenuItem(
             }
         }
 
-        Icon(
-            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-            contentDescription = null,
-            tint = FiSecondaryText.copy(alpha = 0.5f),
-            modifier = Modifier.size(18.dp)
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (isLocked) {
+                com.visentastudio.fichat.ui.subscription.PremiumLockBadge(
+                    label = "PRO",
+                    compact = true
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = FiSecondaryText.copy(alpha = 0.5f),
+                modifier = Modifier.size(18.dp)
+            )
+        }
     }
 }
 

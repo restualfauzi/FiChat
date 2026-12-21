@@ -125,7 +125,9 @@ fun ChatScreen(
     modifier: Modifier = Modifier,
     onNavigateToOfflineAi: () -> Unit = {},
     offlineAiReady: Boolean = false,
-    offlineAiLanguage: String = "system"
+    offlineAiLanguage: String = "system",
+    isPremium: Boolean = false,
+    onRequirePremium: (String?) -> Unit = {}
 ) {
     val messages by viewModel.messages.collectAsState()
     val contacts by viewModel.contacts.collectAsState()
@@ -876,7 +878,9 @@ fun ChatScreen(
             userProfileId = userProfile.id,
             connectedCount = connectedDevices.size,
             onDismissRequest = { showGlobalChatRoom = false },
-            onNavigateToPrivateChat = onNavigateToPrivateChat
+            onNavigateToPrivateChat = onNavigateToPrivateChat,
+            isPremium = isPremium,
+            onRequirePremium = onRequirePremium
         )
     }
 
@@ -889,7 +893,9 @@ fun ChatScreen(
             connectedCount = -1,
             onDismissRequest = { showGlobalCloudChatRoom = false },
             isCloud = true,
-            onNavigateToPrivateChat = onNavigateToPrivateChat
+            onNavigateToPrivateChat = onNavigateToPrivateChat,
+            isPremium = isPremium,
+            onRequirePremium = onRequirePremium
         )
     }
 
@@ -1234,7 +1240,9 @@ private fun GlobalMeshChatRoomDialog(
     connectedCount: Int,
     onDismissRequest: () -> Unit,
     isCloud: Boolean = false,
-    onNavigateToPrivateChat: (String, String) -> Unit = { _, _ -> }
+    onNavigateToPrivateChat: (String, String) -> Unit = { _, _ -> },
+    isPremium: Boolean = false,
+    onRequirePremium: (String?) -> Unit = {}
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val strings = LocalAppStrings.current
@@ -1412,6 +1420,8 @@ private fun GlobalMeshChatRoomDialog(
                     onCancelReply = { replyingToMessage = null },
                     isRecordingVoiceNote = isRecordingVoiceNote,
                     isCloud = isCloud,
+                    isPremium = isPremium,
+                    onRequirePremium = { onRequirePremium(null) },
                     onStartVoiceNote = {
                         if (androidx.core.content.ContextCompat.checkSelfPermission(
                                 context,

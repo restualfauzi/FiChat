@@ -27,6 +27,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.Height
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Sensors
@@ -84,7 +85,9 @@ fun ToolsScreen(
     showTitle: Boolean = true,
     onNavigateToOfflineAi: () -> Unit = {},
     offlineAiReady: Boolean = false,
-    offlineAiLanguage: String = "system"
+    offlineAiLanguage: String = "system",
+    isPremium: Boolean = false,
+    onRequirePremium: (String?) -> Unit = {}
 ) {
     val context = LocalContext.current
     val strings = LocalAppStrings.current
@@ -452,13 +455,25 @@ fun ToolsScreen(
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
-                            Text(
-                                text = strings.walkieTalkieTitle,
-                                style = FiTypography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 15.sp,
-                                color = FiPrimary
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = strings.walkieTalkieTitle,
+                                    style = FiTypography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 15.sp,
+                                    color = FiPrimary
+                                )
+                                if (!isPremium) {
+                                    com.visentastudio.fichat.ui.subscription.PremiumLockBadge(
+                                        label = "PRO",
+                                        compact = true,
+                                        modifier = Modifier.testTag("tools_walkie_lock_badge")
+                                    )
+                                }
+                            }
                             Text(
                                 text = "$intercomChannel • ${connectedDevices.size} ${strings.nearbyNodes}",
                                 style = FiTypography.bodySmall,
@@ -473,7 +488,9 @@ fun ToolsScreen(
                         modifier = Modifier
                             .clip(RoundedCornerShape(14.dp))
                             .background(FiSurfaceVariant)
-                            .clickable { showChannelDialog = true }
+                            .clickable {
+                                if (isPremium) showChannelDialog = true else onRequirePremium(null)
+                            }
                             .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                         Text(
@@ -540,7 +557,9 @@ fun ToolsScreen(
                                 }
                             )
                             .clickable {
-                                if (isTransmittingIntercom) {
+                                if (!isPremium) {
+                                    onRequirePremium(null)
+                                } else if (isTransmittingIntercom) {
                                     viewModel.stopIntercomTransmitting()
                                 } else {
                                     if (androidx.core.content.ContextCompat.checkSelfPermission(
@@ -553,19 +572,24 @@ fun ToolsScreen(
                                         audioPermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
                                     }
                                 }
-                            },
+                            }
+                            .testTag("tools_walkie_ptt_button"),
                         contentAlignment = Alignment.Center
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Icon(
-                                imageVector = Icons.Default.Mic,
-                                contentDescription = "Push To Talk",
+                                imageVector = if (isPremium) Icons.Default.Mic else Icons.Default.Lock,
+                                contentDescription = if (isPremium) "Push To Talk" else "FiChat Pro",
                                 tint = Color.White,
                                 modifier = Modifier.size(28.dp)
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = if (isTransmittingIntercom) strings.transmitting else strings.pushToTalk,
+                                text = when {
+                                    !isPremium -> "FICHAT PRO"
+                                    isTransmittingIntercom -> strings.transmitting
+                                    else -> strings.pushToTalk
+                                },
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Black,
                                 color = Color.White,
@@ -615,7 +639,10 @@ fun ToolsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
                         Box(
                             modifier = Modifier.size(28.dp),
                             contentAlignment = Alignment.Center
@@ -629,13 +656,25 @@ fun ToolsScreen(
                         }
                         Spacer(modifier = Modifier.width(12.dp))
                         Column {
-                            Text(
-                                text = if (isLoraConnected) loraDeviceName else strings.loraDisconnected,
-                                style = FiTypography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 15.sp,
-                                color = FiPrimary
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = if (isLoraConnected) loraDeviceName else strings.loraDisconnected,
+                                    style = FiTypography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 15.sp,
+                                    color = FiPrimary
+                                )
+                                if (!isPremium) {
+                                    com.visentastudio.fichat.ui.subscription.PremiumLockBadge(
+                                        label = "PRO",
+                                        compact = true,
+                                        modifier = Modifier.testTag("tools_lora_lock_badge")
+                                    )
+                                }
+                            }
                             Text(
                                 text = if (isLoraConnected) "$loraFrequency • $loraNodesCount ${strings.activeNodes}" else strings.loraConnectHint,
                                 style = FiTypography.bodySmall,
@@ -646,9 +685,12 @@ fun ToolsScreen(
                     }
 
                     Switch(
-                        checked = isLoraConnected,
-                        onCheckedChange = { viewModel.toggleLoraConnection() },
-                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = Color(0xFF34C759))
+                        checked = isLoraConnected && isPremium,
+                        onCheckedChange = {
+                            if (isPremium) viewModel.toggleLoraConnection() else onRequirePremium(null)
+                        },
+                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = Color(0xFF34C759)),
+                        modifier = Modifier.testTag("tools_lora_switch")
                     )
                 }
 

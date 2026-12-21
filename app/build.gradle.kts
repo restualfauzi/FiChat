@@ -98,4 +98,5 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.osmdroid.android)
     implementation(libs.litertlm.android)
+    implementation(libs.billing.ktx)
 }

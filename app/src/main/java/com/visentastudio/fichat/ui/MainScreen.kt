@@ -18,10 +18,12 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.collectAsState
@@ -30,6 +32,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.visentastudio.fichat.ui.theme.FiBorder
 import com.visentastudio.fichat.ui.theme.FiPrimary
 import com.visentastudio.fichat.ui.theme.FiSurface
@@ -77,6 +80,29 @@ fun MainScreen(
         androidx.lifecycle.viewmodel.compose.viewModel()
     val offlineAiUiState by offlineAiViewModel.uiState.collectAsState()
     var dismissUpdateDialog by remember { mutableStateOf(false) }
+
+    val appContext = LocalContext.current.applicationContext
+    val billingManager = remember(appContext) {
+        com.visentastudio.fichat.data.billing.FiChatBillingManager(
+            context = appContext,
+            preferencesRepository = com.visentastudio.fichat.data.local.preference.UserPreferencesRepository(appContext)
+        )
+    }
+    DisposableEffect(billingManager) {
+        onDispose { billingManager.release() }
+    }
+    val billingState by billingManager.uiState.collectAsStateWithLifecycle()
+    val subStrings = remember(appLanguage) {
+        com.visentastudio.fichat.ui.subscription.subscriptionStringsFor(appLanguage)
+    }
+    var showPaywall by remember { mutableStateOf(false) }
+    var paywallHighlightNotice by remember { mutableStateOf<String?>(null) }
+    val openPaywall: (String?) -> Unit = { notice ->
+        billingManager.clearStatusMessage()
+        billingManager.connectAndSync()
+        paywallHighlightNotice = notice
+        showPaywall = true
+    }
 
     if (appUpdateInfo != null && !dismissUpdateDialog) {
         com.visentastudio.fichat.ui.components.IosAppUpdateDialog(
@@ -195,7 +221,9 @@ fun MainScreen(
                                         navController.navigate(Screen.OfflineAiChat.route)
                                     },
                                     offlineAiReady = offlineAiUiState.downloadedModelIds.isNotEmpty(),
-                                    offlineAiLanguage = appLanguage
+                                    offlineAiLanguage = appLanguage,
+                                    isPremium = billingState.isPremium,
+                                    onRequirePremium = openPaywall
                                 )
                                 1 -> ActiveUsersScreen(
                                     viewModel = communityViewModel,
@@ -210,11 +238,16 @@ fun MainScreen(
                                         navController.navigate(Screen.OfflineAiChat.route)
                                     },
                                     offlineAiReady = offlineAiUiState.downloadedModelIds.isNotEmpty(),
-                                    offlineAiLanguage = appLanguage
+                                    offlineAiLanguage = appLanguage,
+                                    isPremium = billingState.isPremium,
+                                    onRequirePremium = openPaywall
                                 )
                                 4 -> ProfileScreen(
                                     viewModel = profileViewModel,
-                                    onGoogleSignIn = onGoogleSignIn
+                                    onGoogleSignIn = onGoogleSignIn,
+                                    isPremium = billingState.isPremium,
+                                    activePlanId = billingState.activePlanId,
+                                    onOpenPaywall = openPaywall
                                 )
                             }
                         }
@@ -232,7 +265,9 @@ fun MainScreen(
                         com.visentastudio.fichat.ui.ai.OfflineAiChatScreen(
                             viewModel = offlineAiViewModel,
                             languageCode = appLanguage,
-                            onNavigateBack = { navController.popBackStack() }
+                            onNavigateBack = { navController.popBackStack() },
+                            isPremium = billingState.isPremium,
+                            onRequirePremium = openPaywall
                         )
                     }
                 composable(Screen.PrivateChat.route) { backStackEntry ->
@@ -263,7 +298,9 @@ fun MainScreen(
                         contactId = contactId,
                         contactName = contactName,
                         viewModel = privateChatViewModel,
-                        onNavigateBack = { navController.popBackStack() }
+                        onNavigateBack = { navController.popBackStack() },
+                        isPremium = billingState.isPremium,
+                        onRequirePremium = openPaywall
                     )
                 }
             }
@@ -302,6 +339,31 @@ fun MainScreen(
                         if (currentRoute != BottomNavItem.Chat.route) {
                             navController.popBackStack(BottomNavItem.Chat.route, false)
                         }
+                    }
+                )
+            }
+            if (showPaywall) {
+                com.visentastudio.fichat.ui.subscription.FiChatPaywallDialog(
+                    billingState = billingState,
+                    languageCode = appLanguage,
+                    highlightNotice = paywallHighlightNotice,
+                    onDismiss = {
+                        showPaywall = false
+                        paywallHighlightNotice = null
+                        billingManager.clearStatusMessage()
+                    },
+                    onSubscribe = { activity, plan ->
+                        billingManager.launchSubscriptionFlow(
+                            activity = activity,
+                            plan = plan,
+                            notConfiguredMessage = subStrings.playNotConfiguredError
+                        )
+                    },
+                    onRestorePurchases = {
+                        billingManager.restorePurchases(
+                            restoredMessage = subStrings.restoreSuccess,
+                            noActiveMessage = subStrings.restoreNoneFound
+                        )
                     }
                 )
             }

@@ -15,7 +15,7 @@ import kotlinx.coroutines.flow.callbackFlow
 
 class CloudRepository {
     private val database: FirebaseDatabase by lazy {
-        val url = "https://fichat-9892e-default-rtdb.asia-southeast1.firebasedatabase.app"
+        val url = "https://fichatproject-default-rtdb.asia-southeast1.firebasedatabase.app"
         val db = try {
             FirebaseDatabase.getInstance(url)
         } catch (_: Exception) {
