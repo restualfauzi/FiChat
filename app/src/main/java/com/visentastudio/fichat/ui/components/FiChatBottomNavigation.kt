@@ -46,6 +46,10 @@ import com.visentastudio.fichat.ui.theme.FiSurface
 fun FiChatBottomNavigation(
     currentRoute: String,
     onItemSelected: (BottomNavItem) -> Unit,
+    chatBadgeCount: Int = 0,
+    activeUsersBadgeCount: Int = 0,
+    userPhotoUrl: String? = null,
+    userName: String = "",
     modifier: Modifier = Modifier
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -174,20 +178,59 @@ fun FiChatBottomNavigation(
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                if (item.iconVector != null) {
-                                    Icon(
-                                        imageVector = item.iconVector,
-                                        contentDescription = label,
-                                        tint = itemColor,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                } else if (item.iconResId != null) {
-                                    Icon(
-                                        painter = androidx.compose.ui.res.painterResource(id = item.iconResId),
-                                        contentDescription = label,
-                                        tint = itemColor,
-                                        modifier = Modifier.size(20.dp)
-                                    )
+                                val badgeCount = when (item) {
+                                    BottomNavItem.Chat -> chatBadgeCount
+                                    BottomNavItem.ActiveUsers -> activeUsersBadgeCount
+                                    else -> 0
+                                }
+                                Box {
+                                    if (item == BottomNavItem.Profile && !userPhotoUrl.isNullOrBlank()) {
+                                        UserAvatar(
+                                            name = userName.ifBlank { label },
+                                            avatarUrl = userPhotoUrl,
+                                            identifier = userName,
+                                            modifier = Modifier
+                                                .size(22.dp)
+                                                .border(
+                                                    width = if (selected) 1.5.dp else 0.75.dp,
+                                                    color = if (selected) activeColor else FiBorder,
+                                                    shape = androidx.compose.foundation.shape.CircleShape
+                                                ),
+                                            fontSize = 10.sp
+                                        )
+                                    } else if (item.iconVector != null) {
+                                        Icon(
+                                            imageVector = item.iconVector,
+                                            contentDescription = label,
+                                            tint = itemColor,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    } else if (item.iconResId != null) {
+                                        Icon(
+                                            painter = androidx.compose.ui.res.painterResource(id = item.iconResId),
+                                            contentDescription = label,
+                                            tint = itemColor,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                    if (badgeCount > 0) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(start = 10.dp)
+                                                .size(if (badgeCount > 9) 16.dp else 14.dp)
+                                                .clip(androidx.compose.foundation.shape.CircleShape)
+                                                .background(Color(0xFFFF3B30)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = if (badgeCount > 9) "9+" else badgeCount.toString(),
+                                                color = Color.White,
+                                                fontSize = 8.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
                                 }
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(

@@ -46,33 +46,40 @@ fun UserAvatar(
     identifier: String = name,
     fontSize: TextUnit = 20.sp
 ) {
-    var isError by remember(avatarUrl) { mutableStateOf(false) }
+    val cleanUrl = avatarUrl?.trim()?.takeIf { it.isNotBlank() }
+    var isError by remember(cleanUrl) { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
 
-    if (!avatarUrl.isNullOrBlank() && !isError) {
-        val imageRequest = remember(avatarUrl, context) {
-            coil.request.ImageRequest.Builder(context)
-                .data(avatarUrl)
-                .crossfade(true)
-                .size(128, 128)
-                .diskCacheKey(avatarUrl)
-                .memoryCacheKey(avatarUrl)
-                .build()
-        }
-        coil.compose.AsyncImage(
-            model = imageRequest,
-            contentDescription = name,
-            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-            onError = { isError = true },
-            modifier = modifier.clip(CircleShape)
-        )
-    } else {
+    Box(
+        modifier = modifier.clip(CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
         GradientAvatar(
             name = name,
-            modifier = modifier,
+            modifier = Modifier.matchParentSize(),
             identifier = identifier,
             fontSize = fontSize
         )
+
+        if (cleanUrl != null && !isError) {
+            val imageRequest = remember(cleanUrl, context) {
+                coil.request.ImageRequest.Builder(context)
+                    .data(cleanUrl)
+                    .crossfade(true)
+                    .diskCacheKey(cleanUrl)
+                    .memoryCacheKey(cleanUrl)
+                    .build()
+            }
+            coil.compose.AsyncImage(
+                model = imageRequest,
+                contentDescription = name,
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                onError = { isError = true },
+                modifier = Modifier
+                    .matchParentSize()
+                    .clip(CircleShape)
+            )
+        }
     }
 }
 

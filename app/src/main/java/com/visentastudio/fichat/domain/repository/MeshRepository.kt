@@ -14,6 +14,7 @@ interface MeshRepository {
     val pttAudioFlow: Flow<MeshMessage>
     val meshStatusState: StateFlow<MeshStatus>
     val connectedDevicesState: StateFlow<List<MeshDevice>>
+    val transferProgress: StateFlow<com.visentastudio.fichat.domain.model.MeshTransferProgress?>
     val networkHardwareStatusFlow: StateFlow<com.visentastudio.fichat.domain.model.MeshHardwareStatus>
     val userProfileFlow: Flow<UserProfile>
     val isOnboardingCompletedFlow: Flow<Boolean>
@@ -68,7 +69,8 @@ interface MeshRepository {
     fun sendPttAudioFrame(
         content: String,
         senderId: String,
-        senderName: String
+        senderName: String,
+        recipientId: String? = null
     ): MeshMessage
 
     suspend fun markMessageAsSeen(messageId: String)
@@ -103,7 +105,7 @@ interface MeshRepository {
     suspend fun setMessageExpirationDays(days: Int)
     
     suspend fun saveContact(contact: ContactEntity)
-    suspend fun sendFriendRequest(targetUserId: String, targetUserName: String, targetPhotoUrl: String? = null)
+    suspend fun sendFriendRequest(targetUserId: String, targetUserName: String, targetPhotoUrl: String? = null, targetPublicKey: String? = null)
     suspend fun acceptFriendRequest(contactId: String)
     suspend fun declineFriendRequest(contactId: String)
     suspend fun deleteContact(contactId: String)

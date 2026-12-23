@@ -96,7 +96,7 @@ fun FiChatTopBar(
                 Box(
                     modifier = Modifier
                         .clip(CircleShape)
-                        .background(Color(0xFFE5E5EA))
+                        .background(FiSurfaceVariant)
                         .padding(horizontal = 10.dp, vertical = 5.dp)
                 ) {
                     Row(
@@ -236,7 +236,7 @@ private fun IosTopBarActionMenu(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "Cancel",
+                        text = com.visentastudio.fichat.ui.localization.LocalAppStrings.current.cancel,
                         style = FiTypography.bodyMedium,
                         color = FiSecondaryText
                     )

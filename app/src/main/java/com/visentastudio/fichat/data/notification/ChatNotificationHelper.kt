@@ -130,4 +130,60 @@ object ChatNotificationHelper {
         val notifId = if (isSos) 9999 else (message.senderId.hashCode() and 0x7FFFFFFF)
         notificationManager.notify(notifId, builder.build())
     }
+
+    fun showFriendRequestNotification(
+        context: Context,
+        senderId: String,
+        senderName: String,
+        title: String = "New Friend Request",
+        body: String = "$senderName wants to add you as a friend",
+        notifEnabled: Boolean = true,
+        soundEnabled: Boolean = true
+    ) {
+        if (!notifEnabled || senderId.isBlank()) return
+        val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                CHANNEL_MESSAGES_ID,
+                "FiChat Incoming Messages",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Notifications for incoming messages and friend requests"
+                enableVibration(true)
+            }
+            notificationManager.createNotificationChannel(channel)
+        }
+
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra("openContacts", true)
+        }
+        val pendingIntentFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        } else {
+            PendingIntent.FLAG_UPDATE_CURRENT
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            ("fr_$senderId").hashCode(),
+            intent,
+            pendingIntentFlags
+        )
+
+        val builder = NotificationCompat.Builder(context, CHANNEL_MESSAGES_ID)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_SOCIAL)
+            .setAutoCancel(true)
+            .setContentIntent(pendingIntent)
+
+        if (soundEnabled) {
+            builder.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION))
+        }
+
+        notificationManager.notify(("fr_$senderId").hashCode() and 0x7FFFFFFF, builder.build())
+    }
 }

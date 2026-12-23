@@ -10,16 +10,25 @@ import java.io.ByteArrayOutputStream
 
 object ImageUtils {
 
+    private fun webpFormat(): Bitmap.CompressFormat {
+        return if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            Bitmap.CompressFormat.WEBP_LOSSY
+        } else {
+            @Suppress("DEPRECATION")
+            Bitmap.CompressFormat.WEBP
+        }
+    }
+
     /**
-     * Compresses image from Uri into an ultra-compact Base64 string optimized for Bluetooth Mesh Network.
-     * Max dimension: 480px, quality: 45%.
-     * Performs iterative compression if necessary to guarantee size stays under 35 KB for fast Mesh transmission.
+     * Compresses image from Uri into an ultra-compact WebP Base64 string optimized for Bluetooth Mesh Network.
+     * WebP is ~25-40% smaller than JPEG at equivalent quality, minimizing BLE fragments.
+     * Guarantees size stays under 35 KB (with iterative quality and dimension reduction).
      */
     fun uriToBase64(
         context: Context,
         uri: Uri,
-        maxDimension: Int = 480,
-        quality: Int = 45,
+        maxDimension: Int = 512,
+        quality: Int = 52,
         maxByteSize: Int = 35 * 1024
     ): String? {
         return try {
@@ -40,24 +49,81 @@ object ImageUtils {
             isStream.close()
 
             if (originalBitmap == null) {
-                // Fallback to file reading if not a bitmap
-                return fileUriToBase64(context, uri)
+                // Fallback to compressed file reading if not a bitmap
+                return fileUriToMeshPayload(context, uri)
             }
 
-            val scaledBitmap = scaleBitmap(originalBitmap, maxDimension)
-            var currentQuality = quality
-            var outputStream = ByteArrayOutputStream()
-            scaledBitmap.compress(Bitmap.CompressFormat.JPEG, currentQuality, outputStream)
+            val format = webpFormat()
+            var targetDim = maxDimension
+            var byteArray = ByteArray(0)
+            while (targetDim >= 240) {
+                val scaledBitmap = scaleBitmap(originalBitmap, targetDim)
+                var currentQuality = quality
+                var outputStream = ByteArrayOutputStream()
+                scaledBitmap.compress(format, currentQuality, outputStream)
 
-            // Iteratively compress if image size exceeds maxByteSize
-            while (outputStream.size() > maxByteSize && currentQuality > 15) {
-                currentQuality -= 10
-                outputStream = ByteArrayOutputStream()
-                scaledBitmap.compress(Bitmap.CompressFormat.JPEG, currentQuality, outputStream)
+                while (outputStream.size() > maxByteSize && currentQuality > 16) {
+                    currentQuality -= 10
+                    outputStream = ByteArrayOutputStream()
+                    scaledBitmap.compress(format, currentQuality, outputStream)
+                }
+
+                byteArray = outputStream.toByteArray()
+                if (scaledBitmap !== originalBitmap) scaledBitmap.recycle()
+                if (byteArray.size <= maxByteSize) break
+                targetDim = (targetDim * 0.72f).toInt()
+            }
+            originalBitmap.recycle()
+
+            if (byteArray.isEmpty()) null else Base64.encodeToString(byteArray, Base64.NO_WRAP)
+        } catch (e: Throwable) {
+            e.printStackTrace()
+            null
+        }
+    }
+
+    /**
+     * Compresses an arbitrary file for offline Bluetooth Mesh using GZIP (when smaller than raw bytes)
+     * and formats it with the standard "FILE:<name>:GZIP:<payload>" convention.
+     */
+    fun fileUriToMeshPayload(context: Context, uri: Uri, maxCompressedBytes: Int = 100 * 1024): String? {
+        return try {
+            val mimeType = context.contentResolver.getType(uri).orEmpty()
+            if (mimeType.startsWith("image/")) {
+                return uriToBase64(context, uri)
             }
 
-            val byteArray = outputStream.toByteArray()
-            Base64.encodeToString(byteArray, Base64.NO_WRAP)
+            val rawBytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
+            val ts = com.visentastudio.fichat.ui.localization.toolsStringsFor(
+                com.visentastudio.fichat.ui.activities.MainActivity.currentLanguageCode
+            )
+            if (rawBytes.size > 1024 * 1024) {
+                android.widget.Toast.makeText(
+                    context,
+                    ts.meshFileTooLarge1Mb,
+                    android.widget.Toast.LENGTH_LONG
+                ).show()
+                return null
+            }
+
+            val gzipOut = ByteArrayOutputStream()
+            java.util.zip.GZIPOutputStream(gzipOut).use { it.write(rawBytes) }
+            val gzipBytes = gzipOut.toByteArray()
+
+            val useGzip = gzipBytes.size < rawBytes.size
+            val finalBytes = if (useGzip) gzipBytes else rawBytes
+            if (finalBytes.size > maxCompressedBytes) {
+                android.widget.Toast.makeText(
+                    context,
+                    ts.meshFileTooLargeKb(maxCompressedBytes / 1024),
+                    android.widget.Toast.LENGTH_LONG
+                ).show()
+                return null
+            }
+
+            val fileName = getFileName(context, uri)?.replace(":", "_") ?: "file"
+            val encoded = Base64.encodeToString(finalBytes, Base64.NO_WRAP)
+            if (useGzip) "FILE:$fileName:GZIP:$encoded" else "FILE:$fileName:$encoded"
         } catch (e: Throwable) {
             e.printStackTrace()
             null
@@ -75,9 +141,12 @@ object ImageUtils {
             inputStream.close()
 
             if (bytes.size > maxBytes) {
+                val ts = com.visentastudio.fichat.ui.localization.toolsStringsFor(
+                    com.visentastudio.fichat.ui.activities.MainActivity.currentLanguageCode
+                )
                 android.widget.Toast.makeText(
                     context,
-                    "Ukuran berkas terlalu besar (Maksimal 100KB untuk Jaringan Mesh)",
+                    ts.meshFileTooLargeKb((maxBytes / 1024).toInt()),
                     android.widget.Toast.LENGTH_LONG
                 ).show()
                 return null
@@ -90,15 +159,148 @@ object ImageUtils {
         }
     }
 
-    fun bitmapToBase64(bitmap: Bitmap, maxDimension: Int = 480, quality: Int = 45): String? {
+    /**
+     * Compresses an image aggressively for Firebase Realtime Database so cloud storage stays lean.
+     * Targets <= 45 KB raw JPEG bytes (~60 KB Base64) by iteratively lowering JPEG quality and dimensions.
+     */
+    fun uriToCloudImageBase64(
+        context: Context,
+        uri: Uri,
+        initialMaxDimension: Int = 720,
+        initialQuality: Int = 62,
+        targetMaxRawBytes: Int = 45 * 1024
+    ): String? {
+        return try {
+            val boundsOptions = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, boundsOptions)
+            } ?: return null
+
+            var sampleSize = 1
+            while ((boundsOptions.outWidth / sampleSize) > initialMaxDimension * 2 ||
+                (boundsOptions.outHeight / sampleSize) > initialMaxDimension * 2
+            ) {
+                sampleSize *= 2
+            }
+
+            val decodeOptions = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+            val originalBitmap = context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, decodeOptions)
+            } ?: return null
+
+            var maxDim = initialMaxDimension
+            var byteArray = ByteArray(0)
+            while (maxDim >= 320) {
+                val scaled = scaleBitmap(originalBitmap, maxDim)
+                var quality = initialQuality
+                var output = ByteArrayOutputStream()
+                scaled.compress(Bitmap.CompressFormat.JPEG, quality, output)
+                while (output.size() > targetMaxRawBytes && quality > 22) {
+                    quality -= 10
+                    output = ByteArrayOutputStream()
+                    scaled.compress(Bitmap.CompressFormat.JPEG, quality, output)
+                }
+                byteArray = output.toByteArray()
+                if (scaled !== originalBitmap) scaled.recycle()
+                if (byteArray.size <= targetMaxRawBytes) break
+                maxDim = (maxDim * 0.72f).toInt()
+            }
+            originalBitmap.recycle()
+
+            if (byteArray.isEmpty()) null else Base64.encodeToString(byteArray, Base64.NO_WRAP)
+        } catch (e: Throwable) {
+            e.printStackTrace()
+            null
+        }
+    }
+
+    /**
+     * Compresses an arbitrary file for Cloud RTDB using GZIP (when smaller than raw bytes)
+     * and enforces a strict post-compression size limit (default 64 KB) to prevent database bloat.
+     * Encodes files using the existing "FILE:<filename>:<payload>" convention.
+     */
+    fun fileUriToCloudBase64(
+        context: Context,
+        uri: Uri,
+        maxCompressedBytes: Int = 64 * 1024,
+        tooLargeMessage: String? = null
+    ): String? {
+        return try {
+            val mimeType = context.contentResolver.getType(uri).orEmpty()
+            if (mimeType.startsWith("image/")) {
+                return uriToCloudImageBase64(context, uri)
+            }
+
+            val rawBytes = context.contentResolver.openInputStream(uri)?.use { stream ->
+                stream.readBytes()
+            } ?: return null
+
+            // Guard against absurdly huge files before compressing (1 MB raw cap)
+            if (rawBytes.size > 1024 * 1024) {
+                tooLargeMessage?.let {
+                    android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_LONG).show()
+                }
+                return null
+            }
+
+            val gzipOut = ByteArrayOutputStream()
+            java.util.zip.GZIPOutputStream(gzipOut).use { it.write(rawBytes) }
+            val gzipBytes = gzipOut.toByteArray()
+
+            val useGzip = gzipBytes.size < rawBytes.size
+            val finalBytes = if (useGzip) gzipBytes else rawBytes
+            if (finalBytes.size > maxCompressedBytes) {
+                tooLargeMessage?.let {
+                    android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_LONG).show()
+                }
+                return null
+            }
+
+            val fileName = getFileName(context, uri)?.replace(":", "_") ?: "file"
+            val encoded = Base64.encodeToString(finalBytes, Base64.NO_WRAP)
+            if (useGzip) "FILE:$fileName:GZIP:$encoded" else "FILE:$fileName:$encoded"
+        } catch (e: Throwable) {
+            e.printStackTrace()
+            null
+        }
+    }
+
+    fun bitmapToBase64(bitmap: Bitmap, maxDimension: Int = 512, quality: Int = 52): String? {
         return try {
             val scaledBitmap = scaleBitmap(bitmap, maxDimension)
             val outputStream = ByteArrayOutputStream()
-            scaledBitmap.compress(Bitmap.CompressFormat.JPEG, quality, outputStream)
+            scaledBitmap.compress(webpFormat(), quality, outputStream)
             val byteArray = outputStream.toByteArray()
+            if (scaledBitmap !== bitmap) scaledBitmap.recycle()
             Base64.encodeToString(byteArray, Base64.NO_WRAP)
         } catch (e: Exception) {
             e.printStackTrace()
+            null
+        }
+    }
+
+    /**
+     * Generates an ultra-tiny (~0.5-1.5 KB) WebP thumbnail preview from an already-compressed
+     * Base64 image so receivers see an instant blurred preview in <1s over BLE Mesh while
+     * the full photo fragments finish downloading.
+     */
+    fun createBlurredPreviewBase64(
+        fullBase64: String,
+        maxDimension: Int = 64,
+        quality: Int = 28
+    ): String? {
+        return try {
+            val clean = if (fullBase64.contains(",")) fullBase64.substringAfter(",") else fullBase64
+            val rawBytes = Base64.decode(clean.trim(), Base64.DEFAULT)
+            val decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size) ?: return null
+            val mini = scaleBitmap(decoded, maxDimension)
+            val out = ByteArrayOutputStream()
+            mini.compress(webpFormat(), quality, out)
+            if (mini !== decoded) mini.recycle()
+            decoded.recycle()
+            val previewBytes = out.toByteArray()
+            if (previewBytes.isEmpty()) null else Base64.encodeToString(previewBytes, Base64.NO_WRAP)
+        } catch (_: Throwable) {
             null
         }
     }

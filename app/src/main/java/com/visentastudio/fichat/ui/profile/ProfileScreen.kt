@@ -49,6 +49,8 @@ import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExitToApp
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.Language
@@ -56,6 +58,7 @@ import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.QrCode
 import androidx.compose.material.icons.filled.Radio
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.SignalCellularAlt
 import androidx.compose.material.icons.filled.Star
@@ -127,6 +130,7 @@ fun ProfileScreen(
 ) {
     val context = LocalContext.current
     val strings = LocalAppStrings.current
+    val commonStrings = com.visentastudio.fichat.ui.localization.LocalCommonUiStrings.current
     val appLanguageForSub by viewModel.appLanguage.collectAsState()
     val subStrings = remember(appLanguageForSub) {
         com.visentastudio.fichat.ui.subscription.subscriptionStringsFor(appLanguageForSub)
@@ -272,7 +276,7 @@ fun ProfileScreen(
                                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
                                 val clip = android.content.ClipData.newPlainText("UID", userProfile.displayUid)
                                 clipboard?.setPrimaryClip(clip)
-                                Toast.makeText(context, "UID copied: ${userProfile.displayUid}", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, commonStrings.uidCopied(userProfile.displayUid), Toast.LENGTH_SHORT).show()
                             }
                             .padding(horizontal = 12.dp, vertical = 5.dp)
                     ) {
@@ -470,7 +474,7 @@ fun ProfileScreen(
                     title = "Firebase Realtime Sync",
                     value = if (isGoogleLinked) strings.online else strings.offline,
                     onClick = {
-                        Toast.makeText(context, "Cloud RTDB: ${if (isGoogleLinked) strings.online else strings.offline}", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, commonStrings.cloudRtdbStatus(if (isGoogleLinked) strings.online else strings.offline), Toast.LENGTH_SHORT).show()
                     }
                 )
                 HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
@@ -553,7 +557,8 @@ fun ProfileScreen(
         Spacer(modifier = Modifier.height(20.dp))
 
         // Group: Panduan & Bantuan
-        IosSectionTitle(title = "USER GUIDE & HELP")
+        val helpStrings = com.visentastudio.fichat.ui.localization.LocalHelpContentStrings.current
+        IosSectionTitle(title = helpStrings.sectionTitle)
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
@@ -564,32 +569,32 @@ fun ProfileScreen(
             Column {
                 IosProfileMenuItem(
                     icon = Icons.Default.MenuBook,
-                    title = "FiChat User Guide & Tutorial",
-                    value = "Open User Manual",
+                    title = helpStrings.userGuideTitle,
+                    value = helpStrings.userGuideSubtitle,
                     onClick = { showUserGuideDialog = true }
                 )
                 HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
                 IosProfileMenuItem(
                     icon = Icons.Default.MenuBook,
-                    title = "Replay Interactive Tour",
-                    value = "Start Coach Marks",
+                    title = helpStrings.replayTourTitle,
+                    value = helpStrings.replayTourSubtitle,
                     onClick = {
                         viewModel.restartCoachMarks()
-                        Toast.makeText(context, "Interactive tour restarted!", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, commonStrings.tourRestarted, Toast.LENGTH_SHORT).show()
                     }
                 )
                 HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
                 IosProfileMenuItem(
                     icon = Icons.Default.HelpOutline,
-                    title = "Frequently Asked Questions (FAQ)",
-                    value = "View FAQs",
+                    title = helpStrings.faqTitle,
+                    value = helpStrings.faqSubtitle,
                     onClick = { showFaqDialog = true }
                 )
                 HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
                 IosProfileMenuItem(
                     icon = Icons.Default.BugReport,
-                    title = "Report Bug & Contact Developer",
-                    value = "Send Feedback",
+                    title = helpStrings.reportBugTitle,
+                    value = helpStrings.reportBugSubtitle,
                     onClick = { showReportBugDialog = true }
                 )
             }
@@ -1512,7 +1517,7 @@ private fun IosSingleInputDialog(
                 )
 
                 Spacer(modifier = Modifier.height(16.dp))
-                HorizontalDivider(color = Color(0xFF3C3C43).copy(alpha = 0.2f), thickness = 0.5.dp)
+                HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
 
                 Row(
                     modifier = Modifier
@@ -1532,7 +1537,7 @@ private fun IosSingleInputDialog(
                         modifier = Modifier
                             .width(0.5.dp)
                             .fillMaxHeight()
-                            .background(Color(0xFF3C3C43).copy(alpha = 0.2f))
+                            .background(FiBorder)
                     )
                     Box(
                         modifier = Modifier
@@ -1661,7 +1666,7 @@ private fun IosEditProfileDialog(
                     }
                 }
 
-                HorizontalDivider(color = Color(0xFF3C3C43).copy(alpha = 0.2f), thickness = 0.5.dp)
+                HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
 
                 Row(
                     modifier = Modifier
@@ -1737,7 +1742,7 @@ private fun IosResetConfirmationDialog(
                     )
                 }
 
-                HorizontalDivider(color = Color(0xFF3C3C43).copy(alpha = 0.2f), thickness = 0.5.dp)
+                HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
 
                 Row(
                     modifier = Modifier
@@ -1815,7 +1820,7 @@ private fun PanicWipeDialog(
                     )
                 }
 
-                HorizontalDivider(color = Color(0xFF3C3C43).copy(alpha = 0.2f), thickness = 0.5.dp)
+                HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
 
                 Row(
                     modifier = Modifier
@@ -1833,7 +1838,7 @@ private fun PanicWipeDialog(
                     }
 
                     // Vertical Divider
-                    Box(modifier = Modifier.width(0.5.dp).fillMaxHeight().background(Color(0xFF3C3C43).copy(alpha = 0.2f)))
+                    Box(modifier = Modifier.width(0.5.dp).fillMaxHeight().background(FiBorder))
 
                     Box(
                         modifier = Modifier
@@ -1882,9 +1887,10 @@ private fun IosPrivacyPolicyDialog(
                     )
                     Icon(
                         imageVector = Icons.Default.Close,
-                        contentDescription = "Close",
+                        contentDescription = LocalAppStrings.current.close,
                         tint = FiSecondaryText,
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
                             .size(22.dp)
                             .clickable { onDismissRequest() }
                     )
@@ -1990,9 +1996,10 @@ private fun IosTermsOfServiceDialog(
                     )
                     Icon(
                         imageVector = Icons.Default.Close,
-                        contentDescription = "Close",
+                        contentDescription = LocalAppStrings.current.close,
                         tint = FiSecondaryText,
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
                             .size(22.dp)
                             .clickable { onDismissRequest() }
                     )
@@ -2066,12 +2073,16 @@ private fun IosTermsOfServiceDialog(
     }
 }
 
-private fun openWebUrl(context: Context, url: String) {
+private fun openWebUrl(
+    context: Context,
+    url: String,
+    errorMessage: String = com.visentastudio.fichat.ui.localization.commonUiStringsFor(com.visentastudio.fichat.ui.localization.LanguageManager.SYSTEM_CODE).browserOpenError
+) {
     try {
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
         context.startActivity(intent)
     } catch (e: Exception) {
-        Toast.makeText(context, "Could not open browser", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, errorMessage, Toast.LENGTH_SHORT).show()
     }
 }
 
@@ -2079,14 +2090,10 @@ private fun openWebUrl(context: Context, url: String) {
 private fun IosUserGuideDialog(
     onDismissRequest: () -> Unit
 ) {
+    val helpStrings = com.visentastudio.fichat.ui.localization.LocalHelpContentStrings.current
+    val categories = helpStrings.guideCategories
     var selectedCategoryIndex by remember { mutableIntStateOf(0) }
-    val categories = listOf(
-        "Mesh Networking",
-        "Messaging & Attachments",
-        "Walkie-Talkie Radio",
-        "Emergency SOS & Map",
-        "Security & Privacy"
-    )
+    val safeIndex = selectedCategoryIndex.coerceIn(0, (categories.size - 1).coerceAtLeast(0))
 
     androidx.compose.ui.window.Dialog(
         onDismissRequest = onDismissRequest,
@@ -2113,7 +2120,10 @@ private fun IosUserGuideDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
                         Icon(
                             imageVector = Icons.Default.MenuBook,
                             contentDescription = null,
@@ -2122,7 +2132,7 @@ private fun IosUserGuideDialog(
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
-                            text = "FiChat User Guide",
+                            text = helpStrings.guideDialogTitle,
                             style = FiTypography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             fontSize = 20.sp,
@@ -2131,18 +2141,22 @@ private fun IosUserGuideDialog(
                     }
 
                     IconButton(
-                        onClick = onDismissRequest,
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(FiSurfaceVariant)
+                        onClick = onDismissRequest
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Close",
-                            tint = FiPrimary,
-                            modifier = Modifier.size(18.dp)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(FiSurfaceVariant),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = helpStrings.closeLabel,
+                                tint = FiPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
 
@@ -2154,17 +2168,17 @@ private fun IosUserGuideDialog(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     itemsIndexed(categories) { index, cat ->
-                        val isSelected = selectedCategoryIndex == index
+                        val isSelected = safeIndex == index
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(16.dp))
                                 .background(if (isSelected) IosSystemBlue else FiSurface)
                                 .border(0.5.dp, if (isSelected) IosSystemBlue else FiBorder, RoundedCornerShape(16.dp))
                                 .clickable { selectedCategoryIndex = index }
-                                .padding(horizontal = 14.dp, vertical = 8.dp)
+                                .padding(horizontal = 14.dp, vertical = 10.dp)
                         ) {
                             Text(
-                                text = cat,
+                                text = cat.label,
                                 fontSize = 12.sp,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                 color = if (isSelected) Color.White else FiPrimary
@@ -2179,101 +2193,19 @@ private fun IosUserGuideDialog(
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    when (selectedCategoryIndex) {
-                        0 -> GuideMeshSection()
-                        1 -> GuideChatSection()
-                        2 -> GuideWalkieTalkieSection()
-                        3 -> GuideSosMapSection()
-                        4 -> GuideSecuritySection()
+                    categories.getOrNull(safeIndex)?.articles?.forEach { article ->
+                        GuideCard(
+                            title = article.title,
+                            content = article.content
+                        )
                     }
                     Spacer(modifier = Modifier.height(30.dp))
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun GuideMeshSection() {
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        GuideCard(
-            title = "1. What is Off-Grid BLE Mesh Networking?",
-            content = "FiChat uses Bluetooth Low Energy (BLE) technology to connect your smartphone directly to nearby devices without cellular data, internet, or cell towers.\n\nIt is ideal for remote areas, emergency disasters, outdoor expeditions, or network outages."
-        )
-        GuideCard(
-            title = "2. Multi-Hop Relay System",
-            content = "If the recipient is beyond your direct range, intermediate devices act as encrypted mesh relays that automatically forward your message hop-by-hop. Relays cannot read your message contents.\n\nMessages can hop across multiple devices simultaneously to reach distant users."
-        )
-        GuideCard(
-            title = "3. Coverage & Extensions",
-            content = "• Standard Bluetooth LE range: 10 to 100 meters between phones.\n• LoRa Hardware Extension: 5 to 15 kilometers (connect via Tools menu).\n• Stealth Mode: Listen for incoming messages without advertising BLE identity to conserve battery."
-        )
-    }
-}
-
-@Composable
-private fun GuideChatSection() {
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        GuideCard(
-            title = "1. Global Mesh Chat vs Private Chat",
-            content = "• Global Offline Mesh Chat: A public room visible to all nearby FiChat nodes.\n• Private Chat: One-on-one communication secured with End-to-End Encryption (E2EE) so no intermediate node can read your conversations."
-        )
-        GuideCard(
-            title = "2. Media Attachments",
-            content = "• Photos & Images: Smart automatic compression (~20KB) for fast BLE transmission.\n• Voice Notes: Compressed 16kHz audio notes.\n• File Documents: Supports files up to 100KB.\n• Precise Location: Share GPS coordinates with recipients."
-        )
-        GuideCard(
-            title = "3. Self-Destruct Messages",
-            content = "Enable Self-Destruct mode in the attachment (+) menu. Messages permanently erase themselves from the recipient's phone 10 seconds after being read."
-        )
-    }
-}
-
-@Composable
-private fun GuideWalkieTalkieSection() {
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        GuideCard(
-            title = "1. Realtime Push-To-Talk Radio",
-            content = "Located in Tools -> Off-Grid Walkie-Talkie Radio.\n\nPress and hold the red PUSH TO TALK button to transmit live voice audio in real time. All nearby devices tuned to the same channel will hear your voice directly through their speakers."
-        )
-        GuideCard(
-            title = "2. Radio Channels",
-            content = "• CH 1 (Public Mesh): Main public voice channel.\n• CH 2 (Emergency SOS): Dedicated emergency and rescue channel.\n• CH 3 (Tactical Team): Tactical group channel.\n• CH 4 (Custom Frequency): Custom frequency for your private group."
-        )
-    }
-}
-
-@Composable
-private fun GuideSosMapSection() {
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        GuideCard(
-            title = "1. Emergency SOS Beacon",
-            content = "Located at the top of the Tools menu.\n\nWhen pressed, FiChat broadcasts precise GPS coordinates, battery level, flashes a Morse code SOS strobe, and sounds a high-decibel emergency siren to all surrounding mesh nodes."
-        )
-        GuideCard(
-            title = "2. Offline Map & Team Radar",
-            content = "The Maps screen renders geographic positions of nearby team contacts completely offline. Enable Auto Share Location in Profile settings for periodic background position updates."
-        )
-    }
-}
-
-@Composable
-private fun GuideSecuritySection() {
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        GuideCard(
-            title = "1. Panic Button (Panic Wipe)",
-            content = "The Panic Button in Profile settings destroys all chat history, contacts, and cryptographic keypairs in 1 second for emergency privacy protection."
-        )
-        GuideCard(
-            title = "2. App Lock Security",
-            content = "Enable Screen Lock in Profile settings to secure FiChat using your phone's fingerprint scanner or PIN."
-        )
-        GuideCard(
-            title = "3. Serverless Architecture",
-            content = "FiChat operates serverless in offline mesh mode. Your messages and personal data remain stored strictly on your local device."
-        )
     }
 }
 
@@ -2315,13 +2247,9 @@ private fun GuideCard(
 private fun IosFaqDialog(
     onDismissRequest: () -> Unit
 ) {
-    val faqs = listOf(
-        "Does FiChat really work without internet or cellular service?" to "Yes. FiChat operates 100% using Bluetooth LE and peer-to-peer mesh protocols. You can send messages, photos, voice notes, and use the walkie-talkie anywhere without data or SIM cards.",
-        "What is the range between phones?" to "Direct range between two devices is 10 to 100 meters. With multi-hop mesh routing, messages automatically hop across intermediate devices to cover several kilometers.",
-        "Are my private messages secure?" to "Yes. Private chats are encrypted end-to-end using ECDH key exchange and AES-GCM 256-bit encryption. Intermediate relay nodes cannot decrypt or view your messages.",
-        "Why isn't my voice note or photo sending?" to "Ensure Bluetooth and Location permissions are enabled on both devices. For large files, keep file sizes under 100KB for smooth Bluetooth LE transmission.",
-        "How do I use the Walkie-Talkie?" to "Navigate to Tools -> Off-Grid Walkie-Talkie Radio. Select a matching radio channel with your team, then press and hold the red PUSH TO TALK button while speaking."
-    )
+    val helpStrings = com.visentastudio.fichat.ui.localization.LocalHelpContentStrings.current
+    val faqs = helpStrings.faqs
+    var expandedIndex by remember { mutableIntStateOf(0) }
 
     androidx.compose.ui.window.Dialog(
         onDismissRequest = onDismissRequest,
@@ -2347,7 +2275,10 @@ private fun IosFaqDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
                         Icon(
                             imageVector = Icons.Default.HelpOutline,
                             contentDescription = null,
@@ -2356,7 +2287,7 @@ private fun IosFaqDialog(
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
-                            text = "Frequently Asked Questions (FAQ)",
+                            text = helpStrings.faqDialogTitle,
                             style = FiTypography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             fontSize = 18.sp,
@@ -2364,19 +2295,21 @@ private fun IosFaqDialog(
                         )
                     }
 
-                    IconButton(
-                        onClick = onDismissRequest,
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(FiSurfaceVariant)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Close",
-                            tint = FiPrimary,
-                            modifier = Modifier.size(18.dp)
-                        )
+                    IconButton(onClick = onDismissRequest) {
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(FiSurfaceVariant),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = helpStrings.closeLabel,
+                                tint = FiPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
 
@@ -2388,8 +2321,52 @@ private fun IosFaqDialog(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    faqs.forEach { (q, a) ->
-                        GuideCard(title = "Q: $q", content = "A: $a")
+                    faqs.forEachIndexed { index, entry ->
+                        val isExpanded = expandedIndex == index
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .shadow(1.dp, RoundedCornerShape(16.dp))
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable { expandedIndex = if (isExpanded) -1 else index },
+                            color = FiSurface
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = entry.question,
+                                        style = FiTypography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.sp,
+                                        color = FiPrimary,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Icon(
+                                        imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                        contentDescription = null,
+                                        tint = FiSecondaryText,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                androidx.compose.animation.AnimatedVisibility(visible = isExpanded) {
+                                    Column {
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                        Text(
+                                            text = entry.answer,
+                                            style = FiTypography.bodySmall,
+                                            color = FiSecondaryText,
+                                            fontSize = 13.sp,
+                                            lineHeight = 19.sp
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                     Spacer(modifier = Modifier.height(30.dp))
                 }
@@ -2403,6 +2380,7 @@ private fun IosReportBugDialog(
     onDismissRequest: () -> Unit
 ) {
     val context = LocalContext.current
+    val commonStrings = com.visentastudio.fichat.ui.localization.LocalCommonUiStrings.current
     var selectedCategory by remember { mutableStateOf("Bluetooth Mesh") }
     var bugDescription by remember { mutableStateOf("") }
 
@@ -2443,12 +2421,11 @@ private fun IosReportBugDialog(
                     }
 
                     IconButton(
-                        onClick = onDismissRequest,
-                        modifier = Modifier.size(24.dp)
+                        onClick = onDismissRequest
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
-                            contentDescription = "Close",
+                            contentDescription = LocalAppStrings.current.close,
                             tint = FiSecondaryText,
                             modifier = Modifier.size(18.dp)
                         )
@@ -2539,8 +2516,8 @@ private fun IosReportBugDialog(
                             context.startActivity(intent)
                             onDismissRequest()
                         } catch (_: Exception) {
-                            Toast.makeText(context, "No email client found. Opening support web...", Toast.LENGTH_SHORT).show()
-                            openWebUrl(context, "https://circlemesh.site/contact")
+                            Toast.makeText(context, commonStrings.noEmailClient, Toast.LENGTH_SHORT).show()
+                            openWebUrl(context, "https://circlemesh.site/contact", commonStrings.browserOpenError)
                             onDismissRequest()
                         }
                     },

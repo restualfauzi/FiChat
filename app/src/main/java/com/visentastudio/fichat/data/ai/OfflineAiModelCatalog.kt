@@ -1,15 +1,26 @@
 package com.visentastudio.fichat.data.ai
 
+import android.app.ActivityManager
 import android.content.Context
 import android.os.StatFs
 import androidx.annotation.DrawableRes
 import com.visentastudio.fichat.R
 import java.io.File
+import kotlin.math.roundToInt
 
 enum class OfflineAiModelTier {
     COMPACT,
     BALANCED,
     PRO
+}
+
+enum class OfflineAiModelCapability {
+    FAST,
+    LIGHTWEIGHT,
+    MULTILINGUAL,
+    REASONING,
+    CODING,
+    FLAGSHIP
 }
 
 enum class OfflineAiModelFamily(val displayName: String) {
@@ -88,6 +99,29 @@ object OfflineAiBrandAssets {
             else -> OfflineAiModelFamily.OTHER
         }
     }
+
+    fun inferCapabilities(model: OfflineAiModel): List<OfflineAiModelCapability> {
+        if (model.capabilities.isNotEmpty()) return model.capabilities
+        val key = "${model.id} ${model.name} ${model.repoId}".lowercase()
+        return buildList {
+            if (model.tier == OfflineAiModelTier.COMPACT || model.expectedSizeBytes in 1L..850_000_000L) {
+                add(OfflineAiModelCapability.FAST)
+                add(OfflineAiModelCapability.LIGHTWEIGHT)
+            }
+            if (key.contains("deepseek") || key.contains("r1") || key.contains("qwen3") || key.contains("phi-4")) {
+                add(OfflineAiModelCapability.REASONING)
+            }
+            if (key.contains("coder") || key.contains("code")) {
+                add(OfflineAiModelCapability.CODING)
+            }
+            if (key.contains("qwen") || key.contains("gemma") || key.contains("deepseek")) {
+                add(OfflineAiModelCapability.MULTILINGUAL)
+            }
+            if (model.tier == OfflineAiModelTier.PRO) {
+                add(OfflineAiModelCapability.FLAGSHIP)
+            }
+        }.distinct()
+    }
 }
 
 data class OfflineAiModel(
@@ -106,7 +140,13 @@ data class OfflineAiModel(
     @DrawableRes val fallbackIconRes: Int,
     val repoId: String = "",
     val isCurated: Boolean = false,
-    val supportsGpu: Boolean = true
+    val supportsGpu: Boolean = true,
+    val minRamGb: Int = when (tier) {
+        OfflineAiModelTier.COMPACT -> 4
+        OfflineAiModelTier.BALANCED -> 6
+        OfflineAiModelTier.PRO -> 8
+    },
+    val capabilities: List<OfflineAiModelCapability> = emptyList()
 )
 
 object OfflineAiModelCatalog {
@@ -120,8 +160,31 @@ object OfflineAiModelCatalog {
             expectedSizeBytes = 614_236_160L,
             sizeDisplay = "586 MB",
             ramRequirement = "4 GB+ RAM",
+            minRamGb = 4,
             tier = OfflineAiModelTier.COMPACT,
-            family = OfflineAiModelFamily.QWEN
+            family = OfflineAiModelFamily.QWEN,
+            capabilities = listOf(
+                OfflineAiModelCapability.FAST,
+                OfflineAiModelCapability.MULTILINGUAL,
+                OfflineAiModelCapability.REASONING
+            )
+        ),
+        createCurated(
+            id = "smollm2_360m",
+            name = "SmolLM2 360M Instruct",
+            subtitle = "Ultra-light model for entry-level phones & instant replies",
+            fileName = "SmolLM2_360M_instruct.litertlm",
+            repoId = "litert-community/SmolLM2-360M-Instruct",
+            expectedSizeBytes = 373_719_040L,
+            sizeDisplay = "356 MB",
+            ramRequirement = "3 GB+ RAM",
+            minRamGb = 3,
+            tier = OfflineAiModelTier.COMPACT,
+            family = OfflineAiModelFamily.SMOLLM,
+            capabilities = listOf(
+                OfflineAiModelCapability.FAST,
+                OfflineAiModelCapability.LIGHTWEIGHT
+            )
         ),
         createCurated(
             id = "qwen25_1_5b",
@@ -132,8 +195,62 @@ object OfflineAiModelCatalog {
             expectedSizeBytes = 1_597_931_520L,
             sizeDisplay = "1.49 GB",
             ramRequirement = "6 GB+ RAM",
+            minRamGb = 6,
             tier = OfflineAiModelTier.BALANCED,
-            family = OfflineAiModelFamily.QWEN
+            family = OfflineAiModelFamily.QWEN,
+            capabilities = listOf(OfflineAiModelCapability.MULTILINGUAL)
+        ),
+        createCurated(
+            id = "deepseek_r1_1_5b",
+            name = "DeepSeek-R1 Distill 1.5B",
+            subtitle = "Step-by-step reasoning & logic model (DeepSeek-R1)",
+            fileName = "DeepSeek-R1-Distill-Qwen-1.5B_multi-prefill-seq_q8_ekv4096.litertlm",
+            repoId = "litert-community/DeepSeek-R1-Distill-Qwen-1.5B",
+            expectedSizeBytes = 1_833_451_520L,
+            sizeDisplay = "1.71 GB",
+            ramRequirement = "6 GB+ RAM",
+            minRamGb = 6,
+            tier = OfflineAiModelTier.BALANCED,
+            family = OfflineAiModelFamily.DEEPSEEK,
+            capabilities = listOf(
+                OfflineAiModelCapability.REASONING,
+                OfflineAiModelCapability.MULTILINGUAL
+            )
+        ),
+        createCurated(
+            id = "qwen25_coder_1_5b",
+            name = "Qwen2.5-Coder 1.5B",
+            subtitle = "Offline coding, scripting & technical Q&A specialist",
+            fileName = "Qwen2.5-Coder-1.5B-Instruct_int4.litertlm",
+            repoId = "litert-community/Qwen2.5-Coder-1.5B-Instruct",
+            expectedSizeBytes = 1_118_076_928L,
+            sizeDisplay = "1.04 GB",
+            ramRequirement = "6 GB+ RAM",
+            minRamGb = 6,
+            tier = OfflineAiModelTier.BALANCED,
+            family = OfflineAiModelFamily.QWEN,
+            capabilities = listOf(
+                OfflineAiModelCapability.CODING,
+                OfflineAiModelCapability.MULTILINGUAL
+            )
+        ),
+        createCurated(
+            id = "qwen3_1_7b",
+            name = "Qwen3 1.7B",
+            subtitle = "Upgraded reasoning & rich multilingual chat for 8 GB+ phones",
+            fileName = "Qwen3_1.7B.litertlm",
+            repoId = "litert-community/Qwen3-1.7B",
+            expectedSizeBytes = 2_056_729_520L,
+            sizeDisplay = "1.92 GB",
+            ramRequirement = "8 GB+ RAM",
+            minRamGb = 8,
+            tier = OfflineAiModelTier.PRO,
+            family = OfflineAiModelFamily.QWEN,
+            capabilities = listOf(
+                OfflineAiModelCapability.REASONING,
+                OfflineAiModelCapability.MULTILINGUAL,
+                OfflineAiModelCapability.FLAGSHIP
+            )
         ),
         createCurated(
             id = "gemma4_e2b",
@@ -144,8 +261,13 @@ object OfflineAiModelCatalog {
             expectedSizeBytes = 2_588_147_712L,
             sizeDisplay = "2.41 GB",
             ramRequirement = "8 GB+ RAM",
+            minRamGb = 8,
             tier = OfflineAiModelTier.PRO,
-            family = OfflineAiModelFamily.GEMMA
+            family = OfflineAiModelFamily.GEMMA,
+            capabilities = listOf(
+                OfflineAiModelCapability.MULTILINGUAL,
+                OfflineAiModelCapability.FLAGSHIP
+            )
         )
     )
 
@@ -162,8 +284,10 @@ object OfflineAiModelCatalog {
         expectedSizeBytes: Long,
         sizeDisplay: String,
         ramRequirement: String,
+        minRamGb: Int,
         tier: OfflineAiModelTier,
-        family: OfflineAiModelFamily
+        family: OfflineAiModelFamily,
+        capabilities: List<OfflineAiModelCapability>
     ): OfflineAiModel {
         val brand = OfflineAiBrandAssets.forFamily(family)
         return OfflineAiModel(
@@ -181,7 +305,9 @@ object OfflineAiModelCatalog {
             iconUrlDark = brand.iconUrlDark,
             fallbackIconRes = brand.fallbackIconRes,
             repoId = repoId,
-            isCurated = true
+            isCurated = true,
+            minRamGb = minRamGb,
+            capabilities = capabilities
         )
     }
 
@@ -249,20 +375,35 @@ object OfflineAiModelStorage {
 
     fun availableStorageBytes(context: Context): Long {
         return try {
-            val stat = StatFs(context.filesDir.absolutePath)
+            val stat = StatFs(modelsDir(context).absolutePath)
             stat.availableBytes
         } catch (_: Exception) {
-            Long.MAX_VALUE
+            0L
+        }
+    }
+
+    fun totalDeviceRamGb(context: Context): Int {
+        return try {
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            val memInfo = ActivityManager.MemoryInfo()
+            am.getMemoryInfo(memInfo)
+            val rawGb = memInfo.totalMem.toDouble() / (1024.0 * 1024.0 * 1024.0)
+            // Physical 6/8/12 GB phones report slightly less usable RAM (e.g. 5.5, 7.4, 11.2 GiB)
+            rawGb.roundToInt().coerceAtLeast(1)
+        } catch (_: Exception) {
+            0
         }
     }
 
     fun formatBytes(bytes: Long): String {
-        val safe = bytes.coerceAtLeast(0L)
+        if (bytes <= 0L) return "0 MB"
+        val kb = bytes / 1024.0
+        val mb = kb / 1024.0
+        val gb = mb / 1024.0
         return when {
-            safe >= 1_073_741_824L -> String.format("%.2f GB", safe / 1_073_741_824.0)
-            safe >= 1_048_576L -> String.format("%.0f MB", safe / 1_048_576.0)
-            safe >= 1_024L -> String.format("%.0f KB", safe / 1_024.0)
-            else -> "$safe B"
+            gb >= 1.0 -> String.format(java.util.Locale.US, "%.2f GB", gb)
+            mb >= 1.0 -> String.format(java.util.Locale.US, "%.0f MB", mb)
+            else -> String.format(java.util.Locale.US, "%.0f KB", kb.coerceAtLeast(1.0))
         }
     }
 }

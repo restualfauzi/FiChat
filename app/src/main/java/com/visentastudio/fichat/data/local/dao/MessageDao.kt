@@ -16,12 +16,50 @@ interface MessageDao {
     @Query("SELECT * FROM messages ORDER BY timestamp ASC")
     suspend fun getAllMessagesList(): List<MessageEntity>
 
-    @Query("SELECT * FROM messages WHERE ((senderId = :myId OR (:myAltId != '' AND senderId = :myAltId)) AND (recipientId = :contactId OR (:contactAltId != '' AND recipientId = :contactAltId))) OR ((senderId = :contactId OR (:contactAltId != '' AND senderId = :contactAltId)) AND (recipientId = :myId OR (:myAltId != '' AND recipientId = :myAltId))) ORDER BY timestamp ASC")
+    @Query("""
+        SELECT * FROM messages
+        WHERE (
+            (
+                senderId = :myId
+                OR (:myAltId != '' AND senderId = :myAltId)
+                OR (:myPrefix != '' AND LENGTH(senderId) >= 8 AND SUBSTR(senderId, 1, 8) = :myPrefix)
+                OR (:myCloudId != '' AND senderId = :myCloudId)
+                OR (:myCloudAltId != '' AND senderId = :myCloudAltId)
+                OR (:myCloudPrefix != '' AND LENGTH(senderId) >= 8 AND SUBSTR(senderId, 1, 8) = :myCloudPrefix)
+            )
+            AND (
+                recipientId = :contactId
+                OR (:contactAltId != '' AND recipientId = :contactAltId)
+                OR (:contactPrefix != '' AND LENGTH(recipientId) >= 8 AND SUBSTR(recipientId, 1, 8) = :contactPrefix)
+            )
+        )
+        OR (
+            (
+                senderId = :contactId
+                OR (:contactAltId != '' AND senderId = :contactAltId)
+                OR (:contactPrefix != '' AND LENGTH(senderId) >= 8 AND SUBSTR(senderId, 1, 8) = :contactPrefix)
+            )
+            AND (
+                recipientId = :myId
+                OR (:myAltId != '' AND recipientId = :myAltId)
+                OR (:myPrefix != '' AND LENGTH(recipientId) >= 8 AND SUBSTR(recipientId, 1, 8) = :myPrefix)
+                OR (:myCloudId != '' AND recipientId = :myCloudId)
+                OR (:myCloudAltId != '' AND recipientId = :myCloudAltId)
+                OR (:myCloudPrefix != '' AND LENGTH(recipientId) >= 8 AND SUBSTR(recipientId, 1, 8) = :myCloudPrefix)
+            )
+        )
+        ORDER BY timestamp ASC
+    """)
     fun getPrivateMessages(
         myId: String,
         contactId: String,
         myAltId: String = myId,
-        contactAltId: String = contactId
+        contactAltId: String = contactId,
+        myCloudId: String = "",
+        myCloudAltId: String = "",
+        myPrefix: String = "",
+        contactPrefix: String = "",
+        myCloudPrefix: String = ""
     ): Flow<List<MessageEntity>>
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
@@ -39,6 +77,9 @@ interface MessageDao {
     @Query("UPDATE messages SET reactionsJson = :reactionsJson WHERE id = :messageId")
     suspend fun updateMessageReactions(messageId: String, reactionsJson: String?)
 
+    @Query("UPDATE messages SET content = :content WHERE id = :messageId")
+    suspend fun updateMessageContent(messageId: String, content: String)
+
     @Query("DELETE FROM messages WHERE id = :messageId")
     suspend fun deleteMessageById(messageId: String)
 
@@ -47,12 +88,13 @@ interface MessageDao {
     suspend fun purgeControlMessages()
 
     @Transaction
-    @Query("DELETE FROM messages WHERE (senderId = :myId OR (:myAltId != '' AND senderId = :myAltId) OR recipientId = :myId OR (:myAltId != '' AND recipientId = :myAltId)) AND (senderId = :contactId OR (:contactAltId != '' AND senderId = :contactAltId) OR recipientId = :contactId OR (:contactAltId != '' AND recipientId = :contactAltId))")
+    @Query("DELETE FROM messages WHERE (senderId = :myId OR (:myAltId != '' AND senderId = :myAltId) OR (:myCloudId != '' AND senderId = :myCloudId) OR recipientId = :myId OR (:myAltId != '' AND recipientId = :myAltId) OR (:myCloudId != '' AND recipientId = :myCloudId)) AND (senderId = :contactId OR (:contactAltId != '' AND senderId = :contactAltId) OR recipientId = :contactId OR (:contactAltId != '' AND recipientId = :contactAltId))")
     suspend fun deletePrivateConversation(
         myId: String,
         contactId: String,
         myAltId: String = myId,
-        contactAltId: String = contactId
+        contactAltId: String = contactId,
+        myCloudId: String = ""
     )
 
     @Transaction

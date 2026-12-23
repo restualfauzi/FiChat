@@ -1,7 +1,7 @@
 package com.visentastudio.fichat.ui.subscription
 
 import com.visentastudio.fichat.data.billing.SubscriptionPlan
-import java.util.Locale
+import com.visentastudio.fichat.ui.localization.LanguageManager
 
 data class SubscriptionStrings(
     val brandTitle: String,
@@ -38,14 +38,10 @@ data class SubscriptionStrings(
 )
 
 fun subscriptionStringsFor(languageCode: String): SubscriptionStrings {
-    val resolved = if (languageCode.equals("system", ignoreCase = true) || languageCode.isBlank()) {
-        Locale.getDefault().language.lowercase(Locale.ROOT)
-    } else {
-        languageCode.lowercase(Locale.ROOT)
-    }
+    val resolved = LanguageManager.resolveEffectiveCode(languageCode)
 
-    return when {
-        resolved.startsWith("id") || resolved.startsWith("in") -> SubscriptionStrings(
+    return when (resolved) {
+        "id" -> SubscriptionStrings(
             brandTitle = "FiChat Pro",
             brandSubtitle = "Buka semua fitur AI offline premium, radio taktis, dan keamanan lanjutan.",
             activeTitle = "FiChat Pro Aktif",
@@ -84,7 +80,7 @@ fun subscriptionStringsFor(languageCode: String): SubscriptionStrings {
             useIdrFallback = true
         )
 
-        resolved.startsWith("ms") -> SubscriptionStrings(
+        "ms" -> SubscriptionStrings(
             brandTitle = "FiChat Pro",
             brandSubtitle = "Buka semua model AI luar talian, radio taktikal dan privasi lanjutan.",
             activeTitle = "FiChat Pro Aktif",
@@ -120,6 +116,513 @@ fun subscriptionStringsFor(languageCode: String): SubscriptionStrings {
             profileCardUpgradeCta = "Lihat Pelan",
             profileCardActiveSubtitle = { planLabel -> "Pelan aktif: $planLabel • Semua ciri dibuka" },
             closeContentDescription = "Tutup",
+            useIdrFallback = false
+        )
+
+        "es" -> SubscriptionStrings(
+            brandTitle = "FiChat Pro",
+            brandSubtitle = "Desbloquea todos los modelos de IA offline, radio táctica y privacidad avanzada.",
+            activeTitle = "FiChat Pro Activo",
+            activeSubtitle = "Todas las funciones premium y modelos de IA offline están desbloqueados.",
+            proBadge = "PRO",
+            lockedLabel = "Pro",
+            unlockWithPro = "Desbloquear Pro",
+            plan1Month = "1 Mes",
+            plan3Months = "3 Meses",
+            plan1Year = "1 Año",
+            perMonthSuffix = "/ mes",
+            per3MonthsSuffix = "/ 3 meses",
+            perYearSuffix = "/ año",
+            saveBadge = { "Ahorra $it%" },
+            bestValueBadge = "Mejor Valor",
+            subscribeCta = "Suscribirse Ahora",
+            restorePurchases = "Restaurar Compras",
+            manageInPlayStore = "Gestionar en Google Play",
+            playStoreDisclaimer = "El pago se cobra a través de Google Play y se renueva automáticamente a menos que se cancele al menos 24 horas antes del final del período. Pro sigue activo sin conexión.",
+            playNotConfiguredError = "Los productos de suscripción aún no están disponibles en Google Play para esta compilación. Activa \"fichat_pro\" (fichat-pro-1m, fichat-pro-3m, fichat-pro-1y) en Play Console.",
+            restoreSuccess = "Suscripción FiChat Pro restaurada.",
+            restoreNoneFound = "No se encontró ninguna suscripción FiChat Pro activa en esta cuenta de Google Play.",
+            freeLimitHistoryNotice = "El plan gratuito guarda hasta 3 sesiones de chat IA. Mejora a FiChat Pro para historial ilimitado.",
+            benefitsTitle = "Incluido en FiChat Pro",
+            benefits = listOf(
+                "Todos los Modelos de IA Offline" to "Gemma, DeepSeek, Llama, Mistral, Phi y aceleración GPU",
+                "Walkie-Talkie y Radio LoRa" to "Intercomunicador PTT offline y puente transceptor LoRa de largo alcance",
+                "Privacidad y Seguridad Avanzada" to "Bloqueo biométrico, mensajes autodestructibles y respuesta automática",
+                "Archivos e Historial IA Ilimitado" to "Comparte documentos y guarda todas tus sesiones de IA"
+            ),
+            profileCardFreeTitle = "Mejorar a FiChat Pro",
+            profileCardFreeSubtitle = "1 Mes • 3 Meses • 1 Año — Desbloquea IA, Radio y Seguridad",
+            profileCardUpgradeCta = "Ver Planes",
+            profileCardActiveSubtitle = { planLabel -> "Plan activo: $planLabel • Todo desbloqueado" },
+            closeContentDescription = "Cerrar",
+            useIdrFallback = false
+        )
+
+        "pt" -> SubscriptionStrings(
+            brandTitle = "FiChat Pro",
+            brandSubtitle = "Desbloqueie todos os modelos de IA offline, rádio tático e privacidade avançada.",
+            activeTitle = "FiChat Pro Ativo",
+            activeSubtitle = "Todos os recursos premium e modelos de IA offline estão liberados neste dispositivo.",
+            proBadge = "PRO",
+            lockedLabel = "Pro",
+            unlockWithPro = "Desbloquear Pro",
+            plan1Month = "1 Mês",
+            plan3Months = "3 Meses",
+            plan1Year = "1 Ano",
+            perMonthSuffix = "/ mês",
+            per3MonthsSuffix = "/ 3 meses",
+            perYearSuffix = "/ ano",
+            saveBadge = { "Economize $it%" },
+            bestValueBadge = "Melhor Valor",
+            subscribeCta = "Assinar Agora",
+            restorePurchases = "Restaurar Compras",
+            manageInPlayStore = "Gerenciar no Google Play",
+            playStoreDisclaimer = "O pagamento é cobrado pelo Google Play e renovado automaticamente, salvo cancelamento com pelo menos 24 horas de antecedência. O Pro permanece ativo offline.",
+            playNotConfiguredError = "Os planos ainda não estão disponíveis no Google Play para este build. Ative \"fichat_pro\" (fichat-pro-1m, fichat-pro-3m, fichat-pro-1y) no Play Console.",
+            restoreSuccess = "Assinatura FiChat Pro restaurada.",
+            restoreNoneFound = "Nenhuma assinatura FiChat Pro ativa encontrada nesta conta Google Play.",
+            freeLimitHistoryNotice = "O plano gratuito salva até 3 sessões de chat IA. Atualize para o FiChat Pro para histórico ilimitado.",
+            benefitsTitle = "Incluído no FiChat Pro",
+            benefits = listOf(
+                "Todos os Modelos de IA Offline" to "Gemma, DeepSeek, Llama, Mistral, Phi e aceleração GPU",
+                "Walkie-Talkie e Rádio LoRa" to "Intercomunicador PTT offline e ponte LoRa de longo alcance",
+                "Privacidade e Segurança Avançada" to "Bloqueio biométrico, autodestruição de mensagens e resposta automática",
+                "Arquivos e Histórico IA Ilimitado" to "Envie documentos e salve todas as sessões de IA"
+            ),
+            profileCardFreeTitle = "Atualizar para FiChat Pro",
+            profileCardFreeSubtitle = "1 Mês • 3 Meses • 1 Ano — Libere IA, Rádio e Privacidade",
+            profileCardUpgradeCta = "Ver Planos",
+            profileCardActiveSubtitle = { planLabel -> "Plano ativo: $planLabel • Tudo liberado" },
+            closeContentDescription = "Fechar",
+            useIdrFallback = false
+        )
+
+        "fr" -> SubscriptionStrings(
+            brandTitle = "FiChat Pro",
+            brandSubtitle = "Débloquez tous les modèles d'IA hors ligne, la radio tactique et la sécurité avancée.",
+            activeTitle = "FiChat Pro Actif",
+            activeSubtitle = "Toutes les fonctionnalités premium et les modèles d'IA hors ligne sont débloqués.",
+            proBadge = "PRO",
+            lockedLabel = "Pro",
+            unlockWithPro = "Débloquer Pro",
+            plan1Month = "1 Mois",
+            plan3Months = "3 Mois",
+            plan1Year = "1 An",
+            perMonthSuffix = "/ mois",
+            per3MonthsSuffix = "/ 3 mois",
+            perYearSuffix = "/ an",
+            saveBadge = { "Économisez $it%" },
+            bestValueBadge = "Meilleure Offre",
+            subscribeCta = "S'abonner",
+            restorePurchases = "Restaurer les Achats",
+            manageInPlayStore = "Gérer dans Google Play",
+            playStoreDisclaimer = "Le paiement est facturé via Google Play et renouvelé automatiquement sauf résiliation au moins 24 h avant la fin de la période. Pro reste actif hors ligne.",
+            playNotConfiguredError = "Les abonnements ne sont pas encore disponibles sur Google Play pour cette version. Activez « fichat_pro » dans la Play Console.",
+            restoreSuccess = "Abonnement FiChat Pro restauré.",
+            restoreNoneFound = "Aucun abonnement FiChat Pro actif sur ce compte Google Play.",
+            freeLimitHistoryNotice = "L'offre gratuite conserve jusqu'à 3 sessions IA. Passez à FiChat Pro pour un historique illimité.",
+            benefitsTitle = "Inclus dans FiChat Pro",
+            benefits = listOf(
+                "Tous les Modèles IA Hors Ligne" to "Gemma, DeepSeek, Llama, Mistral, Phi et accélération GPU",
+                "Talkie-Walkie & Radio LoRa" to "Interphone PTT hors ligne et pont radio LoRa longue portée",
+                "Confidentialité & Sécurité" to "Verrou biométrique, messages éphémères et réponse automatique",
+                "Fichiers & Historique IA Illimité" to "Partagez des documents et conservez toutes vos sessions IA"
+            ),
+            profileCardFreeTitle = "Passer à FiChat Pro",
+            profileCardFreeSubtitle = "1 Mois • 3 Mois • 1 An — IA, Radio & Confidentialité",
+            profileCardUpgradeCta = "Voir les Offres",
+            profileCardActiveSubtitle = { planLabel -> "Offre active : $planLabel • Tout débloqué" },
+            closeContentDescription = "Fermer",
+            useIdrFallback = false
+        )
+
+        "de" -> SubscriptionStrings(
+            brandTitle = "FiChat Pro",
+            brandSubtitle = "Schalte alle Offline-KI-Modelle, Taktikfunk und erweiterten Datenschutz frei.",
+            activeTitle = "FiChat Pro Aktiv",
+            activeSubtitle = "Alle Premium-Funktionen und Offline-KI-Modelle sind auf diesem Gerät freigeschaltet.",
+            proBadge = "PRO",
+            lockedLabel = "Pro",
+            unlockWithPro = "Pro Freischalten",
+            plan1Month = "1 Monat",
+            plan3Months = "3 Monate",
+            plan1Year = "1 Jahr",
+            perMonthSuffix = "/ Monat",
+            per3MonthsSuffix = "/ 3 Monate",
+            perYearSuffix = "/ Jahr",
+            saveBadge = { "$it% sparen" },
+            bestValueBadge = "Bester Wert",
+            subscribeCta = "Jetzt Abonnieren",
+            restorePurchases = "Käufe Wiederherstellen",
+            manageInPlayStore = "In Google Play verwalten",
+            playStoreDisclaimer = "Die Zahlung erfolgt über Google Play und verlängert sich automatisch, sofern sie nicht mindestens 24 Stunden vor Ablauf gekündigt wird. Pro bleibt offline aktiv.",
+            playNotConfiguredError = "Aboprodukte sind für diesen Build in Google Play noch nicht aktiv. Aktiviere \"fichat_pro\" in der Play Console.",
+            restoreSuccess = "FiChat Pro-Abonnement wiederhergestellt.",
+            restoreNoneFound = "Kein aktives FiChat Pro-Abo für dieses Google-Play-Konto gefunden.",
+            freeLimitHistoryNotice = "Der kostenlose Tarif speichert bis zu 3 KI-Sitzungen. Upgrade auf FiChat Pro für unbegrenzten Verlauf.",
+            benefitsTitle = "In FiChat Pro enthalten",
+            benefits = listOf(
+                "Alle Offline-KI-Modelle" to "Gemma, DeepSeek, Llama, Mistral, Phi & GPU-Beschleunigung",
+                "Walkie-Talkie & LoRa-Funk" to "Offline-PTT-Sprachfunk & LoRa-Transceiver-Brücke",
+                "Erweiterter Datenschutz" to "Biometrische Sperre, Selbstzerstörung & Auto-Antwort",
+                "Dateien & Unbegrenzter Verlauf" to "Dokumente teilen & alle KI-Sitzungen speichern"
+            ),
+            profileCardFreeTitle = "Auf FiChat Pro upgraden",
+            profileCardFreeSubtitle = "1 Monat • 3 Monate • 1 Jahr — Alle KI-, Funk- & Sicherheitstools",
+            profileCardUpgradeCta = "Tarife Ansehen",
+            profileCardActiveSubtitle = { planLabel -> "Aktiver Tarif: $planLabel • Alles freigeschaltet" },
+            closeContentDescription = "Schließen",
+            useIdrFallback = false
+        )
+
+        "ru" -> SubscriptionStrings(
+            brandTitle = "FiChat Pro",
+            brandSubtitle = "Откройте все офлайн-модели ИИ, тактическую радиосвязь и защиту приватности.",
+            activeTitle = "FiChat Pro Активна",
+            activeSubtitle = "Все премиум-функции и офлайн-модели ИИ доступны на этом устройстве.",
+            proBadge = "PRO",
+            lockedLabel = "Pro",
+            unlockWithPro = "Открыть Pro",
+            plan1Month = "1 Месяц",
+            plan3Months = "3 Месяца",
+            plan1Year = "1 Год",
+            perMonthSuffix = "/ мес",
+            per3MonthsSuffix = "/ 3 мес",
+            perYearSuffix = "/ год",
+            saveBadge = { "Скидка $it%" },
+            bestValueBadge = "Выгодно",
+            subscribeCta = "Оформить Подписку",
+            restorePurchases = "Восстановить Покупки",
+            manageInPlayStore = "Управлять в Google Play",
+            playStoreDisclaimer = "Оплата списывается через Google Play и продлевается автоматически, если не отменить минимум за 24 часа до окончания периода. Pro работает и офлайн.",
+            playNotConfiguredError = "Подписки пока недоступны в Google Play для этой сборки. Активируйте продукт \"fichat_pro\" в Play Console.",
+            restoreSuccess = "Подписка FiChat Pro восстановлена.",
+            restoreNoneFound = "Активная подписка FiChat Pro не найдена в этом аккаунте Google Play.",
+            freeLimitHistoryNotice = "Бесплатный тариф хранит до 3 сессий ИИ. Перейдите на FiChat Pro для безлимитной истории.",
+            benefitsTitle = "Что входит в FiChat Pro",
+            benefits = listOf(
+                "Все Офлайн-модели ИИ" to "Gemma, DeepSeek, Llama, Mistral, Phi и GPU-ускорение",
+                "Рация и LoRa-радио" to "Офлайн PTT-интерком и мост LoRa для дальней связи",
+                "Максимальная Приватность" to "Биометрия, самоуничтожение сообщений и автоответчик",
+                "Файлы и Безлимитная История" to "Отправка документов и сохранение всех чатов ИИ"
+            ),
+            profileCardFreeTitle = "Перейти на FiChat Pro",
+            profileCardFreeSubtitle = "1 Месяц • 3 Месяца • 1 Год — ИИ, Радио и Защита",
+            profileCardUpgradeCta = "Тарифы",
+            profileCardActiveSubtitle = { planLabel -> "Активный план: $planLabel • Всё открыто" },
+            closeContentDescription = "Закрыть",
+            useIdrFallback = false
+        )
+
+        "tr" -> SubscriptionStrings(
+            brandTitle = "FiChat Pro",
+            brandSubtitle = "Tüm çevrimdışı yapay zeka modellerini, taktik telsizi ve gelişmiş gizliliği açın.",
+            activeTitle = "FiChat Pro Aktif",
+            activeSubtitle = "Tüm premium özellikler ve çevrimdışı yapay zeka modelleri bu cihazda açık.",
+            proBadge = "PRO",
+            lockedLabel = "Pro",
+            unlockWithPro = "Pro'yu Aç",
+            plan1Month = "1 Ay",
+            plan3Months = "3 Ay",
+            plan1Year = "1 Yıl",
+            perMonthSuffix = "/ ay",
+            per3MonthsSuffix = "/ 3 ay",
+            perYearSuffix = "/ yıl",
+            saveBadge = { "%$it Tasarruf" },
+            bestValueBadge = "En İyi Değer",
+            subscribeCta = "Şimdi Abone Ol",
+            restorePurchases = "Satın Alımları Geri Yükle",
+            manageInPlayStore = "Google Play'de Yönet",
+            playStoreDisclaimer = "Ödeme Google Play üzerinden alınır ve dönem bitiminden en az 24 saat önce iptal edilmezse otomatik yenilenir. Pro çevrimdışı çalışmaya devam eder.",
+            playNotConfiguredError = "Abonelik ürünleri bu sürüm için Google Play'de henüz aktif değil. Play Console'da \"fichat_pro\" ürününü etkinleştirin.",
+            restoreSuccess = "FiChat Pro aboneliği geri yüklendi.",
+            restoreNoneFound = "Bu Google Play hesabında aktif FiChat Pro aboneliği bulunamadı.",
+            freeLimitHistoryNotice = "Ücretsiz plan en fazla 3 yapay zeka sohbeti saklar. Sınırsız geçmiş için FiChat Pro'ya geçin.",
+            benefitsTitle = "FiChat Pro'da Neler Var",
+            benefits = listOf(
+                "Tüm Çevrimdışı YZ Modelleri" to "Gemma, DeepSeek, Llama, Mistral, Phi ve GPU hızlandırma",
+                "Telsiz ve LoRa Radyo" to "Çevrimdışı PTT sesli iletişim ve uzun menzilli LoRa köprüsü",
+                "Gelişmiş Gizlilik" to "Biyometrik kilit, kendini imha eden mesajlar ve oto-yanıt",
+                "Dosya ve Sınırsız Geçmiş" to "Belge paylaşın ve tüm yapay zeka sohbetlerini kaydedin"
+            ),
+            profileCardFreeTitle = "FiChat Pro'ya Yükselt",
+            profileCardFreeSubtitle = "1 Ay • 3 Ay • 1 Yıl — YZ, Telsiz ve Gizlilik",
+            profileCardUpgradeCta = "Planları Gör",
+            profileCardActiveSubtitle = { planLabel -> "Aktif plan: $planLabel • Tüm özellikler açık" },
+            closeContentDescription = "Kapat",
+            useIdrFallback = false
+        )
+
+        "zh" -> SubscriptionStrings(
+            brandTitle = "FiChat Pro",
+            brandSubtitle = "解锁全部离线 AI 模型、战术对讲及高级隐私安全工具。",
+            activeTitle = "FiChat Pro 已激活",
+            activeSubtitle = "此设备已解锁全部高级功能与离线 AI 模型。",
+            proBadge = "PRO",
+            lockedLabel = "Pro",
+            unlockWithPro = "解锁 Pro",
+            plan1Month = "1 个月",
+            plan3Months = "3 个月",
+            plan1Year = "1 年",
+            perMonthSuffix = "/ 月",
+            per3MonthsSuffix = "/ 3 个月",
+            perYearSuffix = "/ 年",
+            saveBadge = { "省 $it%" },
+            bestValueBadge = "超值推荐",
+            subscribeCta = "立即订阅",
+            restorePurchases = "恢复购买",
+            manageInPlayStore = "在 Google Play 管理",
+            playStoreDisclaimer = "付款通过 Google Play 结算，除非在当前周期结束前至少 24 小时取消，否则将自动续订。Pro 状态在离线时依然有效。",
+            playNotConfiguredError = "此版本的订阅商品尚未在 Google Play 上线。请在 Play Console 中激活 \"fichat_pro\"。",
+            restoreSuccess = "FiChat Pro 订阅已恢复。",
+            restoreNoneFound = "此 Google Play 账号下未找到有效的 FiChat Pro 订阅。",
+            freeLimitHistoryNotice = "免费版最多保存 3 个 AI 对话会话。升级到 FiChat Pro 享无限历史记录。",
+            benefitsTitle = "FiChat Pro 权益",
+            benefits = listOf(
+                "全部离线 AI 模型" to "解锁 Gemma、DeepSeek、Llama、Mistral、Phi 与 GPU 加速",
+                "对讲机与 LoRa 无线电" to "离线 PTT 语音对讲与远距离 LoRa 收发器桥接",
+                "高级隐私与安全" to "生物识别锁、阅后即焚消息与自动回复",
+                "文件与无限 AI 历史" to "发送文档并保存全部 FiChat 助手对话"
+            ),
+            profileCardFreeTitle = "升级到 FiChat Pro",
+            profileCardFreeSubtitle = "1 个月 • 3 个月 • 1 年 — 解锁全部 AI、电台与安全工具",
+            profileCardUpgradeCta = "查看方案",
+            profileCardActiveSubtitle = { planLabel -> "当前方案：$planLabel • 全部已解锁" },
+            closeContentDescription = "关闭",
+            useIdrFallback = false
+        )
+
+        "ja" -> SubscriptionStrings(
+            brandTitle = "FiChat Pro",
+            brandSubtitle = "すべてのオフラインAIモデル、無線ツール、高度なプライバシー機能を解放。",
+            activeTitle = "FiChat Pro 有効",
+            activeSubtitle = "この端末ではすべてのプレミアム機能とオフラインAIモデルが利用できます。",
+            proBadge = "PRO",
+            lockedLabel = "Pro",
+            unlockWithPro = "Proを解除",
+            plan1Month = "1か月",
+            plan3Months = "3か月",
+            plan1Year = "1年",
+            perMonthSuffix = "/ 月",
+            per3MonthsSuffix = "/ 3か月",
+            perYearSuffix = "/ 年",
+            saveBadge = { "$it%お得" },
+            bestValueBadge = "一番お得",
+            subscribeCta = "今すぐ登録",
+            restorePurchases = "購入を復元",
+            manageInPlayStore = "Google Playで管理",
+            playStoreDisclaimer = "お支払いはGoogle Play経由で請求され、期間終了の24時間前までに解約しない限り自動更新されます。Proはオフラインでも有効です。",
+            playNotConfiguredError = "このビルドではGoogle Playの定期購入がまだ利用できません。Play Consoleで「fichat_pro」を有効にしてください。",
+            restoreSuccess = "FiChat Proの登録を復元しました。",
+            restoreNoneFound = "このGoogle Playアカウントに有効なFiChat Pro登録は見つかりませんでした。",
+            freeLimitHistoryNotice = "無料プランはAIチャット履歴を最大3件まで保存します。無制限保存はFiChat Proへアップグレードしてください。",
+            benefitsTitle = "FiChat Proに含まれる機能",
+            benefits = listOf(
+                "すべてのオフラインAIモデル" to "Gemma・DeepSeek・Llama・Mistral・Phi とGPU高速化",
+                "トランシーバー & LoRa無線" to "オフラインPTT音声通話と長距離LoRaブリッジ",
+                "高度なプライバシー保護" to "生体認証ロック、自動消滅メッセージ、自動返信",
+                "ファイル送信 & 無制限履歴" to "書類共有とすべてのAIチャット履歴を保存"
+            ),
+            profileCardFreeTitle = "FiChat Proへアップグレード",
+            profileCardFreeSubtitle = "1か月 • 3か月 • 1年 — AI・無線・セキュリティを全開放",
+            profileCardUpgradeCta = "プランを見る",
+            profileCardActiveSubtitle = { planLabel -> "有効プラン: $planLabel • 全機能解放" },
+            closeContentDescription = "閉じる",
+            useIdrFallback = false
+        )
+
+        "ko" -> SubscriptionStrings(
+            brandTitle = "FiChat Pro",
+            brandSubtitle = "모든 오프라인 AI 모델, 무전기 도구 및 고급 보안 기능을 잠금 해제하세요.",
+            activeTitle = "FiChat Pro 활성화됨",
+            activeSubtitle = "이 기기에서 모든 프리미엄 기능과 오프라인 AI 모델이 열려 있습니다.",
+            proBadge = "PRO",
+            lockedLabel = "Pro",
+            unlockWithPro = "Pro 잠금 해제",
+            plan1Month = "1개월",
+            plan3Months = "3개월",
+            plan1Year = "1년",
+            perMonthSuffix = "/ 월",
+            per3MonthsSuffix = "/ 3개월",
+            perYearSuffix = "/ 년",
+            saveBadge = { "$it% 할인" },
+            bestValueBadge = "최고 혜택",
+            subscribeCta = "지금 구독하기",
+            restorePurchases = "구매 복원",
+            manageInPlayStore = "Google Play에서 관리",
+            playStoreDisclaimer = "결제는 Google Play로 청구되며, 기간 종료 24시간 전까지 취소하지 않으면 자동 갱신됩니다. Pro는 오프라인에서도 유지됩니다.",
+            playNotConfiguredError = "이 빌드에서는 Google Play 구독 상품을 사용할 수 없습니다. Play Console에서 \"fichat_pro\"를 활성화하세요.",
+            restoreSuccess = "FiChat Pro 구독이 복원되었습니다.",
+            restoreNoneFound = "이 Google Play 계정에서 활성 FiChat Pro 구독을 찾을 수 없습니다.",
+            freeLimitHistoryNotice = "무료 플랜은 AI 채팅 세션을 최대 3개까지 저장합니다. 무제한 기록은 FiChat Pro로 업그레이드하세요.",
+            benefitsTitle = "FiChat Pro 포함 혜택",
+            benefits = listOf(
+                "모든 오프라인 AI 모델" to "Gemma, DeepSeek, Llama, Mistral, Phi 및 GPU 가속",
+                "무전기 & LoRa 라디오" to "오프라인 PTT 음성 인터콤 및 장거리 LoRa 브리지",
+                "고급 개인정보 보호" to "생체 잠금, 자동 삭제 메시지, 자동 응답",
+                "파일 및 무제한 AI 기록" to "문서 공유 및 모든 AI 세션 저장"
+            ),
+            profileCardFreeTitle = "FiChat Pro로 업그레이드",
+            profileCardFreeSubtitle = "1개월 • 3개월 • 1년 — AI, 라디오, 보안 전체 해제",
+            profileCardUpgradeCta = "요금제 보기",
+            profileCardActiveSubtitle = { planLabel -> "활성 요금제: $planLabel • 전체 이용 가능" },
+            closeContentDescription = "닫기",
+            useIdrFallback = false
+        )
+
+        "th" -> SubscriptionStrings(
+            brandTitle = "FiChat Pro",
+            brandSubtitle = "ปลดล็อกโมเดล AI ออฟไลน์ทั้งหมด วิทยุยุทธวิธี และความปลอดภัยขั้นสูง",
+            activeTitle = "FiChat Pro เปิดใช้งานอยู่",
+            activeSubtitle = "ฟีเจอร์พรีเมียมและโมเดล AI ออฟไลน์ทั้งหมดเปิดใช้งานบนอุปกรณ์นี้แล้ว",
+            proBadge = "PRO",
+            lockedLabel = "Pro",
+            unlockWithPro = "ปลดล็อก Pro",
+            plan1Month = "1 เดือน",
+            plan3Months = "3 เดือน",
+            plan1Year = "1 ปี",
+            perMonthSuffix = "/ เดือน",
+            per3MonthsSuffix = "/ 3 เดือน",
+            perYearSuffix = "/ ปี",
+            saveBadge = { "ประหยัด $it%" },
+            bestValueBadge = "คุ้มค่าที่สุด",
+            subscribeCta = "สมัครสมาชิกเลย",
+            restorePurchases = "กู้คืนการซื้อ",
+            manageInPlayStore = "จัดการใน Google Play",
+            playStoreDisclaimer = "ชำระเงินผ่าน Google Play และต่ออายุอัตโนมัติเว้นแต่ยกเลิกอย่างน้อย 24 ชั่วโมงก่อนหมดรอบ สถานะ Pro ยังคงใช้งานได้แบบออฟไลน์",
+            playNotConfiguredError = "สินค้าสมาชิกยังไม่พร้อมใช้งานใน Google Play สำหรับบิลด์นี้ โปรดเปิดใช้งาน \"fichat_pro\" ใน Play Console",
+            restoreSuccess = "กู้คืนการสมัครสมาชิก FiChat Pro สำเร็จ",
+            restoreNoneFound = "ไม่พบการสมัครสมาชิก FiChat Pro ที่ใช้งานอยู่ในบัญชี Google Play นี้",
+            freeLimitHistoryNotice = "แผนฟรีบันทึกประวัติแชต AI ได้สูงสุด 3 เซสชัน อัปเกรดเป็น FiChat Pro เพื่อบันทึกไม่จำกัด",
+            benefitsTitle = "สิ่งที่รวมใน FiChat Pro",
+            benefits = listOf(
+                "โมเดล AI ออฟไลน์ทั้งหมด" to "Gemma, DeepSeek, Llama, Mistral, Phi และการเร่ง GPU",
+                "วอล์คกี้ทอล์คกี้ & LoRa" to "อินเตอร์คอมเสียง PTT ออฟไลน์และบริดจ์ LoRa ระยะไกล",
+                "ความเป็นส่วนตัวขั้นสูง" to "ล็อกชีวภาพ ข้อความทำลายตัวเอง และตอบกลับอัตโนมัติ",
+                "ส่งไฟล์ & ประวัติ AI ไม่จำกัด" to "แชร์เอกสารและบันทึกทุกเซสชัน AI"
+            ),
+            profileCardFreeTitle = "อัปเกรดเป็น FiChat Pro",
+            profileCardFreeSubtitle = "1 เดือน • 3 เดือน • 1 ปี — ปลดล็อก AI วิทยุ และความปลอดภัย",
+            profileCardUpgradeCta = "ดูแพ็กเกจ",
+            profileCardActiveSubtitle = { planLabel -> "แพ็กเกจปัจจุบัน: $planLabel • เปิดใช้งานครบทุกฟีเจอร์" },
+            closeContentDescription = "ปิด",
+            useIdrFallback = false
+        )
+
+        "vi" -> SubscriptionStrings(
+            brandTitle = "FiChat Pro",
+            brandSubtitle = "Mở khóa mọi mô hình AI ngoại tuyến, bộ đàm chiến thuật và bảo mật nâng cao.",
+            activeTitle = "FiChat Pro Đang Hoạt Động",
+            activeSubtitle = "Tất cả tính năng cao cấp và mô hình AI ngoại tuyến đã được mở khóa.",
+            proBadge = "PRO",
+            lockedLabel = "Pro",
+            unlockWithPro = "Mở khóa Pro",
+            plan1Month = "1 Tháng",
+            plan3Months = "3 Tháng",
+            plan1Year = "1 Năm",
+            perMonthSuffix = "/ tháng",
+            per3MonthsSuffix = "/ 3 tháng",
+            perYearSuffix = "/ năm",
+            saveBadge = { "Tiết kiệm $it%" },
+            bestValueBadge = "Đáng Giá Nhất",
+            subscribeCta = "Đăng Ký Ngay",
+            restorePurchases = "Khôi Phục Giao Dịch",
+            manageInPlayStore = "Quản lý trên Google Play",
+            playStoreDisclaimer = "Thanh toán qua Google Play và tự động gia hạn trừ khi hủy ít nhất 24 giờ trước khi hết hạn. Pro vẫn hoạt động khi ngoại tuyến.",
+            playNotConfiguredError = "Gói đăng ký chưa khả dụng trên Google Play cho bản dựng này. Hãy kích hoạt \"fichat_pro\" trong Play Console.",
+            restoreSuccess = "Đã khôi phục gói FiChat Pro.",
+            restoreNoneFound = "Không tìm thấy gói FiChat Pro đang hoạt động trên tài khoản Google Play này.",
+            freeLimitHistoryNotice = "Gói miễn phí lưu tối đa 3 phiên chat AI. Nâng cấp FiChat Pro để lưu không giới hạn.",
+            benefitsTitle = "Bao gồm trong FiChat Pro",
+            benefits = listOf(
+                "Tất cả Mô hình AI Ngoại tuyến" to "Gemma, DeepSeek, Llama, Mistral, Phi & tăng tốc GPU",
+                "Bộ đàm & Radio LoRa" to "Liên lạc thoại PTT ngoại tuyến & cầu nối LoRa tầm xa",
+                "Quyền riêng tư & Bảo mật" to "Khóa sinh trắc học, tin nhắn tự hủy & trả lời tự động",
+                "Tệp & Lịch sử AI Không giới hạn" to "Chia sẻ tài liệu & lưu mọi phiên chat AI"
+            ),
+            profileCardFreeTitle = "Nâng cấp FiChat Pro",
+            profileCardFreeSubtitle = "1 Tháng • 3 Tháng • 1 Năm — Mở khóa AI, Radio & Bảo mật",
+            profileCardUpgradeCta = "Xem Gói",
+            profileCardActiveSubtitle = { planLabel -> "Gói hiện tại: $planLabel • Đã mở khóa tất cả" },
+            closeContentDescription = "Đóng",
+            useIdrFallback = false
+        )
+
+        "hi" -> SubscriptionStrings(
+            brandTitle = "FiChat Pro",
+            brandSubtitle = "सभी ऑफ़लाइन AI मॉडल, टैक्टिकल रेडियो और उन्नत गोपनीयता अनलॉक करें।",
+            activeTitle = "FiChat Pro सक्रिय",
+            activeSubtitle = "इस डिवाइस पर सभी प्रीमियम सुविधाएँ और ऑफ़लाइन AI मॉडल अनलॉक हैं।",
+            proBadge = "PRO",
+            lockedLabel = "Pro",
+            unlockWithPro = "Pro अनलॉक करें",
+            plan1Month = "1 महीना",
+            plan3Months = "3 महीने",
+            plan1Year = "1 वर्ष",
+            perMonthSuffix = "/ माह",
+            per3MonthsSuffix = "/ 3 माह",
+            perYearSuffix = "/ वर्ष",
+            saveBadge = { "$it% बचत" },
+            bestValueBadge = "सर्वोत्तम मूल्य",
+            subscribeCta = "अभी सब्सक्राइब करें",
+            restorePurchases = "खरीद पुनर्स्थापित करें",
+            manageInPlayStore = "Google Play में प्रबंधित करें",
+            playStoreDisclaimer = "भुगतान Google Play के माध्यम से लिया जाता है और अवधि समाप्त होने से कम से कम 24 घंटे पहले रद्द न करने पर स्वतः नवीनीकृत होता है। Pro ऑफ़लाइन भी सक्रिय रहता है।",
+            playNotConfiguredError = "इस बिल्ड के लिए Google Play पर सदस्यता उत्पाद अभी उपलब्ध नहीं हैं। Play Console में \"fichat_pro\" सक्रिय करें।",
+            restoreSuccess = "FiChat Pro सदस्यता पुनर्स्थापित की गई।",
+            restoreNoneFound = "इस Google Play खाते पर कोई सक्रिय FiChat Pro सदस्यता नहीं मिली।",
+            freeLimitHistoryNotice = "निःशुल्क योजना में अधिकतम 3 AI चैट सत्र सहेजे जाते हैं। असीमित इतिहास के लिए FiChat Pro लें।",
+            benefitsTitle = "FiChat Pro में शामिल",
+            benefits = listOf(
+                "सभी ऑफ़लाइन AI मॉडल" to "Gemma, DeepSeek, Llama, Mistral, Phi और GPU त्वरण",
+                "वॉकी-टॉकी और LoRa रेडियो" to "ऑफ़लाइन PTT इंटरकॉम और लंबी दूरी का LoRa ब्रिज",
+                "उन्नत गोपनीयता और सुरक्षा" to "बायोमेट्रिक लॉक, स्वतः नष्ट होने वाले संदेश और ऑटो-रिप्लाई",
+                "फ़ाइलें और असीमित AI इतिहास" to "दस्तावेज़ साझा करें और सभी AI सत्र सहेजें"
+            ),
+            profileCardFreeTitle = "FiChat Pro में अपग्रेड करें",
+            profileCardFreeSubtitle = "1 महीना • 3 महीने • 1 वर्ष — AI, रेडियो और सुरक्षा अनलॉक करें",
+            profileCardUpgradeCta = "प्लान देखें",
+            profileCardActiveSubtitle = { planLabel -> "सक्रिय प्लान: $planLabel • सभी सुविधाएँ खुली हैं" },
+            closeContentDescription = "बंद करें",
+            useIdrFallback = false
+        )
+
+        "ar" -> SubscriptionStrings(
+            brandTitle = "FiChat Pro",
+            brandSubtitle = "افتح جميع نماذج الذكاء الاصطناعي دون اتصال والراديو التكتيكي والخصوصية المتقدمة.",
+            activeTitle = "FiChat Pro نشط",
+            activeSubtitle = "جميع الميزات المدفوعة ونماذج الذكاء الاصطناعي دون اتصال متاحة على هذا الجهاز.",
+            proBadge = "PRO",
+            lockedLabel = "Pro",
+            unlockWithPro = "فتح Pro",
+            plan1Month = "شهر واحد",
+            plan3Months = "3 أشهر",
+            plan1Year = "سنة واحدة",
+            perMonthSuffix = "/ شهر",
+            per3MonthsSuffix = "/ 3 أشهر",
+            perYearSuffix = "/ سنة",
+            saveBadge = { "وفر $it%" },
+            bestValueBadge = "أفضل قيمة",
+            subscribeCta = "اشترك الآن",
+            restorePurchases = "استعادة المشتريات",
+            manageInPlayStore = "الإدارة في Google Play",
+            playStoreDisclaimer = "يتم الدفع عبر Google Play ويتجدد الاشتراك تلقائيًا ما لم يُلغَ قبل 24 ساعة على الأقل من نهاية الفترة. يظل Pro نشطًا دون اتصال.",
+            playNotConfiguredError = "منتجات الاشتراك غير متاحة بعد على Google Play لهذا الإصدار. فعّل \"fichat_pro\" في Play Console.",
+            restoreSuccess = "تمت استعادة اشتراك FiChat Pro.",
+            restoreNoneFound = "لم يتم العثور على اشتراك FiChat Pro نشط في حساب Google Play هذا.",
+            freeLimitHistoryNotice = "تحفظ الخطة المجانية حتى 3 جلسات دردشة ذكاء اصطناعي. قم بالترقية إلى FiChat Pro لسجل غير محدود.",
+            benefitsTitle = "المزايا المشمولة في FiChat Pro",
+            benefits = listOf(
+                "جميع نماذج الذكاء الاصطناعي" to "Gemma وDeepSeek وLlama وMistral وPhi وتسريع GPU",
+                "لاسلكي وراديو LoRa" to "اتصال صوتي PTT دون اتصال وجسر LoRa بعيد المدى",
+                "خصوصية وأمان متقدم" to "قفل حيوي ورسائل ذاتية التدمير ورد تلقائي",
+                "ملفات وسجل ذكاء غير محدود" to "مشاركة المستندات وحفظ جميع جلسات الذكاء الاصطناعي"
+            ),
+            profileCardFreeTitle = "الترقية إلى FiChat Pro",
+            profileCardFreeSubtitle = "شهر • 3 أشهر • سنة — افتح الذكاء الاصطناعي والراديو والأمان",
+            profileCardUpgradeCta = "عرض الخطط",
+            profileCardActiveSubtitle = { planLabel -> "الخطة النشطة: $planLabel • جميع الميزات مفتوحة" },
+            closeContentDescription = "إغلاق",
             useIdrFallback = false
         )
 

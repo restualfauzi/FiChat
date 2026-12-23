@@ -76,7 +76,7 @@ class ProfileViewModel(
     val darkModePref: StateFlow<String> = repository.darkModePrefFlow.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
-        initialValue = "SYSTEM",
+        initialValue = "LIGHT",
     )
 
     val appLanguage: StateFlow<String> = repository.appLanguageFlow.stateIn(

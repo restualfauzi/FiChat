@@ -206,6 +206,51 @@ class ToolsViewModel(
         }
     }
 
+    val meshStatus = repository.meshStatusState
+    val transferProgress = repository.transferProgress
+    val networkHardwareStatus = repository.networkHardwareStatusFlow
+
+    val recentOfflineMessages: StateFlow<List<com.visentastudio.fichat.domain.model.MeshMessage>> =
+        kotlinx.coroutines.flow.flow {
+            repository.messagesFlow.collect { list ->
+                val filtered = list
+                    .filter { !it.isCloud && it.type != com.visentastudio.fichat.domain.model.MessageType.WALKIE_TALKIE && it.type != com.visentastudio.fichat.domain.model.MessageType.SYSTEM }
+                    .sortedByDescending { it.timestamp }
+                    .take(15)
+                emit(filtered)
+            }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun broadcastOfflineDrop(
+        payload: String,
+        type: com.visentastudio.fichat.domain.model.MessageType = com.visentastudio.fichat.domain.model.MessageType.IMAGE_FILE
+    ) {
+        if (payload.isBlank()) return
+        viewModelScope.launch {
+            repository.sendMessage(
+                content = payload,
+                replyToMessage = null,
+                type = type,
+                isCloud = false,
+                recipientId = null
+            )
+        }
+    }
+
+    fun resendOfflineMessage(message: com.visentastudio.fichat.domain.model.MeshMessage) {
+        viewModelScope.launch {
+            repository.sendMessage(
+                content = message.content,
+                replyToMessage = null,
+                type = message.type,
+                isCloud = false,
+                recipientId = message.recipientId,
+                isSelfDestruct = message.isSelfDestruct,
+                isCriticalSos = message.isCriticalSos
+            )
+        }
+    }
+
     fun rescanMesh() {
         viewModelScope.launch {
             repository.startMeshService()

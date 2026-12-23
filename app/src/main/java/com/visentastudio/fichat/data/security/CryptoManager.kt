@@ -74,52 +74,62 @@ class CryptoManager {
 
     private fun generateSharedSecret(otherPublicKeyBase64: String): ByteArray {
         val otherPublicKey = convertBase64ToPublicKey(otherPublicKeyBase64)
-        val keyAgreement = KeyAgreement.getInstance("ECDH", "AndroidKeyStore")
+        val keyAgreement = try {
+            KeyAgreement.getInstance("ECDH", ANDROID_KEYSTORE)
+        } catch (_: Throwable) {
+            KeyAgreement.getInstance("ECDH")
+        }
         keyAgreement.init(getMyPrivateKey())
         keyAgreement.doPhase(otherPublicKey, true)
-        
-        // We hash the shared secret to ensure uniform key size (AES-256)
+
+        // Hash the shared secret with SHA-256 to ensure uniform AES-256 key size
         val secret = keyAgreement.generateSecret()
         return java.security.MessageDigest.getInstance("SHA-256").digest(secret)
     }
 
+    fun isEncryptedPayload(text: String): Boolean = text.startsWith("E2E1:")
+
     fun encryptMessage(plaintext: String, recipientPublicKeyBase64: String): String {
+        if (plaintext.isBlank() || recipientPublicKeyBase64.isBlank()) return plaintext
         return try {
             val sharedSecretBytes = generateSharedSecret(recipientPublicKeyBase64)
             val secretKey = SecretKeySpec(sharedSecretBytes, "AES")
 
             val cipher = Cipher.getInstance(CIPHER_ALGO)
-            
-            // GCM needs a random IV
             val iv = ByteArray(GCM_IV_LENGTH)
             SecureRandom().nextBytes(iv)
-            
+
             val gcmSpec = GCMParameterSpec(GCM_TAG_LENGTH, iv)
             cipher.init(Cipher.ENCRYPT_MODE, secretKey, gcmSpec)
-            
+
             val ciphertext = cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8))
-            
-            // Combine IV and Ciphertext so receiver can decrypt
             val combined = iv + ciphertext
-            Base64.encodeToString(combined, Base64.NO_WRAP)
+            "E2E1:" + Base64.encodeToString(combined, Base64.NO_WRAP)
         } catch (_: Throwable) {
             plaintext
         }
     }
 
     fun decryptMessage(encryptedBase64: String, senderPublicKeyBase64: String): String {
+        if (encryptedBase64.isBlank() || senderPublicKeyBase64.isBlank()) return encryptedBase64
+        val cleanPayload = if (encryptedBase64.startsWith("E2E1:")) {
+            encryptedBase64.removePrefix("E2E1:")
+        } else {
+            encryptedBase64
+        }
         return try {
             val sharedSecretBytes = generateSharedSecret(senderPublicKeyBase64)
             val secretKey = SecretKeySpec(sharedSecretBytes, "AES")
-            
-            val combined = Base64.decode(encryptedBase64, Base64.NO_WRAP)
+
+            val combined = Base64.decode(cleanPayload, Base64.NO_WRAP)
+            if (combined.size <= GCM_IV_LENGTH) return encryptedBase64
             val iv = combined.copyOfRange(0, GCM_IV_LENGTH)
             val ciphertext = combined.copyOfRange(GCM_IV_LENGTH, combined.size)
 
             val cipher = Cipher.getInstance(CIPHER_ALGO)
             val gcmSpec = GCMParameterSpec(GCM_TAG_LENGTH, iv)
             cipher.init(Cipher.DECRYPT_MODE, secretKey, gcmSpec)
-            
+
             val plaintextBytes = cipher.doFinal(ciphertext)
             String(plaintextBytes, Charsets.UTF_8)
         } catch (_: Throwable) {

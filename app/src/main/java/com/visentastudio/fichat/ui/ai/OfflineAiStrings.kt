@@ -1,6 +1,6 @@
 package com.visentastudio.fichat.ui.ai
 
-import java.util.Locale
+import com.visentastudio.fichat.ui.localization.LanguageManager
 
 data class QuickPromptItem(
     val category: String,
@@ -84,11 +84,8 @@ data class OfflineAiStrings(
 )
 
 fun offlineAiStringsFor(languageCode: String): OfflineAiStrings {
-    val resolved = if (languageCode == "system" || languageCode.isBlank()) {
-        Locale.getDefault().language
-    } else {
-        languageCode
-    }.lowercase()
+    val resolved = LanguageManager.resolveEffectiveCode(languageCode)
+    offlineAiExtraStrings(resolved)?.let { return it }
 
     return when (resolved) {
         "id" -> OfflineAiStrings(

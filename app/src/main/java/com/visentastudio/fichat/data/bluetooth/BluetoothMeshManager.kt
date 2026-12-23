@@ -12,6 +12,7 @@ import android.util.Log
 import com.visentastudio.fichat.domain.model.MeshDevice
 import com.visentastudio.fichat.domain.model.MeshMessage
 import com.visentastudio.fichat.domain.model.MeshStatus
+import com.visentastudio.fichat.domain.model.MeshTransferProgress
 import com.visentastudio.fichat.domain.model.MessageType
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -31,25 +32,85 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.pow
 import kotlin.math.round
 
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.SharingStarted
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
+
 class BluetoothMeshManager(private val context: Context) {
+
+    private data class IncomingBinaryTransfer(
+        val total: Int,
+        val chunks: ConcurrentHashMap<Int, ByteArray> = ConcurrentHashMap(),
+        @Volatile var lastUpdatedAt: Long = System.currentTimeMillis(),
+        @Volatile var nackRounds: Int = 0
+    )
 
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
     private val scanner = BluetoothScanner(context)
     private val advertiser = BluetoothAdvertiser(context)
     private val gattClientManager = BleGattClientManager(context)
+    private val p2pTransferManager = P2PTransferManager(context)
     private val router = MeshMessageRouter()
-    
+
     var localDeviceId: String = ""
+    var localUserName: String = "FiChat"
     var batteryMode: String = "BALANCED"
 
     private val reassemblyMap = ConcurrentHashMap<String, ConcurrentHashMap<Int, ByteArray>>()
+    private val binaryReassemblyMap = ConcurrentHashMap<Int, IncomingBinaryTransfer>()
+    private val _incomingTransferProgress = MutableStateFlow<MeshTransferProgress?>(null)
+    private var nackSweepJob: Job? = null
+
+    val transferProgress: StateFlow<MeshTransferProgress?> = combine(
+        p2pTransferManager.transferProgress,
+        gattClientManager.transferProgress,
+        _incomingTransferProgress
+    ) { p2p, gattOut, bleIn ->
+        p2p ?: gattOut ?: bleIn
+    }.stateIn(scope, SharingStarted.Eagerly, null)
 
     private val gattServerManager = BleGattServerManager(context) { bytes, remoteDevice ->
         processIncomingBytes(bytes, remoteDevice)
     }
 
     private fun processIncomingBytes(bytes: ByteArray, remoteDevice: BluetoothDevice?) {
-        val str = String(bytes, Charsets.UTF_8)
+        if (bytes.isEmpty()) return
+
+        // 1. Compact binary framing (0xF1) for fast raw BLE transfers & NACK retransmissions
+        if (bytes[0] == MeshBinaryProtocol.MAGIC && bytes.size >= 2) {
+            when (bytes[1]) {
+                MeshBinaryProtocol.TYPE_DATA_FRAG -> {
+                    handleBinaryFragmentPacket(bytes, remoteDevice)
+                    return
+                }
+                MeshBinaryProtocol.TYPE_NACK -> {
+                    val decoded = MeshBinaryProtocol.decodeNack(bytes)
+                    if (decoded != null) {
+                        gattClientManager.handleNack(decoded.first, decoded.second)
+                    }
+                    return
+                }
+            }
+        }
+
+        // 2. Transparent GZIP decompression if full payload begins with GZIP magic (0x1F 0x8B)
+        val rawPayload = if (bytes.size >= 2 && bytes[0] == 0x1F.toByte() && bytes[1] == 0x8B.toByte()) {
+            try {
+                GZIPInputStream(ByteArrayInputStream(bytes)).use { it.readBytes() }
+            } catch (e: Exception) {
+                Log.w("BluetoothMeshManager", "Failed to decompress GZIP mesh packet", e)
+                return
+            }
+        } else {
+            bytes
+        }
+
+        // 3. Legacy text fragment compatibility
+        val str = String(rawPayload, Charsets.UTF_8)
         if (str.startsWith("FRAG:")) {
             handleFragmentPacket(str, remoteDevice)
             return
@@ -58,7 +119,7 @@ class BluetoothMeshManager(private val context: Context) {
         var incomingSenderId: String? = null
         var incomingSenderName: String? = null
 
-        val incomingMsg = deserializeMessage(bytes)
+        val incomingMsg = deserializeMessage(rawPayload)
         if (incomingMsg != null) {
             incomingSenderId = incomingMsg.senderId
             incomingSenderName = incomingMsg.senderName
@@ -134,6 +195,64 @@ class BluetoothMeshManager(private val context: Context) {
         }
     }
 
+    private fun handleBinaryFragmentPacket(bytes: ByteArray, remoteDevice: BluetoothDevice?) {
+        val frag = MeshBinaryProtocol.decodeDataFragment(bytes) ?: return
+        val transfer = binaryReassemblyMap.getOrPut(frag.transferId) {
+            IncomingBinaryTransfer(total = frag.total)
+        }
+        transfer.chunks[frag.seq] = frag.chunk
+        transfer.lastUpdatedAt = System.currentTimeMillis()
+
+        val progress = (transfer.chunks.size.toFloat() / transfer.total.toFloat()).coerceIn(0f, 1f)
+        _incomingTransferProgress.value = MeshTransferProgress(
+            progress = progress,
+            transport = "BLE 2M",
+            isSending = false
+        )
+
+        if (transfer.chunks.size >= transfer.total) {
+            val fullPayload = ByteArrayOutputStream()
+            for (i in 0 until transfer.total) {
+                val part = transfer.chunks[i] ?: return
+                fullPayload.write(part)
+            }
+            binaryReassemblyMap.remove(frag.transferId)
+            if (binaryReassemblyMap.isEmpty()) {
+                _incomingTransferProgress.value = null
+            }
+            processIncomingBytes(fullPayload.toByteArray(), remoteDevice)
+        }
+    }
+
+    private fun startNackSweepJob() {
+        nackSweepJob?.cancel()
+        nackSweepJob = scope.launch {
+            while (true) {
+                delay(1500L)
+                val now = System.currentTimeMillis()
+                binaryReassemblyMap.entries.forEach { (transferId, transfer) ->
+                    val age = now - transfer.lastUpdatedAt
+                    if (age > 30_000L || transfer.nackRounds >= 4) {
+                        binaryReassemblyMap.remove(transferId)
+                        return@forEach
+                    }
+                    if (age >= 1800L && transfer.chunks.isNotEmpty() && transfer.chunks.size < transfer.total) {
+                        val missing = (0 until transfer.total).filter { !transfer.chunks.containsKey(it) }
+                        if (missing.isNotEmpty()) {
+                            transfer.nackRounds += 1
+                            transfer.lastUpdatedAt = now
+                            val nackPacket = MeshBinaryProtocol.encodeNack(transferId, missing)
+                            gattClientManager.sendControlPacket(nackPacket)
+                        }
+                    }
+                }
+                if (binaryReassemblyMap.isEmpty() && _incomingTransferProgress.value != null) {
+                    _incomingTransferProgress.value = null
+                }
+            }
+        }
+    }
+
     private val bluetoothManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
     private val bluetoothAdapter: BluetoothAdapter? = bluetoothManager?.adapter
 
@@ -143,7 +262,7 @@ class BluetoothMeshManager(private val context: Context) {
     private val _connectedDevices = MutableStateFlow<List<MeshDevice>>(emptyList())
     val connectedDevices: StateFlow<List<MeshDevice>> = _connectedDevices.asStateFlow()
 
-    private val _incomingMessages = MutableSharedFlow<MeshMessage>()
+    private val _incomingMessages = MutableSharedFlow<MeshMessage>(extraBufferCapacity = 64)
     val incomingMessages: SharedFlow<MeshMessage> = _incomingMessages.asSharedFlow()
 
     private val _pttAudioFlow = MutableSharedFlow<MeshMessage>(extraBufferCapacity = 64)
@@ -260,6 +379,11 @@ class BluetoothMeshManager(private val context: Context) {
     }
 
     init {
+        scope.launch {
+            p2pTransferManager.receivedBytes.collect { bytes ->
+                processIncomingBytes(bytes, null)
+            }
+        }
         startMeshService()
     }
 
@@ -292,17 +416,25 @@ class BluetoothMeshManager(private val context: Context) {
             advertiser.startAdvertising(byteArrayOf(0x01), batteryMode)
         }
 
-        // Start periodic stale device pruner
+        // Start periodic stale device pruner & NACK retry sweep
         startStalePrunerJob()
+        startNackSweepJob()
+
+        // Start Google Nearby Connections (Wi-Fi Direct / LAN fast-path for media/files)
+        p2pTransferManager.start(localUserName.ifBlank { localDeviceId.take(8).ifBlank { "FiChat" } })
     }
 
     fun stopMeshService() {
         stopScanInternal()
         gattServerManager.stopServer()
         gattClientManager.disconnectAll()
+        p2pTransferManager.stopAll()
         advertiser.stopAdvertising()
         activeAdvertiseJob?.cancel()
         stalePrunerJob?.cancel()
+        nackSweepJob?.cancel()
+        binaryReassemblyMap.clear()
+        _incomingTransferProgress.value = null
         _meshStatus.value = MeshStatus.DISCONNECTED
         _connectedDevices.value = emptyList()
         discoveredDevicesMap.clear()
@@ -417,6 +549,8 @@ class BluetoothMeshManager(private val context: Context) {
                 val payload = serializeMessage(message)
                 gattClientManager.broadcastPacket(payload)
                 _pttAudioFlow.emit(message)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.e("BluetoothMeshManager", "Error broadcasting PTT frame", e)
             }
@@ -428,6 +562,8 @@ class BluetoothMeshManager(private val context: Context) {
     fun updateSelfIdentity(userId: String, userName: String) {
         if (userId.isBlank()) return
         val cleanName = userName.trim().ifBlank { "User_${userId.takeLast(4)}" }
+        localDeviceId = userId
+        localUserName = cleanName
 
         // Short ID (8 chars) + Name (max 10 chars) to fit in BLE 24-byte payload limit
         val shortId = userId.take(8)
@@ -449,13 +585,63 @@ class BluetoothMeshManager(private val context: Context) {
         broadcastMessageOverBle(nameUpdateMsg)
     }
 
+    private fun compressIfSmaller(rawBytes: ByteArray): ByteArray {
+        if (rawBytes.size <= 400) return rawBytes
+        return try {
+            val out = ByteArrayOutputStream()
+            GZIPOutputStream(out).use { it.write(rawBytes) }
+            val compressed = out.toByteArray()
+            if (compressed.size < rawBytes.size) compressed else rawBytes
+        } catch (_: Exception) {
+            rawBytes
+        }
+    }
+
     private fun broadcastMessageOverBle(message: MeshMessage) {
+        // Send full payload over Wi-Fi Direct/Nearby (fast-path) and BLE GATT (mesh relay/fallback)
+        scope.launch {
+            try {
+                // For offline Mesh images, send a tiny (~1 KB) blurred preview FIRST so receivers see it in <1s
+                val isOfflinePhoto = !message.isCloud &&
+                    message.type == MessageType.IMAGE_FILE &&
+                    !message.content.startsWith("FILE:") &&
+                    !message.content.startsWith("PREVIEW:") &&
+                    message.content.length > 3000
+                if (isOfflinePhoto) {
+                    val previewBase64 = com.visentastudio.fichat.ui.tools.ImageUtils.createBlurredPreviewBase64(message.content)
+                    if (!previewBase64.isNullOrBlank()) {
+                        val previewMsg = message.copy(
+                            id = "${message.id}:preview",
+                            content = "PREVIEW:$previewBase64"
+                        )
+                        val previewPayload = compressIfSmaller(serializeMessage(previewMsg))
+                        if (p2pTransferManager.isConnected.value) {
+                            p2pTransferManager.sendBytes(previewPayload)
+                        }
+                        gattClientManager.broadcastPacket(previewPayload)
+                    }
+                }
+
+                val rawPayload = serializeMessage(message)
+                val optimizedPayload = compressIfSmaller(rawPayload)
+                if (optimizedPayload.size > 1024 && p2pTransferManager.isConnected.value) {
+                    val sentViaNearby = p2pTransferManager.sendBytes(optimizedPayload)
+                    if (sentViaNearby) {
+                        Log.d("BluetoothMeshManager", "Fast-path sent ${optimizedPayload.size} B via Nearby P2P")
+                    }
+                }
+                gattClientManager.broadcastPacket(optimizedPayload)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("BluetoothMeshManager", "Error sending BLE GATT message", e)
+            }
+        }
+
         activeAdvertiseJob?.cancel()
         activeAdvertiseJob = scope.launch {
             try {
                 val payload = serializeMessage(message)
-                gattClientManager.broadcastPacket(payload)
-
                 val beaconData = payload.take(24).toByteArray()
                 advertiser.startAdvertising(beaconData, batteryMode)
                 delay(3000)
@@ -464,8 +650,10 @@ class BluetoothMeshManager(private val context: Context) {
                 } else {
                     advertiser.startAdvertising(byteArrayOf(0x01), batteryMode)
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
-                Log.e("BluetoothMeshManager", "Error broadcasting BLE message", e)
+                Log.e("BluetoothMeshManager", "Error broadcasting BLE beacon", e)
             }
         }
     }

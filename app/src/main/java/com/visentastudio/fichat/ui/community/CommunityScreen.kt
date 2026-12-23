@@ -393,7 +393,7 @@ private fun ChannelChatRoomDialog(
                         IconButton(onClick = onDismissRequest) {
                             Icon(
                                 imageVector = Icons.Default.Close,
-                                contentDescription = "Close",
+                                contentDescription = com.visentastudio.fichat.ui.localization.LocalAppStrings.current.close,
                                 tint = FiSecondaryText
                             )
                         }

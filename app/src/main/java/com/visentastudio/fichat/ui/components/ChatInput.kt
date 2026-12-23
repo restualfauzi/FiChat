@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.SentimentSatisfiedAlt
 import androidx.compose.material.icons.filled.Star
@@ -36,6 +37,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -84,10 +86,14 @@ fun ChatInput(
     onSendFile: () -> Unit = {},
     isCloud: Boolean = false,
     isPremium: Boolean = false,
-    onRequirePremium: () -> Unit = {}
+    lockMediaForPro: Boolean = false,
+    onRequirePremium: () -> Unit = {},
+    onTextChanged: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val strings = LocalAppStrings.current
+    val socialStrings = com.visentastudio.fichat.ui.localization.LocalSocialStrings.current
+    val mediaRequiresPro = !isPremium && (isCloud || lockMediaForPro)
     var text by remember { mutableStateOf("") }
     var showEmojiPicker by remember { mutableStateOf(false) }
     var showAttachmentSheet by remember { mutableStateOf(false) }
@@ -98,8 +104,19 @@ fun ChatInput(
         contract = androidx.activity.result.contract.ActivityResultContracts.GetContent()
     ) { uri: android.net.Uri? ->
         if (uri != null) {
-            val base64 = com.visentastudio.fichat.ui.tools.ImageUtils.uriToBase64(context, uri)
+            val base64 = if (isCloud) {
+                com.visentastudio.fichat.ui.tools.ImageUtils.uriToCloudImageBase64(context, uri)
+            } else {
+                com.visentastudio.fichat.ui.tools.ImageUtils.uriToBase64(context, uri)
+            }
             if (base64 != null) {
+                if (isCloud) {
+                    android.widget.Toast.makeText(
+                        context,
+                        socialStrings.cloudImageCompressedHint,
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                }
                 onSendImage(base64)
             }
         }
@@ -109,8 +126,16 @@ fun ChatInput(
         contract = androidx.activity.result.contract.ActivityResultContracts.GetContent()
     ) { uri: android.net.Uri? ->
         if (uri != null) {
-            val base64 = com.visentastudio.fichat.ui.tools.ImageUtils.uriToBase64(context, uri)
-                ?: com.visentastudio.fichat.ui.tools.ImageUtils.fileUriToBase64(context, uri)
+            val base64 = if (isCloud) {
+                com.visentastudio.fichat.ui.tools.ImageUtils.fileUriToCloudBase64(
+                    context = context,
+                    uri = uri,
+                    maxCompressedBytes = 64 * 1024,
+                    tooLargeMessage = socialStrings.cloudFileTooLarge(64)
+                )
+            } else {
+                com.visentastudio.fichat.ui.tools.ImageUtils.fileUriToMeshPayload(context, uri)
+            }
             if (base64 != null) {
                 onSendImage(base64)
             }
@@ -120,7 +145,9 @@ fun ChatInput(
     if (showAttachmentSheet) {
         IosAttachmentSheet(
             isSelfDestructActive = isSelfDestructMode,
+            isCloud = isCloud,
             isPremium = isPremium,
+            lockMedia = mediaRequiresPro,
             onDismissRequest = { showAttachmentSheet = false },
             onToggleSelfDestruct = {
                 if (isPremium) {
@@ -130,19 +157,27 @@ fun ChatInput(
                 }
             },
             onCameraClick = {
-                imageLauncher.launch("image/*")
+                if (mediaRequiresPro) {
+                    onRequirePremium()
+                } else {
+                    imageLauncher.launch("image/*")
+                }
             },
             onGalleryClick = {
-                imageLauncher.launch("image/*")
+                if (mediaRequiresPro) {
+                    onRequirePremium()
+                } else {
+                    imageLauncher.launch("image/*")
+                }
             },
             onLocationClick = {
                 onSendLocation()
             },
             onFileClick = {
-                if (isPremium) {
-                    fileLauncher.launch("*/*")
-                } else {
+                if (mediaRequiresPro) {
                     onRequirePremium()
+                } else {
+                    fileLauncher.launch("*/*")
                 }
             }
         )
@@ -198,13 +233,13 @@ fun ChatInput(
                 }
                 IconButton(
                     onClick = onCancelReply,
-                    modifier = Modifier.size(28.dp)
+                    modifier = Modifier.minimumInteractiveComponentSize()
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
-                        contentDescription = "Cancel Reply",
+                        contentDescription = strings.cancel,
                         tint = FiSecondaryText,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
@@ -222,16 +257,13 @@ fun ChatInput(
                 // Cancel / Discard Recording Button
                 IconButton(
                     onClick = { onDiscardVoiceNote() },
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(FiSurfaceVariant)
+                    modifier = Modifier.minimumInteractiveComponentSize()
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
-                        contentDescription = "Discard Voice Note",
+                        contentDescription = strings.cancel,
                         tint = Color(0xFFFF3B30),
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(22.dp)
                     )
                 }
 
@@ -286,27 +318,30 @@ fun ChatInput(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                    .padding(horizontal = 4.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (!isCloud) {
-                    // iOS Attachment Plus Button (+)
-                    IconButton(
-                        onClick = { showAttachmentSheet = true },
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(if (isSelfDestructMode) Color(0xFFFF3B30) else FiSurfaceVariant)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = "Lampiran (+)",
-                            tint = if (isSelfDestructMode) Color.White else FiPrimary,
-                            modifier = Modifier.size(20.dp)
+                // Attachment Plus Button (+) — always accessible in both Mesh and Cloud, no idle background box
+                IconButton(
+                    onClick = { showAttachmentSheet = true },
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .then(
+                            if (isSelfDestructMode) {
+                                Modifier
+                                    .clip(CircleShape)
+                                    .background(Color(0xFFFF3B30))
+                            } else {
+                                Modifier
+                            }
                         )
-                    }
-
-                    Spacer(modifier = Modifier.width(6.dp))
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = strings.shareAttachmentsTitle,
+                        tint = if (isSelfDestructMode) Color.White else FiPrimary,
+                        modifier = Modifier.size(24.dp)
+                    )
                 }
 
                 // Text Input Field
@@ -316,7 +351,7 @@ fun ChatInput(
                         .clip(RoundedCornerShape(22.dp))
                         .background(FiSurface)
                         .border(1.dp, if (isSelfDestructMode) Color(0xFFFF3B30) else FiBorder, RoundedCornerShape(22.dp))
-                        .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                        .padding(start = 14.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
                     contentAlignment = Alignment.CenterStart
                 ) {
                     Row(
@@ -328,7 +363,9 @@ fun ChatInput(
                                 Text(
                                     text = if (isSelfDestructMode) strings.secretMessageHint else strings.typeMessageHint,
                                     style = FiTypography.bodyMedium,
-                                    color = if (isSelfDestructMode) Color(0xFFFF3B30).copy(alpha = 0.7f) else FiSecondaryText
+                                    color = if (isSelfDestructMode) Color(0xFFFF3B30).copy(alpha = 0.7f) else FiSecondaryText,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                             val maxChatLength = 500
@@ -337,6 +374,7 @@ fun ChatInput(
                                 onValueChange = { input ->
                                     if (input.length <= maxChatLength) {
                                         text = input
+                                        onTextChanged(input)
                                     } else {
                                         android.widget.Toast.makeText(context, strings.messageLimitReached, android.widget.Toast.LENGTH_SHORT).show()
                                     }
@@ -349,6 +387,7 @@ fun ChatInput(
                                         if (isSendEnabled) {
                                             onSendMessage(text, isSelfDestructMode)
                                             text = ""
+                                            onTextChanged("")
                                             showEmojiPicker = false
                                             isSelfDestructMode = false
                                         }
@@ -365,58 +404,87 @@ fun ChatInput(
                                 style = FiTypography.labelSmall,
                                 fontSize = 10.sp,
                                 color = if (text.length >= 500) Color(0xFFFF3B30) else FiSecondaryText,
-                                modifier = Modifier.padding(end = 4.dp)
+                                modifier = Modifier.padding(end = 2.dp)
                             )
                         }
 
                         IconButton(
                             onClick = { showEmojiPicker = !showEmojiPicker },
-                            modifier = Modifier.size(28.dp)
+                            modifier = Modifier.minimumInteractiveComponentSize()
                         ) {
                             Icon(
                                 imageVector = Icons.Default.SentimentSatisfiedAlt,
                                 contentDescription = "Emoji",
                                 tint = if (showEmojiPicker) FiPrimary else FiSecondaryText,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(22.dp)
                             )
                         }
                     }
                 }
 
-                if (isSendEnabled || !isCloud) {
-                    Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(2.dp))
 
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(if (isSendEnabled) (if (isSelfDestructMode) Color(0xFFFF3B30) else FiButtonContainer) else FiSurfaceVariant)
-                            .clickable {
-                                if (isSendEnabled) {
-                                    onSendMessage(text, isSelfDestructMode)
-                                    text = ""
-                                    showEmojiPicker = false
-                                    isSelfDestructMode = false
-                                } else {
-                                    onStartVoiceNote()
-                                }
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
+                // Send / Voice Note button — always visible on both Mesh & Cloud, no grey idle circle
+                IconButton(
+                    onClick = {
                         if (isSendEnabled) {
+                            onSendMessage(text, isSelfDestructMode)
+                            text = ""
+                            onTextChanged("")
+                            showEmojiPicker = false
+                            isSelfDestructMode = false
+                        } else if (mediaRequiresPro) {
+                            onRequirePremium()
+                        } else {
+                            onStartVoiceNote()
+                        }
+                    },
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                ) {
+                    if (isSendEnabled) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(if (isSelfDestructMode) Color(0xFFFF3B30) else FiButtonContainer),
+                            contentAlignment = Alignment.Center
+                        ) {
                             Icon(
                                 painter = painterResource(id = R.drawable.send),
                                 contentDescription = "Send",
                                 tint = if (isSelfDestructMode) Color.White else FiButtonContent,
                                 modifier = Modifier.size(18.dp)
                             )
-                        } else {
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier.size(30.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
                             Icon(
                                 imageVector = Icons.Default.Mic,
                                 contentDescription = "Voice Note",
-                                tint = FiSecondaryText,
-                                modifier = Modifier.size(20.dp)
+                                tint = if (mediaRequiresPro) FiSecondaryText else FiPrimary,
+                                modifier = Modifier.size(24.dp)
                             )
+                            if (mediaRequiresPro) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(14.dp)
+                                        .clip(CircleShape)
+                                        .background(FiSurfaceVariant)
+                                        .border(0.75.dp, FiBorder, CircleShape)
+                                        .align(Alignment.TopEnd),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Lock,
+                                        contentDescription = "PRO",
+                                        tint = FiPrimary,
+                                        modifier = Modifier.size(9.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -442,7 +510,9 @@ fun ChatInput(
 @Composable
 private fun IosAttachmentSheet(
     isSelfDestructActive: Boolean,
+    isCloud: Boolean = false,
     isPremium: Boolean = false,
+    lockMedia: Boolean = false,
     onDismissRequest: () -> Unit,
     onToggleSelfDestruct: () -> Unit,
     onCameraClick: () -> Unit,
@@ -506,8 +576,15 @@ private fun IosAttachmentSheet(
                         text = strings.cameraAndPhotos,
                         style = FiTypography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = FiPrimary
+                        color = FiPrimary,
+                        modifier = Modifier.weight(1f)
                     )
+                    if (lockMedia) {
+                        com.visentastudio.fichat.ui.subscription.PremiumLockBadge(
+                            label = "PRO",
+                            compact = true
+                        )
+                    }
                 }
 
                 HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
@@ -534,42 +611,51 @@ private fun IosAttachmentSheet(
                         text = strings.photoGallery,
                         style = FiTypography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = FiPrimary
-                    )
-                }
-
-                HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
-
-                // Option 3: Secret Message (Self Destruct)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            onToggleSelfDestruct()
-                            onDismissRequest()
-                        }
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.LocalFireDepartment,
-                        contentDescription = strings.secretMessageAutoDelete,
-                        tint = Color(0xFFFF3B30),
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Spacer(modifier = Modifier.width(14.dp))
-                    Text(
-                        text = if (isSelfDestructActive) strings.turnOffSecretMessage else strings.secretMessageAutoDelete,
-                        style = FiTypography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFFFF3B30),
+                        color = FiPrimary,
                         modifier = Modifier.weight(1f)
                     )
-                    if (!isPremium) {
+                    if (lockMedia) {
                         com.visentastudio.fichat.ui.subscription.PremiumLockBadge(
                             label = "PRO",
                             compact = true
                         )
+                    }
+                }
+
+                if (!isCloud) {
+                    HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
+
+                    // Option 3: Secret Message (Self Destruct)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                onToggleSelfDestruct()
+                                onDismissRequest()
+                            }
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.LocalFireDepartment,
+                            contentDescription = strings.secretMessageAutoDelete,
+                            tint = Color(0xFFFF3B30),
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Text(
+                            text = if (isSelfDestructActive) strings.turnOffSecretMessage else strings.secretMessageAutoDelete,
+                            style = FiTypography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFFFF3B30),
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (!isPremium) {
+                            com.visentastudio.fichat.ui.subscription.PremiumLockBadge(
+                                label = "PRO",
+                                compact = true
+                            )
+                        }
                     }
                 }
 
@@ -628,7 +714,7 @@ private fun IosAttachmentSheet(
                         color = FiPrimary,
                         modifier = Modifier.weight(1f)
                     )
-                    if (!isPremium) {
+                    if (lockMedia) {
                         com.visentastudio.fichat.ui.subscription.PremiumLockBadge(
                             label = "PRO",
                             compact = true
@@ -662,6 +748,7 @@ fun IosPremiumRequiredDialog(
     onDismissRequest: () -> Unit,
     onUpgradeClick: () -> Unit
 ) {
+    val commonStrings = com.visentastudio.fichat.ui.localization.LocalCommonUiStrings.current
     androidx.compose.ui.window.Dialog(
         onDismissRequest = onDismissRequest,
         properties = androidx.compose.ui.window.DialogProperties(
@@ -699,7 +786,7 @@ fun IosPremiumRequiredDialog(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 Text(
-                    text = "🔒 Fitur Premium FiChat",
+                    text = "🔒 ${commonStrings.premiumDialogTitle}",
                     style = FiTypography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = FiPrimary,
@@ -709,7 +796,7 @@ fun IosPremiumRequiredDialog(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 Text(
-                    text = "Pengiriman foto, pesan suara, lokasi, dan dokumen hanya tersedia untuk Obrolan Mesh Offline pada paket FiChat Plus.",
+                    text = commonStrings.premiumDialogBody,
                     style = FiTypography.bodySmall,
                     color = FiSecondaryText,
                     textAlign = TextAlign.Center,
@@ -732,7 +819,7 @@ fun IosPremiumRequiredDialog(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "⚡ Upgrade ke FiChat Plus",
+                        text = "⚡ ${commonStrings.premiumDialogUpgrade}",
                         style = FiTypography.bodyMedium,
                         fontWeight = FontWeight.Bold,
                         color = Color.Black

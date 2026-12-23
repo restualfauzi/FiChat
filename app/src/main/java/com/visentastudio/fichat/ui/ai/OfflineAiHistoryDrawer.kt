@@ -7,13 +7,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -62,14 +61,13 @@ fun OfflineAiHistoryDrawer(
     val isHistoryLimitReached = !isPremium && uiState.sessions.size >= FREE_MAX_OFFLINE_AI_SESSIONS && uiState.messages.isNotEmpty()
     ModalDrawerSheet(
         drawerContainerColor = FiBackground,
+        windowInsets = WindowInsets(0, 0, 0, 0),
         modifier = Modifier.widthIn(max = 304.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxHeight()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(horizontal = 14.dp, vertical = 12.dp)
+                .padding(horizontal = 14.dp, vertical = 10.dp)
         ) {
             // Brand Header
             Row(

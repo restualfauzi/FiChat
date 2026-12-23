@@ -107,7 +107,7 @@ class ViewModelFactory(
             modelClass.isAssignableFrom(MapsViewModel::class.java) -> MapsViewModel(repository, cloudRepository) as T
             modelClass.isAssignableFrom(ProfileViewModel::class.java) -> ProfileViewModel(repository) as T
             modelClass.isAssignableFrom(ToolsViewModel::class.java) -> ToolsViewModel(repository, emergencyBeaconManager, loraHardwareManager, bleIntercomManager) as T
-            modelClass.isAssignableFrom(ContactListViewModel::class.java) -> ContactListViewModel(repository) as T
+            modelClass.isAssignableFrom(ContactListViewModel::class.java) -> ContactListViewModel(repository, cloudRepository) as T
             modelClass.isAssignableFrom(CommunityViewModel::class.java) -> CommunityViewModel(repository, cloudRepository) as T
             else -> throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
         }

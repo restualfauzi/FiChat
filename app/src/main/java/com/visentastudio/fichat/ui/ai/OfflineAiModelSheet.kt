@@ -79,7 +79,9 @@ import coil.request.ImageRequest
 import com.visentastudio.fichat.R
 import com.visentastudio.fichat.data.ai.ModelDownloadProgress
 import com.visentastudio.fichat.data.ai.OfflineAiBackendChoice
+import com.visentastudio.fichat.data.ai.OfflineAiBrandAssets
 import com.visentastudio.fichat.data.ai.OfflineAiModel
+import com.visentastudio.fichat.data.ai.OfflineAiModelCapability
 import com.visentastudio.fichat.data.ai.OfflineAiModelStorage
 import com.visentastudio.fichat.data.ai.OfflineAiModelTier
 import com.visentastudio.fichat.ui.theme.FiBorder
@@ -93,6 +95,9 @@ import com.visentastudio.fichat.ui.theme.IosSystemRed
 
 private const val FILTER_ALL = "__ALL__"
 private const val FILTER_DOWNLOADED = "__DOWNLOADED__"
+private const val FILTER_CAP_LIGHTWEIGHT = "__CAP_LIGHT__"
+private const val FILTER_CAP_REASONING = "__CAP_REASON__"
+private const val FILTER_CAP_CODING = "__CAP_CODE__"
 const val FREE_OFFLINE_AI_MODEL_ID = "qwen3_0_6b"
 const val FREE_MAX_OFFLINE_AI_SESSIONS = 3
 
@@ -312,6 +317,10 @@ fun OfflineAiModelManagerContent(
     var selectedFilter by remember { mutableStateOf(FILTER_ALL) }
     var showPerformanceSettings by remember { mutableStateOf(false) }
 
+    val context = LocalContext.current
+    val deviceRamGb = remember(context) { OfflineAiModelStorage.totalDeviceRamGb(context) }
+    val extras = offlineAiCatalogExtrasFor(com.visentastudio.fichat.ui.activities.MainActivity.currentLanguageCode)
+
     val searchQuery = externalSearchQuery ?: internalSearchQuery
     val updateSearchQuery: (String) -> Unit = { updated ->
         if (onExternalSearchQueryChange != null) {
@@ -336,9 +345,13 @@ fun OfflineAiModelManagerContent(
     val filteredModels = remember(baseModels, uiState.downloadedModelIds, searchQuery, selectedFilter) {
         val query = searchQuery.trim().lowercase()
         val matched = baseModels.filter { model ->
+            val caps = OfflineAiBrandAssets.inferCapabilities(model)
             val matchesFilter = when (selectedFilter) {
                 FILTER_ALL -> true
                 FILTER_DOWNLOADED -> uiState.downloadedModelIds.contains(model.id)
+                FILTER_CAP_LIGHTWEIGHT -> caps.contains(OfflineAiModelCapability.LIGHTWEIGHT) || model.tier == OfflineAiModelTier.COMPACT
+                FILTER_CAP_REASONING -> caps.contains(OfflineAiModelCapability.REASONING)
+                FILTER_CAP_CODING -> caps.contains(OfflineAiModelCapability.CODING)
                 else -> model.family.name == selectedFilter
             }
             val matchesQuery = query.isBlank() ||
@@ -388,13 +401,14 @@ fun OfflineAiModelManagerContent(
                     modifier = Modifier.size(14.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
+                val ramSuffix = if (deviceRamGb > 0) " • ${extras.deviceRamLabel(deviceRamGb)}" else ""
                 val installedSuffix = if (uiState.downloadedModelIds.isNotEmpty()) {
                     " • ${uiState.downloadedModelIds.size} ${strings.downloadedCountLabel}"
                 } else {
                     ""
                 }
                 Text(
-                    text = "${strings.availableStorage}: ${OfflineAiModelStorage.formatBytes(uiState.availableStorageBytes)}$installedSuffix",
+                    text = "${strings.availableStorage}: ${OfflineAiModelStorage.formatBytes(uiState.availableStorageBytes)}$ramSuffix$installedSuffix",
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,
                     color = FiSecondaryText,
@@ -446,13 +460,16 @@ fun OfflineAiModelManagerContent(
             )
         }
 
-        // Family Filter Pills
-        val filterChips = remember(availableFamilies, strings, uiState.downloadedModelIds.size) {
+        // Family & Capability Filter Pills
+        val filterChips = remember(availableFamilies, strings, extras, uiState.downloadedModelIds.size) {
             buildList {
                 add(FILTER_ALL to strings.filterAll)
                 if (uiState.downloadedModelIds.isNotEmpty()) {
                     add(FILTER_DOWNLOADED to "${strings.filterDownloaded} (${uiState.downloadedModelIds.size})")
                 }
+                add(FILTER_CAP_LIGHTWEIGHT to extras.filterLightweight)
+                add(FILTER_CAP_REASONING to extras.filterReasoning)
+                add(FILTER_CAP_CODING to extras.filterCoding)
                 availableFamilies.forEach { family ->
                     add(family.name to family.displayName)
                 }
@@ -586,6 +603,8 @@ fun OfflineAiModelManagerContent(
                     OfflineAiModelCard(
                         model = model,
                         strings = strings,
+                        extras = extras,
+                        deviceRamGb = deviceRamGb,
                         isDownloaded = isDownloaded,
                         isActive = isActive,
                         isLoading = isLoadingThis,
@@ -777,6 +796,8 @@ fun OfflineAiModelManagerContent(
 private fun OfflineAiModelCard(
     model: OfflineAiModel,
     strings: OfflineAiStrings,
+    extras: OfflineAiCatalogExtrasStrings,
+    deviceRamGb: Int,
     isDownloaded: Boolean,
     isActive: Boolean,
     isLoading: Boolean,
@@ -794,12 +815,20 @@ private fun OfflineAiModelCard(
         OfflineAiModelTier.BALANCED -> strings.tierBalanced
         OfflineAiModelTier.PRO -> strings.tierPro
     }
-    val description = when {
-        model.isCurated && model.tier == OfflineAiModelTier.COMPACT -> strings.modelCompactDesc
-        model.isCurated && model.tier == OfflineAiModelTier.BALANCED -> strings.modelBalancedDesc
-        model.isCurated && model.tier == OfflineAiModelTier.PRO -> strings.modelProDesc
-        else -> strings.modelCommunityDesc
+    val description = when (model.id) {
+        "smollm2_360m" -> extras.descSmolLm
+        "deepseek_r1_1_5b" -> extras.descDeepSeek
+        "qwen25_coder_1_5b" -> extras.descCoder
+        "qwen3_1_7b" -> extras.descQwen3Medium
+        else -> when {
+            model.isCurated && model.tier == OfflineAiModelTier.COMPACT -> strings.modelCompactDesc
+            model.isCurated && model.tier == OfflineAiModelTier.BALANCED -> strings.modelBalancedDesc
+            model.isCurated && model.tier == OfflineAiModelTier.PRO -> strings.modelProDesc
+            else -> strings.modelCommunityDesc
+        }
     }
+    val capabilities = remember(model) { OfflineAiBrandAssets.inferCapabilities(model) }
+    val ramCompatible = deviceRamGb <= 0 || deviceRamGb >= model.minRamGb
 
     Surface(
         modifier = Modifier
@@ -886,6 +915,38 @@ private fun OfflineAiModelCard(
                     onCancelDownload = onCancelDownload
                 )
             } else {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (deviceRamGb > 0) {
+                        item(key = "ram_badge") {
+                            val isDarkBadge = MaterialTheme.colorScheme.background.luminance() < 0.5f
+                            SpecChip(
+                                text = if (ramCompatible) extras.ramFits else extras.ramHeavy(model.minRamGb),
+                                containerColor = if (ramCompatible) Color(0xFF10B981).copy(alpha = 0.16f) else Color(0xFFF59E0B).copy(alpha = 0.18f),
+                                contentColor = when {
+                                    ramCompatible && isDarkBadge -> Color(0xFF34D399)
+                                    ramCompatible -> Color(0xFF047857)
+                                    isDarkBadge -> Color(0xFFFBBF24)
+                                    else -> Color(0xFFB45309)
+                                }
+                            )
+                        }
+                    }
+                    items(capabilities.take(3), key = { it.name }) { cap ->
+                        val capLabel = when (cap) {
+                            OfflineAiModelCapability.FAST -> extras.tagFast
+                            OfflineAiModelCapability.LIGHTWEIGHT -> extras.tagLightweight
+                            OfflineAiModelCapability.MULTILINGUAL -> extras.tagMultilingual
+                            OfflineAiModelCapability.REASONING -> extras.tagReasoning
+                            OfflineAiModelCapability.CODING -> extras.tagCoding
+                            OfflineAiModelCapability.FLAGSHIP -> extras.tagFlagship
+                        }
+                        SpecChip(text = capLabel)
+                    }
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -1148,18 +1209,23 @@ fun OfflineAiModelIcon(
 }
 
 @Composable
-private fun SpecChip(text: String) {
+private fun SpecChip(
+    text: String,
+    containerColor: Color = FiSurfaceVariant,
+    contentColor: Color = FiSecondaryText
+) {
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(7.dp))
-            .background(FiSurfaceVariant)
+            .background(containerColor)
             .padding(horizontal = 8.dp, vertical = 4.dp)
     ) {
         Text(
             text = text,
             fontSize = 11.sp,
             fontWeight = FontWeight.Medium,
-            color = FiSecondaryText
+            color = contentColor,
+            maxLines = 1
         )
     }
 }

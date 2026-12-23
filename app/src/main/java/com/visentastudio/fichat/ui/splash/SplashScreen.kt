@@ -52,6 +52,7 @@ fun SplashScreen(
     onNavigateNext: () -> Unit
 ) {
     val strings = LocalAppStrings.current
+    val ts = com.visentastudio.fichat.ui.localization.LocalToolsStrings.current
     val alphaAnim = remember { Animatable(0f) }
 
     LaunchedEffect(Unit) {
@@ -146,7 +147,7 @@ fun SplashScreen(
                     Spacer(modifier = Modifier.height(6.dp))
 
                     Text(
-                        text = "This process takes only a few seconds",
+                        text = ts.splashTakesSeconds,
                         style = FiTypography.bodySmall,
                         color = FiSecondaryText,
                         fontSize = 12.sp,
@@ -158,7 +159,7 @@ fun SplashScreen(
             Spacer(modifier = Modifier.height(24.dp))
 
             Text(
-                text = "Powered by Circle Mesh Technology",
+                text = ts.splashPoweredBy,
                 style = FiTypography.labelMedium,
                 fontWeight = FontWeight.Bold,
                 color = IosSystemBlue,

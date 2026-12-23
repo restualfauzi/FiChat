@@ -34,13 +34,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Reply
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.rounded.AltRoute
+import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.Composable
@@ -57,6 +62,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,9 +73,11 @@ import com.visentastudio.fichat.domain.model.MessageType
 import com.visentastudio.fichat.ui.theme.FiBorder
 import com.visentastudio.fichat.ui.theme.FiChatBubbleOther
 import com.visentastudio.fichat.ui.theme.FiChatBubbleSelf
+import com.visentastudio.fichat.ui.theme.FiMeshConnected
 import com.visentastudio.fichat.ui.theme.FiPrimary
 import com.visentastudio.fichat.ui.theme.FiSecondaryText
 import com.visentastudio.fichat.ui.theme.FiSurface
+import com.visentastudio.fichat.ui.theme.FiSurfaceVariant
 import com.visentastudio.fichat.ui.theme.FiTextOnPrimary
 import com.visentastudio.fichat.ui.theme.FiTypography
 import com.visentastudio.fichat.ui.theme.IosSystemBlue
@@ -84,15 +92,22 @@ fun PublicChatMessageItem(
     message: MeshMessage,
     currentUserId: String,
     modifier: Modifier = Modifier,
+    secondaryUserId: String? = null,
     onReply: (MeshMessage) -> Unit = {},
     onDeleteForMe: (String) -> Unit = {},
     onDeleteForEveryone: (String) -> Unit = {},
     onPrivateMessage: (String, String) -> Unit = { _, _ -> },
     playingMessageId: String? = null,
     onPlayVoiceNote: (String, String) -> Unit = { _, _ -> },
-    onStopVoiceNote: () -> Unit = {}
+    onStopVoiceNote: () -> Unit = {},
+    partnerLastReadTimestamp: Long = 0L,
+    readByCount: Int = 0,
+    isGroupChat: Boolean = false,
+    isE2eeEncrypted: Boolean = false,
+    showMeshIndicator: Boolean = false
 ) {
-    val isCurrentUser = message.senderId == currentUserId
+    val isCurrentUser = (currentUserId.isNotBlank() && message.senderId == currentUserId) ||
+        (!secondaryUserId.isNullOrBlank() && message.senderId == secondaryUserId)
 
     if (message.type == MessageType.SYSTEM) {
         SystemMessageItem(message = message, modifier = modifier)
@@ -106,7 +121,12 @@ fun PublicChatMessageItem(
             onDeleteForEveryone = onDeleteForEveryone,
             playingMessageId = playingMessageId,
             onPlayVoiceNote = onPlayVoiceNote,
-            onStopVoiceNote = onStopVoiceNote
+            onStopVoiceNote = onStopVoiceNote,
+            partnerLastReadTimestamp = partnerLastReadTimestamp,
+            readByCount = readByCount,
+            isGroupChat = isGroupChat,
+            isE2eeEncrypted = isE2eeEncrypted,
+            showMeshIndicator = showMeshIndicator
         )
     } else {
         OtherUserMessageItem(
@@ -117,7 +137,9 @@ fun PublicChatMessageItem(
             onPrivateMessage = onPrivateMessage,
             playingMessageId = playingMessageId,
             onPlayVoiceNote = onPlayVoiceNote,
-            onStopVoiceNote = onStopVoiceNote
+            onStopVoiceNote = onStopVoiceNote,
+            isE2eeEncrypted = isE2eeEncrypted,
+            showMeshIndicator = showMeshIndicator
         )
     }
 }
@@ -152,9 +174,12 @@ private fun OtherUserMessageItem(
     onPrivateMessage: (String, String) -> Unit = { _, _ -> },
     playingMessageId: String? = null,
     onPlayVoiceNote: (String, String) -> Unit = { _, _ -> },
-    onStopVoiceNote: () -> Unit = {}
+    onStopVoiceNote: () -> Unit = {},
+    isE2eeEncrypted: Boolean = false,
+    showMeshIndicator: Boolean = false
 ) {
     val context = LocalContext.current
+    val commonStrings = com.visentastudio.fichat.ui.localization.LocalCommonUiStrings.current
     val timeFormatted = formatTime(message.timestamp)
     var showContextMenu by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
@@ -182,7 +207,7 @@ private fun OtherUserMessageItem(
             isCurrentUser = false,
             onDismissRequest = { showContextMenu = false },
             onReply = { onReply(message) },
-            onCopy = { copyToClipboard(context, message.content) },
+            onCopy = { copyToClipboard(context, message.content, commonStrings.messageCopied) },
             onPrivateMessage = { onPrivateMessage(message.senderId, message.senderName) },
             onDeleteClick = { showDeleteDialog = true }
         )
@@ -233,12 +258,45 @@ private fun OtherUserMessageItem(
                 )
                 Spacer(modifier = Modifier.width(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (message.hopCount > 0) {
-                        Text(
-                            text = "🔄",
-                            style = FiTypography.labelSmall,
-                            color = FiSecondaryText
+                    val ts = com.visentastudio.fichat.ui.localization.LocalToolsStrings.current
+                    val e2eeStrings = com.visentastudio.fichat.ui.localization.LocalE2eeStrings.current
+                    if (isE2eeEncrypted) {
+                        Icon(
+                            imageVector = Icons.Outlined.Lock,
+                            contentDescription = e2eeStrings.bannerVerifiedTitle,
+                            tint = FiMeshConnected,
+                            modifier = Modifier
+                                .size(11.dp)
+                                .testTag("message_e2ee_indicator")
                         )
+                        Spacer(modifier = Modifier.width(3.dp))
+                    }
+                    if (showMeshIndicator && !message.isCloud) {
+                        Icon(
+                            imageVector = Icons.Rounded.Bluetooth,
+                            contentDescription = ts.offlineMeshMessageDesc,
+                            tint = FiSecondaryText.copy(alpha = 0.7f),
+                            modifier = Modifier
+                                .size(11.dp)
+                                .testTag("message_mesh_indicator")
+                        )
+                        Spacer(modifier = Modifier.width(3.dp))
+                    }
+                    if (message.hopCount > 0) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Rounded.AltRoute,
+                                contentDescription = ts.relayedViaHops(message.hopCount),
+                                tint = FiSecondaryText,
+                                modifier = Modifier.size(11.dp)
+                            )
+                            Text(
+                                text = "${message.hopCount}",
+                                style = FiTypography.labelSmall,
+                                color = FiSecondaryText,
+                                fontSize = 9.5.sp
+                            )
+                        }
                         Spacer(modifier = Modifier.width(4.dp))
                     }
                     if (message.isSelfDestruct) {
@@ -301,10 +359,14 @@ private fun OtherUserMessageItem(
                             onStopVoiceNote = onStopVoiceNote
                         )
                     } else if (message.type == MessageType.IMAGE_FILE || isRawBase64Image(message.content)) {
-                        ImageMessageBubble(content = message.content)
+                        ImageMessageBubble(
+                            content = message.content,
+                            onLongClick = { showContextMenu = true },
+                            onDeleteClick = { showDeleteDialog = true }
+                        )
                     } else if (message.type == MessageType.PRIVATE_ENCRYPTED && isRawBase64Cipher(message.content)) {
                         Text(
-                            text = "🔒 Encrypted Message",
+                            text = com.visentastudio.fichat.ui.localization.LocalToolsStrings.current.encryptedMessageLabel,
                             style = FiTypography.bodyLarge,
                             color = FiPrimary
                         )
@@ -333,9 +395,15 @@ private fun CurrentUserMessageItem(
     onDeleteForEveryone: (String) -> Unit,
     playingMessageId: String? = null,
     onPlayVoiceNote: (String, String) -> Unit = { _, _ -> },
-    onStopVoiceNote: () -> Unit = {}
+    onStopVoiceNote: () -> Unit = {},
+    partnerLastReadTimestamp: Long = 0L,
+    readByCount: Int = 0,
+    isGroupChat: Boolean = false,
+    isE2eeEncrypted: Boolean = false,
+    showMeshIndicator: Boolean = false
 ) {
     val context = LocalContext.current
+    val commonStrings = com.visentastudio.fichat.ui.localization.LocalCommonUiStrings.current
     val timeFormatted = formatTime(message.timestamp)
     var showContextMenu by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
@@ -363,8 +431,8 @@ private fun CurrentUserMessageItem(
             isCurrentUser = true,
             onDismissRequest = { showContextMenu = false },
             onReply = { onReply(message) },
-            onCopy = { copyToClipboard(context, message.content) },
-            onPrivateMessage = { Toast.makeText(context, "Private Message (Coming Soon)", Toast.LENGTH_SHORT).show() },
+            onCopy = { copyToClipboard(context, message.content, commonStrings.messageCopied) },
+            onPrivateMessage = {},
             onDeleteClick = { showDeleteDialog = true }
         )
     }
@@ -392,11 +460,20 @@ private fun CurrentUserMessageItem(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (message.hopCount > 0) {
-                    Text(
-                        text = "🔄",
-                        style = FiTypography.labelSmall,
-                        color = FiSecondaryText
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.AltRoute,
+                            contentDescription = "Relayed via ${message.hopCount} hop(s)",
+                            tint = FiSecondaryText,
+                            modifier = Modifier.size(11.dp)
+                        )
+                        Text(
+                            text = "${message.hopCount}",
+                            style = FiTypography.labelSmall,
+                            color = FiSecondaryText,
+                            fontSize = 9.5.sp
+                        )
+                    }
                     Spacer(modifier = Modifier.width(4.dp))
                 }
                 if (message.isSelfDestruct) {
@@ -408,34 +485,76 @@ private fun CurrentUserMessageItem(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                 }
+                val ts = com.visentastudio.fichat.ui.localization.LocalToolsStrings.current
+                val e2eeStrings = com.visentastudio.fichat.ui.localization.LocalE2eeStrings.current
                 Text(
-                    text = "You",
+                    text = ts.youLabel,
                     style = FiTypography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = FiSecondaryText
                 )
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                if (isE2eeEncrypted) {
+                    Icon(
+                        imageVector = Icons.Outlined.Lock,
+                        contentDescription = e2eeStrings.bannerVerifiedTitle,
+                        tint = FiMeshConnected,
+                        modifier = Modifier
+                            .size(11.dp)
+                            .testTag("message_e2ee_indicator")
+                    )
+                    Spacer(modifier = Modifier.width(3.dp))
+                }
+                if (showMeshIndicator && !message.isCloud) {
+                    Icon(
+                        imageVector = Icons.Rounded.Bluetooth,
+                        contentDescription = ts.offlineMeshMessageDesc,
+                        tint = FiSecondaryText.copy(alpha = 0.7f),
+                        modifier = Modifier
+                            .size(11.dp)
+                            .testTag("message_mesh_indicator")
+                    )
+                    Spacer(modifier = Modifier.width(3.dp))
+                }
                 Text(
                     text = timeFormatted,
                     style = FiTypography.labelSmall,
                     color = FiSecondaryText
                 )
                 Spacer(modifier = Modifier.width(4.dp))
-                val isSeen = message.seenTimestamp != null
-                if (isSeen) {
+                val isSeen = message.seenTimestamp != null ||
+                    (partnerLastReadTimestamp > 0L && message.timestamp <= partnerLastReadTimestamp) ||
+                    readByCount > 0
+                val isDelivered = message.isCloud
+                val receiptTint by androidx.compose.animation.animateColorAsState(
+                    targetValue = if (isSeen) IosSystemBlue else FiSecondaryText,
+                    animationSpec = androidx.compose.animation.core.tween(durationMillis = 220),
+                    label = "read_receipt_tint"
+                )
+                val receiptDescription = when {
+                    isGroupChat && readByCount > 0 -> "Read by $readByCount"
+                    isSeen -> "Seen"
+                    isDelivered -> "Delivered"
+                    else -> "Sent"
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
                     Icon(
-                        imageVector = Icons.Default.DoneAll,
-                        contentDescription = "Seen",
-                        tint = IosSystemBlue,
-                        modifier = Modifier.size(13.dp)
+                        imageVector = if (isSeen || isDelivered) Icons.Default.DoneAll else Icons.Default.Check,
+                        contentDescription = receiptDescription,
+                        tint = receiptTint,
+                        modifier = Modifier.size(if (isSeen || isDelivered) 15.dp else 13.dp)
                     )
-                } else {
-                    Icon(
-                        imageVector = Icons.Default.Check,
-                        contentDescription = "Delivered",
-                        tint = FiSecondaryText,
-                        modifier = Modifier.size(13.dp)
-                    )
+                    if (isGroupChat && readByCount > 0) {
+                        Text(
+                            text = "$readByCount",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = IosSystemBlue
+                        )
+                    }
                 }
             }
 
@@ -482,10 +601,14 @@ private fun CurrentUserMessageItem(
                             onStopVoiceNote = onStopVoiceNote
                         )
                     } else if (message.type == MessageType.IMAGE_FILE || isRawBase64Image(message.content)) {
-                        ImageMessageBubble(content = message.content)
+                        ImageMessageBubble(
+                            content = message.content,
+                            onLongClick = { showContextMenu = true },
+                            onDeleteClick = { showDeleteDialog = true }
+                        )
                     } else if (message.type == MessageType.PRIVATE_ENCRYPTED && isRawBase64Cipher(message.content)) {
                         Text(
-                            text = "🔒 Encrypted Message",
+                            text = com.visentastudio.fichat.ui.localization.LocalToolsStrings.current.encryptedMessageLabel,
                             style = FiTypography.bodyLarge,
                             color = FiTextOnPrimary
                         )
@@ -518,7 +641,7 @@ private fun LocationMessageBubble(
 
     val contentColor = if (isSos) Color(0xFFFF3B30) else (if (isCurrentUser) Color.White else FiPrimary)
     val subColor = if (isSos) Color(0xFFFF3B30).copy(alpha = 0.85f) else (if (isCurrentUser) Color.White.copy(alpha = 0.7f) else FiSecondaryText)
-    val boxBg = if (isSos) Color(0xFFFF3B30).copy(alpha = 0.15f) else (if (isCurrentUser) Color.White.copy(alpha = 0.1f) else Color.Black.copy(alpha = 0.05f))
+    val boxBg = if (isSos) Color(0xFFFF3B30).copy(alpha = 0.15f) else (if (isCurrentUser) Color.White.copy(alpha = 0.1f) else FiPrimary.copy(alpha = 0.07f))
     val boxBorderColor = if (isSos) Color(0xFFFF3B30).copy(alpha = 0.5f) else Color.Transparent
 
     Column(
@@ -557,28 +680,53 @@ private fun LocationMessageBubble(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ImageMessageBubble(
     content: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onLongClick: () -> Unit = {},
+    onDeleteClick: (() -> Unit)? = null
 ) {
+    val ts = com.visentastudio.fichat.ui.localization.LocalToolsStrings.current
     var showFullScreenViewer by remember { mutableStateOf(false) }
+
+    val isPreviewImage = remember(content) { content.startsWith("PREVIEW:") }
+    val isFileAttachment = remember(content) { content.startsWith("FILE:") }
+    val fileName = remember(content) {
+        if (isFileAttachment) content.removePrefix("FILE:").substringBefore(":").ifBlank { "file" } else ""
+    }
+    val isGzipFile = remember(content) {
+        isFileAttachment && content.removePrefix("FILE:").substringAfter(":", "").startsWith("GZIP:")
+    }
 
     val bitmap = remember(content) {
         try {
             if (content.startsWith("http://") || content.startsWith("https://") || content.startsWith("content://") || content.startsWith("file://")) {
                 null
             } else {
-                val cleanBase64 = when {
-                    content.startsWith("FILE:") -> {
-                        val firstColon = content.indexOf(':')
-                        val secondColon = content.indexOf(':', firstColon + 1)
-                        if (secondColon != -1) content.substring(secondColon + 1) else content
+                val (cleanBase64, decompressGzip) = when {
+                    content.startsWith("PREVIEW:") -> {
+                        content.removePrefix("PREVIEW:") to false
                     }
-                    content.contains(",") -> content.substringAfter(",")
-                    else -> content
+                    content.startsWith("FILE:") -> {
+                        val afterPrefix = content.removePrefix("FILE:")
+                        val payload = afterPrefix.substringAfter(":", "")
+                        if (payload.startsWith("GZIP:")) {
+                            payload.removePrefix("GZIP:") to true
+                        } else {
+                            payload to false
+                        }
+                    }
+                    content.contains(",") -> content.substringAfter(",") to false
+                    else -> content to false
                 }
-                val decodedBytes = android.util.Base64.decode(cleanBase64.trim(), android.util.Base64.DEFAULT)
+                val rawBytes = android.util.Base64.decode(cleanBase64.trim(), android.util.Base64.DEFAULT)
+                val decodedBytes = if (decompressGzip) {
+                    java.util.zip.GZIPInputStream(java.io.ByteArrayInputStream(rawBytes)).use { it.readBytes() }
+                } else {
+                    rawBytes
+                }
                 android.graphics.BitmapFactory.decodeByteArray(decodedBytes, 0, decodedBytes.size)
             }
         } catch (_: Throwable) {
@@ -586,37 +734,161 @@ private fun ImageMessageBubble(
         }
     }
 
-    if (showFullScreenViewer && bitmap != null) {
+    if (showFullScreenViewer && bitmap != null && !isPreviewImage) {
         IosFullScreenImageViewer(
             bitmap = bitmap,
-            onDismissRequest = { showFullScreenViewer = false }
+            onDismissRequest = { showFullScreenViewer = false },
+            onDeleteClick = onDeleteClick?.let { callback ->
+                {
+                    showFullScreenViewer = false
+                    callback()
+                }
+            }
         )
     }
 
     if (bitmap != null) {
-        androidx.compose.foundation.Image(
-            bitmap = bitmap.asImageBitmap(),
-            contentDescription = "Chat Image",
-            contentScale = ContentScale.Crop,
+        val blurRadius by androidx.compose.animation.core.animateDpAsState(
+            targetValue = if (isPreviewImage) 12.dp else 0.dp,
+            animationSpec = androidx.compose.animation.core.tween(durationMillis = 320),
+            label = "image_preview_blur"
+        )
+        Box(
             modifier = modifier
                 .fillMaxWidth()
                 .heightIn(max = 240.dp)
                 .clip(RoundedCornerShape(12.dp))
-                .clickable { showFullScreenViewer = true }
-        )
+                .combinedClickable(
+                    onClick = { if (!isPreviewImage) showFullScreenViewer = true },
+                    onLongClick = onLongClick
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            androidx.compose.foundation.Image(
+                bitmap = bitmap.asImageBitmap(),
+                contentDescription = if (isPreviewImage) ts.loadingPhoto else ts.chatImageDesc,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 240.dp)
+                    .then(
+                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S && blurRadius > 0.dp) {
+                            Modifier.blur(blurRadius)
+                        } else {
+                            Modifier
+                        }
+                    )
+            )
+            androidx.compose.animation.AnimatedVisibility(
+                visible = isPreviewImage,
+                enter = androidx.compose.animation.fadeIn(),
+                exit = androidx.compose.animation.fadeOut(
+                    animationSpec = androidx.compose.animation.core.tween(durationMillis = 260)
+                )
+            ) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(Color.Black.copy(alpha = 0.55f))
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    androidx.compose.material3.CircularProgressIndicator(
+                        color = Color.White,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = ts.loadingPhoto,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = Color.White
+                    )
+                }
+            }
+        }
     } else if (content.startsWith("http://") || content.startsWith("https://") || content.startsWith("content://") || content.startsWith("file://")) {
         coil.compose.AsyncImage(
             model = content,
-            contentDescription = "Chat Image",
+            contentDescription = ts.chatImageDesc,
             contentScale = ContentScale.Crop,
             modifier = modifier
                 .fillMaxWidth()
                 .heightIn(max = 240.dp)
                 .clip(RoundedCornerShape(12.dp))
+                .combinedClickable(
+                    onClick = onLongClick,
+                    onLongClick = onLongClick
+                )
         )
+    } else if (isFileAttachment) {
+        val context = LocalContext.current
+        val socialExtra = com.visentastudio.fichat.ui.localization.LocalSocialExtraStrings.current
+        var showFileMenu by remember { mutableStateOf(false) }
+
+        Box {
+            Row(
+                modifier = modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color.Black.copy(alpha = 0.08f))
+                    .clickable { showFileMenu = true }
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "📎 $fileName",
+                    style = FiTypography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (isGzipFile) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(IosSystemBlue.copy(alpha = 0.16f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = "ZIP",
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = IosSystemBlue
+                        )
+                    }
+                }
+            }
+
+            androidx.compose.material3.DropdownMenu(
+                expanded = showFileMenu,
+                onDismissRequest = { showFileMenu = false }
+            ) {
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text(socialExtra.openFile) },
+                    onClick = {
+                        showFileMenu = false
+                        val opened = com.visentastudio.fichat.ui.tools.AttachmentOpener.openAttachment(context, content)
+                        if (!opened) {
+                            android.widget.Toast.makeText(context, socialExtra.fileOpenErrorToast, android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                )
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text(socialExtra.saveFile) },
+                    onClick = {
+                        showFileMenu = false
+                        val savedName = com.visentastudio.fichat.ui.tools.AttachmentOpener.saveAttachmentToDownloads(context, content)
+                        val msg = if (savedName != null) socialExtra.fileSavedToast(savedName) else socialExtra.fileOpenErrorToast
+                        android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                )
+            }
+        }
     } else {
         Text(
-            text = "📷 [Chat Image]",
+            text = com.visentastudio.fichat.ui.localization.LocalToolsStrings.current.photoLabel,
             style = FiTypography.bodyMedium,
             fontWeight = FontWeight.Medium
         )
@@ -626,8 +898,10 @@ private fun ImageMessageBubble(
 @Composable
 private fun IosFullScreenImageViewer(
     bitmap: android.graphics.Bitmap,
-    onDismissRequest: () -> Unit
+    onDismissRequest: () -> Unit,
+    onDeleteClick: (() -> Unit)? = null
 ) {
+    val tsViewer = com.visentastudio.fichat.ui.localization.LocalToolsStrings.current
     androidx.compose.ui.window.Dialog(
         onDismissRequest = onDismissRequest,
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
@@ -641,28 +915,61 @@ private fun IosFullScreenImageViewer(
         ) {
             androidx.compose.foundation.Image(
                 bitmap = bitmap.asImageBitmap(),
-                contentDescription = "Full Screen Photo",
+                contentDescription = tsViewer.fullScreenPhoto,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(16.dp)
             )
 
-            IconButton(
-                onClick = onDismissRequest,
+            Row(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(top = 40.dp, end = 20.dp)
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.2f))
+                    .padding(top = 36.dp, end = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = Icons.Default.Close,
-                    contentDescription = "Close",
-                    tint = Color.White,
-                    modifier = Modifier.size(20.dp)
-                )
+                if (onDeleteClick != null) {
+                    IconButton(
+                        onClick = onDeleteClick,
+                        modifier = Modifier.testTag("fullscreen_delete_photo_button")
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.2f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Delete,
+                                contentDescription = tsViewer.deletePhoto,
+                                tint = Color(0xFFFF453A),
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+
+                IconButton(
+                    onClick = onDismissRequest,
+                    modifier = Modifier.testTag("fullscreen_close_photo_button")
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.2f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = tsViewer.close,
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
             }
         }
     }
@@ -700,12 +1007,12 @@ private fun SwipeToReplyContainer(
                         alpha = progress
                     }
                     .clip(CircleShape)
-                    .background(if (isTriggered) IosSystemBlue else Color(0xFFE5E5EA)),
+                    .background(if (isTriggered) IosSystemBlue else FiSurfaceVariant),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Outlined.Reply,
-                    contentDescription = "Balas",
+                    contentDescription = com.visentastudio.fichat.ui.localization.LocalToolsStrings.current.replyDesc,
                     tint = if (isTriggered) Color.White else FiPrimary,
                     modifier = Modifier.size(18.dp)
                 )
@@ -794,11 +1101,15 @@ private fun QuotedReplyHeader(
     }
 }
 
-private fun copyToClipboard(context: Context, text: String) {
+private fun copyToClipboard(
+    context: Context,
+    text: String,
+    copiedMessage: String = com.visentastudio.fichat.ui.localization.commonUiStringsFor(com.visentastudio.fichat.ui.localization.LanguageManager.SYSTEM_CODE).messageCopied
+) {
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     val clip = ClipData.newPlainText("FiChat Message", text)
     clipboard.setPrimaryClip(clip)
-    Toast.makeText(context, "Message copied", Toast.LENGTH_SHORT).show()
+    Toast.makeText(context, copiedMessage, Toast.LENGTH_SHORT).show()
 }
 
 private fun formatTime(timestamp: Long): String {
@@ -823,10 +1134,11 @@ private fun VoiceNoteMessageBubble(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(if (isCurrentUser) Color.White.copy(alpha = 0.15f) else Color.Black.copy(alpha = 0.05f))
+            .background(if (isCurrentUser) Color.White.copy(alpha = 0.15f) else FiPrimary.copy(alpha = 0.07f))
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        val tsVoice = com.visentastudio.fichat.ui.localization.LocalToolsStrings.current
         IconButton(
             onClick = {
                 if (isPlaying) {
@@ -842,7 +1154,7 @@ private fun VoiceNoteMessageBubble(
         ) {
             Icon(
                 imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                contentDescription = if (isPlaying) "Stop Voice Note" else "Play Voice Note",
+                contentDescription = if (isPlaying) tsVoice.stopVoiceNoteDesc else tsVoice.playVoiceNoteDesc,
                 tint = iconColor,
                 modifier = Modifier.size(22.dp)
             )
@@ -852,13 +1164,13 @@ private fun VoiceNoteMessageBubble(
 
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = if (isPlaying) "Playing Voice Note..." else "Voice Note",
+                text = if (isPlaying) tsVoice.playingVoiceNoteLabel else tsVoice.voiceNoteLabel,
                 style = FiTypography.bodyMedium,
                 fontWeight = FontWeight.Bold,
                 color = contentColor
             )
             Text(
-                text = "Tap to listen • Offline Audio",
+                text = tsVoice.tapToListenOffline,
                 style = FiTypography.labelSmall,
                 fontSize = 11.sp,
                 color = if (isCurrentUser) Color.White.copy(alpha = 0.7f) else FiSecondaryText
@@ -877,7 +1189,7 @@ fun ChatDateHeaderItem(dateText: String, modifier: Modifier = Modifier) {
     ) {
         Surface(
             shape = RoundedCornerShape(12.dp),
-            color = Color(0xFFE5E5EA).copy(alpha = 0.85f),
+            color = FiSurfaceVariant.copy(alpha = 0.92f),
             modifier = Modifier.shadow(1.dp, RoundedCornerShape(12.dp))
         ) {
             Text(
@@ -885,7 +1197,7 @@ fun ChatDateHeaderItem(dateText: String, modifier: Modifier = Modifier) {
                 style = FiTypography.labelSmall,
                 fontWeight = FontWeight.Medium,
                 fontSize = 11.sp,
-                color = Color(0xFF3A3A3C),
+                color = FiSecondaryText,
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
             )
         }

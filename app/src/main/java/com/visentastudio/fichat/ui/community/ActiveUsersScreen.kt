@@ -55,9 +55,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.visentastudio.fichat.domain.model.MeshDevice
 import com.visentastudio.fichat.domain.model.MeshStatus
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.ui.platform.testTag
+import com.visentastudio.fichat.data.local.entity.ContactEntity
 import com.visentastudio.fichat.ui.components.UserAvatar
 import com.visentastudio.fichat.ui.components.MeshConnectionCard
 import com.visentastudio.fichat.ui.localization.LocalAppStrings
+import com.visentastudio.fichat.ui.localization.LocalSocialStrings
 import com.visentastudio.fichat.ui.theme.FiBackground
 import com.visentastudio.fichat.ui.theme.FiBorder
 import com.visentastudio.fichat.ui.theme.FiButtonContainer
@@ -78,6 +82,7 @@ fun ActiveUsersScreen(
     val connectedDevices by viewModel.connectedDevices.collectAsState()
     val cloudMessages by viewModel.cloudMessages.collectAsState()
     val cloudUsers by viewModel.cloudUsers.collectAsState()
+    val cloudPhotoUrls by viewModel.cloudPhotoUrls.collectAsState()
     val meshStatus by viewModel.meshStatus.collectAsState()
     val allContacts by viewModel.allContacts.collectAsState()
     val currentUser by viewModel.currentUser.collectAsState()
@@ -100,14 +105,44 @@ fun ActiveUsersScreen(
     var selectedFilterIndex by remember { mutableIntStateOf(0) }
 
     // Combine active connected devices (Cloud/BLE) and offline saved contacts into deduplicated list
-    val allDisplayDevices = remember(connectedDevices, cloudMessages, cloudUsers, allContacts, currentUser) {
+    val allDisplayDevices = remember(connectedDevices, cloudMessages, cloudUsers, cloudPhotoUrls, allContacts, currentUser) {
         val myId = currentUser.id.trim()
         val myDisplayUid = formatDisplayUid(myId)
+        val ignoredNames = setOf("user", "fichat user", "cloud user", "google user", "unknown")
 
         fun isSelf(id: String, name: String): Boolean {
             if (myId.isBlank()) return false
             if (id.isBlank()) return false
             return id.trim() == myId || (myDisplayUid.isNotBlank() && myDisplayUid != "00000000" && formatDisplayUid(id) == myDisplayUid)
+        }
+
+        fun resolvePhoto(id: String, name: String, primary: String? = null): String? {
+            primary?.trim()?.takeIf { it.isNotBlank() }?.let { return it }
+            val cleanId = id.trim()
+            if (cleanId.isNotBlank()) {
+                cloudPhotoUrls[cleanId]?.takeIf { it.isNotBlank() }?.let { return it }
+                val shortUid = formatDisplayUid(cleanId)
+                if (shortUid.isNotBlank() && shortUid != "00000000") {
+                    cloudPhotoUrls[shortUid]?.takeIf { it.isNotBlank() }?.let { return it }
+                }
+            }
+            val cleanName = name.trim().lowercase()
+            if (cleanName.length >= 3 && cleanName !in ignoredNames) {
+                cloudPhotoUrls["name:$cleanName"]?.takeIf { it.isNotBlank() }?.let { return it }
+            }
+            return null
+        }
+
+        fun findExistingKey(map: Map<String, MeshDevice>, id: String, name: String): String? {
+            val cleanId = id.trim()
+            if (cleanId.isNotBlank() && map.containsKey(cleanId)) return cleanId
+            val shortUid = formatDisplayUid(cleanId)
+            val cleanName = name.trim().lowercase()
+            return map.keys.find { k ->
+                val dev = map[k] ?: return@find false
+                (shortUid.isNotBlank() && shortUid != "00000000" && formatDisplayUid(k) == shortUid) ||
+                    (cleanName.length >= 3 && cleanName !in ignoredNames && dev.name.trim().equals(name.trim(), ignoreCase = true))
+            }
         }
 
         val map = LinkedHashMap<String, MeshDevice>()
@@ -118,28 +153,36 @@ fun ActiveUsersScreen(
         // 1. Connected devices (Mesh Bluetooth)
         connectedDevices.forEach { dev ->
             if (!isSelf(dev.id, dev.name)) {
-                map[dev.id.trim()] = dev.copy(isMesh = true, isCloud = dev.isCloud)
+                map[dev.id.trim()] = dev.copy(
+                    isMesh = true,
+                    isCloud = dev.isCloud,
+                    photoUrl = resolvePhoto(dev.id, dev.name, dev.photoUrl)
+                )
             }
         }
-        
-        // 1.b. Realtime Active Cloud Users from Firestore (Cloud Wifi)
+
+        // 1.b. Realtime Active Cloud Users from RTDB (Cloud Wifi)
         cloudUsers.forEach { user ->
             if (!isSelf(user.id, user.name)) {
                 val isStillOnline = user.lastSeen >= fiveMinsAgo
-                val existing = map[user.id.trim()]
-                if (existing == null) {
+                val existingKey = findExistingKey(map, user.id, user.name)
+                if (existingKey == null) {
                     map[user.id.trim()] = user.copy(
                         isMesh = false,
                         isCloud = true,
-                        isConnected = isStillOnline
+                        isConnected = isStillOnline,
+                        photoUrl = resolvePhoto(user.id, user.name, user.photoUrl)
                     )
                 } else {
+                    val existing = map[existingKey]!!
                     val maxLastSeen = maxOf(existing.lastSeen, user.lastSeen)
-                    map[user.id.trim()] = existing.copy(
+                    map[existingKey] = existing.copy(
                         isMesh = existing.isMesh,
                         isCloud = true,
                         isConnected = existing.isMesh || maxLastSeen >= fiveMinsAgo,
-                        lastSeen = maxLastSeen
+                        lastSeen = maxLastSeen,
+                        photoUrl = resolvePhoto(user.id, user.name, user.photoUrl)
+                            ?: resolvePhoto(existing.id, existing.name, existing.photoUrl)
                     )
                 }
             }
@@ -149,8 +192,8 @@ fun ActiveUsersScreen(
         cloudMessages.forEach { msg ->
             if (!isSelf(msg.senderId, msg.senderName)) {
                 val isStillOnline = msg.timestamp >= fiveMinsAgo
-                val existing = map[msg.senderId.trim()]
-                if (existing == null) {
+                val existingKey = findExistingKey(map, msg.senderId, msg.senderName)
+                if (existingKey == null) {
                     map[msg.senderId.trim()] = MeshDevice(
                         id = msg.senderId,
                         name = msg.senderName,
@@ -160,27 +203,26 @@ fun ActiveUsersScreen(
                         lastSeen = msg.timestamp,
                         isMesh = false,
                         isCloud = true,
-                        photoUrl = msg.senderPhotoUrl
+                        photoUrl = resolvePhoto(msg.senderId, msg.senderName, msg.senderPhotoUrl)
                     )
                 } else {
+                    val existing = map[existingKey]!!
                     val maxLastSeen = maxOf(existing.lastSeen, msg.timestamp)
-                    map[msg.senderId.trim()] = existing.copy(
+                    map[existingKey] = existing.copy(
                         isCloud = true,
                         isConnected = existing.isMesh || maxLastSeen >= fiveMinsAgo,
-                        lastSeen = maxLastSeen
+                        lastSeen = maxLastSeen,
+                        photoUrl = resolvePhoto(msg.senderId, msg.senderName, msg.senderPhotoUrl)
+                            ?: resolvePhoto(existing.id, existing.name, existing.photoUrl)
                     )
                 }
             }
         }
 
-        // 2. Offline contacts
+        // 2. Offline contacts (also backfill photoUrl onto matching existing cards)
         allContacts.forEach { contact ->
             if (!contact.isBlocked && !isSelf(contact.id, contact.name)) {
-                val existingKey = map.keys.find { k ->
-                    k == contact.id ||
-                    formatDisplayUid(k) == formatDisplayUid(contact.id) ||
-                    map[k]?.name?.equals(contact.name, ignoreCase = true) == true
-                }
+                val existingKey = findExistingKey(map, contact.id, contact.name)
                 if (existingKey == null) {
                     map[contact.id.trim()] = MeshDevice(
                         id = contact.id,
@@ -191,8 +233,16 @@ fun ActiveUsersScreen(
                         lastSeen = contact.lastSeenTimestamp,
                         isMesh = false,
                         isCloud = false,
-                        photoUrl = contact.photoUrl
+                        photoUrl = resolvePhoto(contact.id, contact.name, contact.photoUrl)
                     )
+                } else {
+                    val existing = map[existingKey]!!
+                    if (existing.photoUrl.isNullOrBlank()) {
+                        val filled = resolvePhoto(contact.id, contact.name, contact.photoUrl)
+                        if (!filled.isNullOrBlank()) {
+                            map[existingKey] = existing.copy(photoUrl = filled)
+                        }
+                    }
                 }
             }
         }
@@ -472,9 +522,19 @@ fun ActiveUsersScreen(
                         items = filteredDevices,
                         key = { it.id }
                     ) { device ->
+                        val matchedContact = remember(allContacts, device.id) {
+                            val devUid = formatDisplayUid(device.id)
+                            allContacts.firstOrNull { c ->
+                                !c.isBlocked && (c.id == device.id ||
+                                    (devUid.isNotBlank() && devUid != "00000000" && formatDisplayUid(c.id) == devUid))
+                            }
+                        }
                         ActiveUserCardItem(
                             device = device,
+                            matchedContact = matchedContact,
                             myLocation = myLocation,
+                            onAddFriend = { viewModel.sendFriendRequest(device) },
+                            onAcceptFriend = { contactId -> viewModel.acceptFriendRequest(contactId) },
                             onChatClick = {
                                 onNavigateToPrivateChat(device.id, device.name)
                             }
@@ -493,11 +553,16 @@ fun ActiveUsersScreen(
 @Composable
 private fun ActiveUserCardItem(
     device: MeshDevice,
+    matchedContact: ContactEntity? = null,
     myLocation: android.location.Location? = null,
+    onAddFriend: () -> Unit = {},
+    onAcceptFriend: (String) -> Unit = {},
     onChatClick: () -> Unit
 ) {
     val context = LocalContext.current
     val strings = LocalAppStrings.current
+    val socialStrings = LocalSocialStrings.current
+    val commonStrings = com.visentastudio.fichat.ui.localization.LocalCommonUiStrings.current
     val distanceText = remember(device.distanceKm, device.latitude, device.longitude, myLocation) {
         if (myLocation != null && device.latitude != null && device.longitude != null && device.latitude != 0.0 && device.longitude != 0.0 && myLocation.latitude != 0.0 && myLocation.longitude != 0.0) {
             val results = FloatArray(1)
@@ -535,9 +600,11 @@ private fun ActiveUserCardItem(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box {
+                    val resolvedCardPhoto = device.photoUrl?.takeIf { it.isNotBlank() }
+                        ?: matchedContact?.photoUrl?.takeIf { it.isNotBlank() }
                     UserAvatar(
                         name = device.name,
-                        avatarUrl = device.photoUrl,
+                        avatarUrl = resolvedCardPhoto,
                         identifier = device.id,
                         modifier = Modifier.size(48.dp),
                         fontSize = 18.sp
@@ -592,7 +659,7 @@ private fun ActiveUserCardItem(
                             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
                             val clip = android.content.ClipData.newPlainText("ID", displayUid)
                             clipboard?.setPrimaryClip(clip)
-                            android.widget.Toast.makeText(context, "ID copied: $displayUid", android.widget.Toast.LENGTH_SHORT).show()
+                            android.widget.Toast.makeText(context, commonStrings.idCopied(displayUid), android.widget.Toast.LENGTH_SHORT).show()
                         }
                     )
                 }
@@ -661,12 +728,134 @@ private fun ActiveUserCardItem(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                // Friend Action / Status Chip
+                when {
+                    matchedContact == null -> {
+                        Box(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("add_friend_${device.id}")
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(IosSystemBlue.copy(alpha = 0.12f))
+                                .clickable {
+                                    onAddFriend()
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        socialStrings.friendRequestSentToast(device.name),
+                                        android.widget.Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Default.PersonAdd,
+                                    contentDescription = socialStrings.addFriend,
+                                    tint = IosSystemBlue,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = socialStrings.addFriend,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = IosSystemBlue
+                                )
+                            }
+                        }
+                    }
+                    matchedContact.isPendingRequest && !matchedContact.isOutgoingRequest -> {
+                        Box(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("accept_friend_${device.id}")
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFF34C759))
+                                .clickable {
+                                    onAcceptFriend(matchedContact.id)
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        socialStrings.friendRequestAcceptedToast(device.name),
+                                        android.widget.Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = socialStrings.accept,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = socialStrings.accept,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                            }
+                        }
+                    }
+                    matchedContact.isPendingRequest && matchedContact.isOutgoingRequest -> {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(FiSecondaryText.copy(alpha = 0.14f))
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Default.HourglassTop,
+                                    contentDescription = socialStrings.friendRequestSent,
+                                    tint = FiSecondaryText,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = socialStrings.friendRequestSent,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = FiSecondaryText
+                                )
+                            }
+                        }
+                    }
+                    else -> {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFF34C759).copy(alpha = 0.12f))
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = socialStrings.alreadyFriend,
+                                    tint = Color(0xFF34C759),
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = socialStrings.alreadyFriend,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFF34C759)
+                                )
+                            }
+                        }
+                    }
+                }
+
                 // Direct Private Chat Button for Everyone!
                 Box(
                     modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("chat_now_${device.id}")
                         .clip(RoundedCornerShape(10.dp))
                         .background(FiButtonContainer)
                         .clickable { onChatClick() }

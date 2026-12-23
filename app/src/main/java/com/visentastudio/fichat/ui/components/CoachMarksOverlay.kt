@@ -66,40 +66,24 @@ fun CoachMarksOverlay(
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
-    val steps = remember(strings) {
-        listOf(
+    val helpStrings = com.visentastudio.fichat.ui.localization.LocalHelpContentStrings.current
+    val steps = remember(helpStrings) {
+        helpStrings.tourSteps.map { step ->
             CoachMarkStep(
-                title = strings.onboardingTitle1,
-                description = strings.onboardingDesc1,
-                targetTab = 0,
-                highlightName = strings.navChats
-            ),
-            CoachMarkStep(
-                title = strings.onboardingTitle3,
-                description = strings.onboardingDesc3,
-                targetTab = 3,
-                highlightName = strings.walkieTalkieTitle
-            ),
-            CoachMarkStep(
-                title = strings.onboardingTitle2,
-                description = strings.onboardingDesc2,
-                targetTab = 2,
-                highlightName = strings.mapTitle
-            ),
-            CoachMarkStep(
-                title = strings.onboardingTitle4,
-                description = strings.onboardingDesc4,
-                targetTab = 4,
-                highlightName = strings.panicWipeTitle
+                title = step.title,
+                description = step.description,
+                targetTab = step.targetTab,
+                highlightName = step.badgeLabel
             )
-        )
+        }
     }
 
     var currentStepIndex by remember { mutableIntStateOf(0) }
-    val currentStep = steps[currentStepIndex]
+    val safeStepIndex = currentStepIndex.coerceIn(0, (steps.size - 1).coerceAtLeast(0))
+    val currentStep = steps[safeStepIndex]
 
     // Automatically switch active navigation tab to match step
-    androidx.compose.runtime.LaunchedEffect(currentStepIndex) {
+    androidx.compose.runtime.LaunchedEffect(safeStepIndex) {
         onTabSelected(currentStep.targetTab)
     }
 
@@ -125,26 +109,45 @@ fun CoachMarksOverlay(
                 modifier = Modifier.padding(20.dp),
                 horizontalAlignment = Alignment.Start
             ) {
-                // Step Indicator Badge & Close
+                // Step Indicator Badge, Feature Pill & Close
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(IosSystemBlue.copy(alpha = 0.15f))
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text(
-                            text = "${currentStepIndex + 1} / ${steps.size}",
-                            style = FiTypography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = IosSystemBlue,
-                            fontSize = 11.sp,
-                            letterSpacing = 0.5.sp
-                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(IosSystemBlue.copy(alpha = 0.15f))
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = "${safeStepIndex + 1} / ${steps.size}",
+                                style = FiTypography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = IosSystemBlue,
+                                fontSize = 11.sp,
+                                letterSpacing = 0.5.sp
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(FiPrimary.copy(alpha = 0.08f))
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = currentStep.highlightName,
+                                style = FiTypography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = FiPrimary,
+                                fontSize = 11.sp
+                            )
+                        }
                     }
 
                     IconButton(
@@ -155,6 +158,29 @@ fun CoachMarksOverlay(
                             contentDescription = strings.coachSkip,
                             tint = FiSecondaryText,
                             modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // Progress Dots
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    steps.indices.forEach { index ->
+                        val isActive = index == safeStepIndex
+                        Box(
+                            modifier = Modifier
+                                .height(5.dp)
+                                .width(if (isActive) 18.dp else 6.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(
+                                    if (isActive) IosSystemBlue
+                                    else if (index < safeStepIndex) IosSystemBlue.copy(alpha = 0.45f)
+                                    else FiBorder
+                                )
                         )
                     }
                 }

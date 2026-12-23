@@ -35,6 +35,7 @@ import com.visentastudio.fichat.R
 import com.visentastudio.fichat.domain.model.MeshDevice
 import com.visentastudio.fichat.ui.theme.FiPrimary
 import com.visentastudio.fichat.ui.theme.FiSecondaryText
+import com.visentastudio.fichat.ui.theme.FiSurfaceVariant
 import com.visentastudio.fichat.ui.theme.FiTypography
 import com.visentastudio.fichat.ui.theme.IosSystemBlue
 import com.visentastudio.fichat.ui.theme.IosSystemGreen
@@ -62,7 +63,7 @@ fun FiStatusRow(
                 modifier = Modifier
                     .size(54.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFFE5E5EA)),
+                    .background(FiSurfaceVariant),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -110,7 +111,7 @@ fun FiStatusRow(
                         .border(2.dp, IosSystemGreen, CircleShape)
                         .padding(3.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFFE5E5EA)),
+                        .background(FiSurfaceVariant),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -156,7 +157,7 @@ fun ChannelsBar(
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(12.dp))
-                    .background(if (isSelected) IosSystemBlue else Color(0xFFE5E5EA))
+                    .background(if (isSelected) IosSystemBlue else FiSurfaceVariant)
                     .clickable { onChannelSelected(channel) }
                     .padding(horizontal = 14.dp, vertical = 6.dp)
             ) {

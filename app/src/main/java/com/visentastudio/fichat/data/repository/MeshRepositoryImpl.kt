@@ -61,6 +61,17 @@ class MeshRepositoryImpl(
         scope.launch {
             preferencesRepository.userProfileFlow.collect { profile ->
                 meshManager.localDeviceId = profile.id
+                if (profile.photoUrl.isNullOrBlank() && profile.name.isNotBlank()) {
+                    val authPhoto = cloudRepository?.currentAuthPhotoUrl?.takeIf { it.isNotBlank() }
+                        ?: runCatching { com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.photoUrl?.toString() }.getOrNull()
+                    if (!authPhoto.isNullOrBlank()) {
+                        preferencesRepository.saveUserProfile(
+                            name = profile.name,
+                            username = profile.username,
+                            photoUrl = authPhoto
+                        )
+                    }
+                }
             }
         }
         scope.launch {
@@ -81,6 +92,7 @@ class MeshRepositoryImpl(
         }
 
     override val meshStatusState: StateFlow<MeshStatus> = meshManager.meshStatus
+    override val transferProgress: StateFlow<com.visentastudio.fichat.domain.model.MeshTransferProgress?> = meshManager.transferProgress
 
     override val networkHardwareStatusFlow: StateFlow<com.visentastudio.fichat.domain.model.MeshHardwareStatus> = kotlinx.coroutines.flow.callbackFlow {
         fun getStatus() = com.visentastudio.fichat.domain.model.MeshHardwareStatus(
@@ -193,28 +205,39 @@ class MeshRepositoryImpl(
 
     @OptIn(ExperimentalCoroutinesApi::class)
     override fun getPrivateMessagesFlow(contactId: String): Flow<List<MeshMessage>> {
-        return userProfileFlow.flatMapLatest { user ->
-            if (user.id.isBlank()) {
-                flowOf(emptyList())
-            } else {
-                val myDisplayUid = formatDisplayUid(user.id)
-                val contactDisplayUid = formatDisplayUid(contactId)
-                db.messageDao().getPrivateMessages(
-                    myId = user.id,
-                    contactId = contactId,
-                    myAltId = myDisplayUid,
-                    contactAltId = contactDisplayUid
-                ).map { list ->
-                    list.map { it.toDomain() }
-                        .filter {
-                            it.type != MessageType.WALKIE_TALKIE &&
-                            !it.content.startsWith("PTT_FRAME:") &&
-                            !it.content.startsWith("DELETE_MSG:") &&
-                            !it.content.startsWith("REACTION")
-                        }
+        val cloudUidFlow = cloudRepository?.currentAuthUidFlow() ?: flowOf(null)
+        return combine(userProfileFlow, cloudUidFlow) { user, cloudUid -> user to cloudUid }
+            .flatMapLatest { (user, cloudUid) ->
+                if (user.id.isBlank() && cloudUid.isNullOrBlank()) {
+                    flowOf(emptyList())
+                } else {
+                    val myDisplayUid = formatDisplayUid(user.id).takeIf { it != "FC-00000000" }.orEmpty()
+                    val myCloudDisplayUid = formatDisplayUid(cloudUid.orEmpty()).takeIf { it != "FC-00000000" }.orEmpty()
+                    val contactDisplayUid = formatDisplayUid(contactId).takeIf { it != "FC-00000000" }.orEmpty()
+                    val myPrefix = user.id.trim().takeIf { it.length >= 8 }?.take(8).orEmpty()
+                    val myCloudPrefix = cloudUid.orEmpty().trim().takeIf { it.length >= 8 }?.take(8).orEmpty()
+                    val contactPrefix = contactId.trim().takeIf { it.length >= 8 }?.take(8).orEmpty()
+                    db.messageDao().getPrivateMessages(
+                        myId = user.id,
+                        contactId = contactId,
+                        myAltId = myDisplayUid,
+                        contactAltId = contactDisplayUid,
+                        myCloudId = cloudUid.orEmpty(),
+                        myCloudAltId = myCloudDisplayUid,
+                        myPrefix = myPrefix,
+                        contactPrefix = contactPrefix,
+                        myCloudPrefix = myCloudPrefix
+                    ).map { list ->
+                        list.map { it.toDomain() }
+                            .filter {
+                                it.type != MessageType.WALKIE_TALKIE &&
+                                !it.content.startsWith("PTT_FRAME:") &&
+                                !it.content.startsWith("DELETE_MSG:") &&
+                                !it.content.startsWith("REACTION")
+                            }
+                    }
                 }
             }
-        }
     }
 
     init {
@@ -237,7 +260,15 @@ class MeshRepositoryImpl(
 
                 // Auto-Responder logic
                 val currentUser = cachedUserProfileState.value
-                val isRecipientMe = meshMessage.recipientId == currentUser.id
+                val myUidTrim = currentUser.id.trim()
+                val myCloudUid = cloudRepository?.currentAuthUid.orEmpty().trim()
+                val recipientTrim = (meshMessage.recipientId ?: "").trim()
+                val isRecipientMe = recipientTrim.isNotEmpty() && (
+                    (myUidTrim.isNotEmpty() && (recipientTrim == myUidTrim ||
+                        (recipientTrim.length >= 8 && myUidTrim.length >= 8 && recipientTrim.take(8) == myUidTrim.take(8)))) ||
+                        (myCloudUid.isNotEmpty() && (recipientTrim == myCloudUid ||
+                            (recipientTrim.length >= 8 && myCloudUid.length >= 8 && recipientTrim.take(8) == myCloudUid.take(8))))
+                    )
                 if (isRecipientMe && meshMessage.type == MessageType.TEXT && !meshMessage.content.startsWith("[Auto-Reply]")) {
                     val autoReplyContent = autoResponderMessageFlow.first()
                     if (!autoReplyContent.isNullOrBlank()) {
@@ -295,6 +326,111 @@ class MeshRepositoryImpl(
                 }
             } catch (e: Exception) {
                 android.util.Log.e("MeshRepositoryImpl", "Error observing private cloud messages", e)
+            }
+        }
+
+        // Observe incoming Online Cloud Friend Requests and sync into Room
+        scope.launch {
+            try {
+                cloudRepository?.observeIncomingCloudFriendRequests()?.collect { requests ->
+                    requests.forEach { req ->
+                        if (req.senderId.isBlank()) return@forEach
+                        when (req.status) {
+                            "pending" -> {
+                                val existing = db.contactDao().getContactById(req.senderId)
+                                val isBrandNew = existing == null
+                                if (existing == null || existing.isPendingRequest) {
+                                    db.contactDao().insertOrUpdateContact(
+                                        ContactEntity(
+                                            id = req.senderId,
+                                            name = req.senderName,
+                                            username = "@${req.senderName.lowercase().replace(" ", "_")}",
+                                            lastSeenTimestamp = req.timestamp,
+                                            isPendingRequest = true,
+                                            isOutgoingRequest = false,
+                                            photoUrl = req.senderPhotoUrl ?: existing?.photoUrl,
+                                            publicKey = req.senderPublicKey ?: existing?.publicKey
+                                        )
+                                    )
+                                    if (isBrandNew) {
+                                        val notifEnabled = notifPrivateEnabledFlow.first()
+                                        val soundEnabled = notifSoundEnabledFlow.first()
+                                        com.visentastudio.fichat.data.notification.ChatNotificationHelper.showFriendRequestNotification(
+                                            context = context,
+                                            senderId = req.senderId,
+                                            senderName = req.senderName,
+                                            notifEnabled = notifEnabled,
+                                            soundEnabled = soundEnabled
+                                        )
+                                    }
+                                }
+                            }
+                            "accepted" -> {
+                                val existing = db.contactDao().getContactById(req.senderId)
+                                db.contactDao().insertOrUpdateContact(
+                                    (existing ?: ContactEntity(
+                                        id = req.senderId,
+                                        name = req.senderName,
+                                        username = "@${req.senderName.lowercase().replace(" ", "_")}"
+                                    )).copy(
+                                        name = req.senderName.ifBlank { existing?.name ?: "FiChat User" },
+                                        lastSeenTimestamp = req.timestamp,
+                                        isPendingRequest = false,
+                                        isOutgoingRequest = false,
+                                        photoUrl = req.senderPhotoUrl ?: existing?.photoUrl,
+                                        publicKey = req.senderPublicKey ?: existing?.publicKey
+                                    )
+                                )
+                            }
+                            "declined" -> {
+                                val existing = db.contactDao().getContactById(req.senderId)
+                                if (existing != null && existing.isPendingRequest && existing.isOutgoingRequest) {
+                                    db.contactDao().deleteContactById(req.senderId)
+                                }
+                            }
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                android.util.Log.e("MeshRepositoryImpl", "Error observing cloud friend requests", e)
+            }
+        }
+
+        // Automatically backfill missing contact photoUrl in Room from Cloud directory/messages
+        scope.launch {
+            try {
+                cloudRepository?.getCloudUserPhotosFlow()?.collect { photoMap ->
+                    if (photoMap.isEmpty()) return@collect
+                    val rawContacts = db.contactDao().getAllContactEntitiesFlow().first()
+                    rawContacts.forEach { contact ->
+                        if (contact.photoUrl.isNullOrBlank()) {
+                            val shortUid = formatDisplayUid(contact.id)
+                            val nameKey = "name:${contact.name.trim().lowercase()}"
+                            val resolved = photoMap[contact.id.trim()]
+                                ?: (if (shortUid.isNotBlank() && shortUid != "00000000") photoMap[shortUid] else null)
+                                ?: photoMap[nameKey]
+                            if (!resolved.isNullOrBlank()) {
+                                db.contactDao().insertOrUpdateContact(contact.copy(photoUrl = resolved))
+                            }
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                android.util.Log.e("MeshRepositoryImpl", "Error backfilling contact photos from cloud", e)
+            }
+        }
+
+        // Periodic Cloud RTDB auto-cleanup (keeps DB lean for Pro users)
+        scope.launch {
+            while (true) {
+                delay(15.seconds)
+                try {
+                    if (networkMonitor.isOnline.value && cloudRepository?.isSignedIn == true) {
+                        val days = messageExpirationDaysFlow.first().takeIf { it > 0 } ?: 7
+                        cloudRepository.cleanupOldCloudData(maxAgeDays = days.coerceAtMost(14), maxPublicMessages = 100)
+                    }
+                } catch (_: Exception) {}
+                delay(6L * 60L * 60L * 1000L) // Run every 6 hours
             }
         }
 
@@ -443,8 +579,34 @@ class MeshRepositoryImpl(
             return
         }
 
+        val myUid = currentUser.id.trim()
+        val myShortUid = if (myUid.isNotEmpty()) formatDisplayUid(myUid).takeIf { it != "FC-00000000" }.orEmpty() else ""
+        val myPrefix = if (myUid.length >= 8) myUid.take(8) else ""
+        val myCloudUid = cloudRepository?.currentAuthUid.orEmpty().trim()
+        val myCloudShortUid = if (myCloudUid.isNotEmpty()) formatDisplayUid(myCloudUid).takeIf { it != "FC-00000000" }.orEmpty() else ""
+        val myCloudPrefix = if (myCloudUid.length >= 8) myCloudUid.take(8) else ""
+
+        fun isMe(candidateId: String): Boolean {
+            val clean = candidateId.trim()
+            if (clean.isEmpty()) return false
+            if (myUid.isNotEmpty() && clean == myUid) return true
+            if (myCloudUid.isNotEmpty() && clean == myCloudUid) return true
+            val cleanShort = formatDisplayUid(clean)
+            if (cleanShort != "FC-00000000") {
+                if (myShortUid.isNotEmpty() && cleanShort == myShortUid) return true
+                if (myCloudShortUid.isNotEmpty() && cleanShort == myCloudShortUid) return true
+            }
+            // Match 8-character BLE beacon short IDs (e.g. "ID|<uuid.take(8)>|<name>")
+            if (clean.length >= 8) {
+                val cleanPrefix = clean.take(8)
+                if (myPrefix.isNotEmpty() && cleanPrefix == myPrefix) return true
+                if (myCloudPrefix.isNotEmpty() && cleanPrefix == myCloudPrefix) return true
+            }
+            return false
+        }
+
         // Discard messages from conversations that were deleted by user before this message's timestamp
-        val partnerId = if (meshMessage.senderId == currentUser.id) meshMessage.recipientId else meshMessage.senderId
+        val partnerId = if (isMe(meshMessage.senderId)) meshMessage.recipientId else meshMessage.senderId
         if (!partnerId.isNullOrBlank()) {
             val deletedAt = deletedConversationsMap[partnerId]
             if (deletedAt != null && meshMessage.timestamp <= deletedAt) {
@@ -452,11 +614,12 @@ class MeshRepositoryImpl(
             }
         }
 
-        val isRecipientMe = !meshMessage.recipientId.isNullOrBlank() && meshMessage.recipientId == currentUser.id
+        val isRecipientMe = !meshMessage.recipientId.isNullOrBlank() && isMe(meshMessage.recipientId)
 
         // Handle incoming Friend Request
         if (meshMessage.type == MessageType.FRIEND_REQUEST && isRecipientMe) {
             val existing = db.contactDao().getContactById(meshMessage.senderId)
+            val isBrandNew = existing == null
             if (existing == null || existing.isPendingRequest) {
                 val contact = ContactEntity(
                     id = meshMessage.senderId,
@@ -465,9 +628,21 @@ class MeshRepositoryImpl(
                     lastSeenTimestamp = System.currentTimeMillis(),
                     isPendingRequest = true,
                     isOutgoingRequest = false,
-                    photoUrl = meshMessage.senderPhotoUrl ?: existing?.photoUrl
+                    photoUrl = meshMessage.senderPhotoUrl ?: existing?.photoUrl,
+                    publicKey = existing?.publicKey
                 )
                 db.contactDao().insertOrUpdateContact(contact)
+                if (isBrandNew) {
+                    val notifEnabled = notifPrivateEnabledFlow.first()
+                    val soundEnabled = notifSoundEnabledFlow.first()
+                    com.visentastudio.fichat.data.notification.ChatNotificationHelper.showFriendRequestNotification(
+                        context = context,
+                        senderId = meshMessage.senderId,
+                        senderName = meshMessage.senderName,
+                        notifEnabled = notifEnabled,
+                        soundEnabled = soundEnabled
+                    )
+                }
             }
             return
         }
@@ -507,15 +682,9 @@ class MeshRepositoryImpl(
 
         // Private message isolation check (Store and Forward Relay logic)
         val isPrivateMessage = !meshMessage.recipientId.isNullOrBlank() || meshMessage.type == MessageType.PRIVATE_ENCRYPTED
-        if (isPrivateMessage && currentUser.id.isNotBlank()) {
-            val myUid = currentUser.id.trim()
-            val myShortUid = formatDisplayUid(myUid)
+        if (isPrivateMessage && (myUid.isNotEmpty() || myCloudUid.isNotEmpty())) {
             val recipient = (meshMessage.recipientId ?: "").trim()
-            val recipientShortUid = formatDisplayUid(recipient)
-            val sender = meshMessage.senderId.trim()
-            val senderShortUid = formatDisplayUid(sender)
-
-            val isForMe = recipient.isEmpty() || recipient == myUid || recipientShortUid == myShortUid || sender == myUid || senderShortUid == myShortUid
+            val isForMe = recipient.isEmpty() || isMe(recipient) || isMe(meshMessage.senderId)
             if (!isForMe) {
                 // If it's not for us, we DO NOT save it to the local UI database.
                 // However, MeshMessageRouter has already forwarded it via BLE if TTL > 1.
@@ -525,13 +694,14 @@ class MeshRepositoryImpl(
         }
 
         // Auto-create / Auto-heal contact for direct messages (No friend request approvals required!)
-        if (meshMessage.senderId != currentUser.id && meshMessage.senderId.isNotBlank()) {
+        if (!isMe(meshMessage.senderId) && meshMessage.senderId.isNotBlank()) {
             val contactName = if (meshMessage.senderName.isNotBlank() && meshMessage.senderName != "User") meshMessage.senderName else "FiChat User"
             val contactToSave = senderContact?.copy(
                 name = contactName,
                 username = "@${contactName.lowercase().replace(" ", "_")}",
                 isPendingRequest = false,
-                isOutgoingRequest = false
+                isOutgoingRequest = false,
+                photoUrl = meshMessage.senderPhotoUrl?.takeIf { it.isNotBlank() } ?: senderContact.photoUrl
             ) ?: ContactEntity(
                 id = meshMessage.senderId,
                 name = contactName,
@@ -544,12 +714,24 @@ class MeshRepositoryImpl(
             db.contactDao().insertOrUpdateContact(contactToSave)
         }
 
-        if (db.messageDao().exists(meshMessage.id)) {
-            val existing = db.messageDao().getMessageById(meshMessage.id)
+        // Map instant preview packets ("<id>:preview") onto the real message ID so the full photo upgrades the same bubble
+        val isPreviewPacket = meshMessage.content.startsWith("PREVIEW:")
+        val effectiveMessage = if (isPreviewPacket && meshMessage.id.endsWith(":preview")) {
+            meshMessage.copy(id = meshMessage.id.removeSuffix(":preview"))
+        } else {
+            meshMessage
+        }
+
+        if (db.messageDao().exists(effectiveMessage.id)) {
+            val existing = db.messageDao().getMessageById(effectiveMessage.id)
             if (existing != null) {
-                val incomingReactions = MessageEntity.serializeReactions(meshMessage.reactions)
+                // Upgrade blurred preview to full crisp image in place
+                if (existing.content.startsWith("PREVIEW:") && !isPreviewPacket && effectiveMessage.content.isNotBlank()) {
+                    db.messageDao().updateMessageContent(effectiveMessage.id, effectiveMessage.content)
+                }
+                val incomingReactions = MessageEntity.serializeReactions(effectiveMessage.reactions)
                 if (existing.reactionsJson != incomingReactions) {
-                    db.messageDao().updateMessageReactions(meshMessage.id, incomingReactions)
+                    db.messageDao().updateMessageReactions(effectiveMessage.id, incomingReactions)
                 }
             }
             return
@@ -558,17 +740,17 @@ class MeshRepositoryImpl(
         val maxTsInDb = db.messageDao().getLatestTimestamp() ?: 0L
         val now = System.currentTimeMillis()
         val validMaxTs = if (maxTsInDb <= now + 60_000L) maxTsInDb else now
-        val safeTs = if (meshMessage.senderId != currentUser.id && meshMessage.timestamp <= validMaxTs) {
+        val safeTs = if (!isMe(effectiveMessage.senderId) && effectiveMessage.timestamp <= validMaxTs) {
             validMaxTs + 1L
         } else {
-            meshMessage.timestamp
+            effectiveMessage.timestamp
         }
 
-        val safeMessage = meshMessage.copy(timestamp = safeTs)
+        val safeMessage = effectiveMessage.copy(timestamp = safeTs)
         db.messageDao().insertMessage(MessageEntity.fromDomain(safeMessage))
 
         // Trigger WhatsApp-style heads-up notification for incoming messages
-        if (safeMessage.senderId != currentUser.id && safeMessage.type != MessageType.SYSTEM && safeMessage.type != MessageType.ROUTING_PING) {
+        if (!isMe(safeMessage.senderId) && safeMessage.type != MessageType.SYSTEM && safeMessage.type != MessageType.ROUTING_PING) {
             try {
                 val notifPublicEnabled = preferencesRepository.notifPublicEnabledFlow.first()
                 val notifPrivateEnabled = preferencesRepository.notifPrivateEnabledFlow.first()
@@ -681,26 +863,20 @@ class MeshRepositoryImpl(
     override fun sendPttAudioFrame(
         content: String,
         senderId: String,
-        senderName: String
+        senderName: String,
+        recipientId: String?
     ): MeshMessage {
         val newMessage = MeshMessage(
             id = UUID.randomUUID().toString(),
             senderId = senderId,
             senderName = senderName,
+            recipientId = recipientId,
             content = content,
             timestamp = System.currentTimeMillis(),
             type = MessageType.WALKIE_TALKIE
         )
 
         meshManager.sendPttAudioFrame(newMessage)
-
-        if (networkMonitor.isOnline.value && cloudRepository != null) {
-            scope.launch {
-                try {
-                    cloudRepository.sendCloudMessage(newMessage)
-                } catch (_: Exception) {}
-            }
-        }
 
         return newMessage
     }
@@ -804,11 +980,19 @@ class MeshRepositoryImpl(
         preferencesRepository.recordDeletedConversation(contactId, now)
         deletedConversationsMap[contactId] = now
 
+        val myCloudId = cloudRepository?.currentAuthUid.orEmpty()
         db.messageDao().deletePrivateConversation(
             myId = user.id,
-            contactId = contactId
+            contactId = contactId,
+            myAltId = formatDisplayUid(user.id),
+            contactAltId = formatDisplayUid(contactId),
+            myCloudId = myCloudId
         )
-        cloudRepository?.deletePrivateCloudConversation(user.id, contactId)
+        if (myCloudId.isNotBlank()) {
+            cloudRepository?.deletePrivateCloudConversation(myCloudId, contactId)
+        } else {
+            cloudRepository?.deletePrivateCloudConversation(user.id, contactId)
+        }
     }
 
     override suspend fun checkUsernameAvailable(username: String): Boolean {
@@ -918,23 +1102,75 @@ class MeshRepositoryImpl(
         db.contactDao().insertOrUpdateContact(contact)
     }
 
-    override suspend fun sendFriendRequest(targetUserId: String, targetUserName: String, targetPhotoUrl: String?) {
-        val user = userProfileFlow.first()
-        if (targetUserId.isBlank() || targetUserId == user.id) return
+    private fun getMyPublicKeySafe(): String? {
+        return try {
+            com.visentastudio.fichat.data.security.CryptoManager().getMyPublicKeyBase64()
+        } catch (_: Throwable) {
+            null
+        }
+    }
 
+    override suspend fun sendFriendRequest(
+        targetUserId: String,
+        targetUserName: String,
+        targetPhotoUrl: String?,
+        targetPublicKey: String?
+    ) {
+        val user = userProfileFlow.first()
+        val cleanTargetId = targetUserId.trim()
+        if (cleanTargetId.isBlank() || cleanTargetId == user.id || cleanTargetId == cloudRepository?.currentAuthUid) return
+
+        val existing = db.contactDao().getContactById(cleanTargetId)
+        // If they already sent us a request, accept it immediately (and save their public key if scanned via QR)!
+        if (existing != null && existing.isPendingRequest && !existing.isOutgoingRequest) {
+            if (!targetPublicKey.isNullOrBlank()) {
+                db.contactDao().insertOrUpdateContact(existing.copy(publicKey = targetPublicKey))
+            }
+            acceptFriendRequest(cleanTargetId)
+            return
+        }
+
+        val resolvedName = targetUserName.trim().ifBlank { "User_${cleanTargetId.takeLast(4)}" }
         val contact = ContactEntity(
-            id = targetUserId,
-            name = targetUserName,
-            username = "@${targetUserName.lowercase().replace(" ", "_")}",
+            id = cleanTargetId,
+            name = resolvedName,
+            username = "@${resolvedName.lowercase().replace(" ", "_")}",
             lastSeenTimestamp = System.currentTimeMillis(),
-            isPendingRequest = false,
-            isOutgoingRequest = false,
-            photoUrl = targetPhotoUrl
+            isPendingRequest = existing?.let { it.isPendingRequest } ?: true,
+            isOutgoingRequest = existing?.let { it.isOutgoingRequest } ?: true,
+            photoUrl = targetPhotoUrl ?: existing?.photoUrl,
+            publicKey = targetPublicKey ?: existing?.publicKey
         )
         db.contactDao().insertOrUpdateContact(contact)
+
+        val myPubKey = getMyPublicKeySafe()
+
+        val myPhoto = user.photoUrl?.takeIf { it.isNotBlank() } ?: cloudRepository?.currentAuthPhotoUrl
+
+        // 1. Offline BLE Mesh delivery
+        val reqMsg = MeshMessage(
+            id = UUID.randomUUID().toString(),
+            senderId = user.id,
+            senderName = user.name,
+            recipientId = cleanTargetId,
+            content = "FRIEND_REQUEST:${user.name}",
+            timestamp = System.currentTimeMillis(),
+            type = MessageType.FRIEND_REQUEST,
+            senderPhotoUrl = myPhoto
+        )
+        meshManager.sendMessage(reqMsg)
+
+        // 2. Online Cloud RTDB delivery (when signed in)
+        cloudRepository?.sendCloudFriendRequest(
+            targetUserId = cleanTargetId,
+            senderName = user.name,
+            senderPhotoUrl = myPhoto,
+            senderPublicKey = myPubKey
+        )
     }
 
     override suspend fun acceptFriendRequest(contactId: String) {
+        val user = userProfileFlow.first()
         db.contactDao().acceptPendingRequest(contactId)
 
         val existing = db.contactDao().getContactById(contactId)
@@ -956,6 +1192,15 @@ class MeshRepositoryImpl(
             type = MessageType.FRIEND_ACCEPT,
             recipientId = contactId
         )
+
+        val myPhoto = user.photoUrl?.takeIf { it.isNotBlank() } ?: cloudRepository?.currentAuthPhotoUrl
+        cloudRepository?.respondCloudFriendRequest(
+            senderUserId = contactId,
+            accepted = true,
+            myName = user.name,
+            myPhotoUrl = myPhoto,
+            myPublicKey = getMyPublicKeySafe()
+        )
     }
 
     override suspend fun declineFriendRequest(contactId: String) {
@@ -972,6 +1217,14 @@ class MeshRepositoryImpl(
             recipientId = contactId
         )
         meshManager.sendMessage(controlMsg)
+
+        val myPhoto = user.photoUrl?.takeIf { it.isNotBlank() } ?: cloudRepository?.currentAuthPhotoUrl
+        cloudRepository?.respondCloudFriendRequest(
+            senderUserId = contactId,
+            accepted = false,
+            myName = user.name,
+            myPhotoUrl = myPhoto
+        )
     }
 
     override suspend fun deleteContact(contactId: String) {
@@ -992,7 +1245,13 @@ class MeshRepositoryImpl(
             )
             db.contactDao().insertOrUpdateContact(blocked)
         }
-        db.messageDao().deletePrivateConversation(user.id, contactId)
+        db.messageDao().deletePrivateConversation(
+            myId = user.id,
+            contactId = contactId,
+            myAltId = formatDisplayUid(user.id),
+            contactAltId = formatDisplayUid(contactId),
+            myCloudId = cloudRepository?.currentAuthUid.orEmpty()
+        )
     }
 
     override suspend fun unblockContact(contactId: String) {

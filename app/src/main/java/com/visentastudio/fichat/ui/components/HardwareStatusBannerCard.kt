@@ -89,6 +89,8 @@ fun HardwareStatusBannerCard(
         else -> ""
     }
 
+    val commonStrings = com.visentastudio.fichat.ui.localization.LocalCommonUiStrings.current
+
     val onClickAction: () -> Unit = {
         when {
             !status.hasPermissions -> showDisclosure = true
@@ -100,7 +102,7 @@ fun HardwareStatusBannerCard(
                     try {
                         context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
                     } catch (_: Exception) {
-                        Toast.makeText(context, "Open Settings > Bluetooth to turn on Bluetooth", Toast.LENGTH_LONG).show()
+                        Toast.makeText(context, commonStrings.openBluetoothSettings, Toast.LENGTH_LONG).show()
                     }
                 }
             }
@@ -108,7 +110,7 @@ fun HardwareStatusBannerCard(
                 try {
                     context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
                 } catch (_: Exception) {
-                    Toast.makeText(context, "Open Settings > Location to turn on GPS", Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, commonStrings.openLocationSettings, Toast.LENGTH_LONG).show()
                 }
             }
         }

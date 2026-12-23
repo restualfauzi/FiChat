@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,7 +25,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -129,9 +129,19 @@ fun OfflineAiChatScreen(
         coroutineScope.launch { drawerState.close() }
     }
 
-    LaunchedEffect(uiState.messages.size, uiState.messages.lastOrNull()?.content?.length) {
+    LaunchedEffect(Unit) {
+        viewModel.ensureModelLoaded()
+    }
+
+    LaunchedEffect(uiState.messages.size) {
         if (uiState.messages.isNotEmpty()) {
             listState.animateScrollToItem(uiState.messages.lastIndex)
+        }
+    }
+
+    LaunchedEffect(uiState.messages.lastOrNull()?.content?.length) {
+        if (uiState.isGenerating && uiState.messages.isNotEmpty()) {
+            listState.scrollToItem(uiState.messages.lastIndex)
         }
     }
 
@@ -162,6 +172,7 @@ fun OfflineAiChatScreen(
                 .fillMaxSize()
                 .background(FiBackground),
             containerColor = FiBackground,
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
             topBar = {
                 ChatGptTopBar(
                     uiState = uiState,
@@ -417,8 +428,7 @@ private fun ChatGptTopBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(horizontal = 4.dp, vertical = 6.dp),
+                .padding(horizontal = 4.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(
@@ -427,7 +437,7 @@ private fun ChatGptTopBar(
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
+                    contentDescription = com.visentastudio.fichat.ui.localization.LocalAppStrings.current.back,
                     tint = FiPrimary,
                     modifier = Modifier.size(22.dp)
                 )
@@ -598,7 +608,8 @@ private fun ChatGptWelcomeCanvas(
                 )
                 Text(
                     text = if (uiState.activeModel != null) {
-                        "${uiState.activeModel.name} • ${strings.badgeOffline}"
+                        val backendTag = uiState.activeBackend?.name?.let { " • $it" } ?: ""
+                        "${uiState.activeModel.name}$backendTag • ${strings.badgeOffline}"
                     } else {
                         strings.readyPrivacyNote
                     },
@@ -892,7 +903,6 @@ private fun ChatGptComposerBar(
         modifier = Modifier
             .fillMaxWidth()
             .background(FiBackground)
-            .navigationBarsPadding()
             .imePadding()
             .padding(horizontal = 14.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center

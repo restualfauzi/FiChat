@@ -46,6 +46,120 @@ class ChatViewModel(
         initialValue = emptyList()
     )
 
+    val registeredUsers: StateFlow<List<com.visentastudio.fichat.domain.model.RegisteredUser>> =
+        cloudRepository.getRegisteredUsersFlow().stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
+    val isCloudSignedIn: StateFlow<Boolean> = cloudRepository.isSignedInFlow().stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = cloudRepository.isSignedIn
+    )
+
+    val cloudUserId: StateFlow<String?> = cloudRepository.currentAuthUidFlow().stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = cloudRepository.currentAuthUid
+    )
+
+    val isCloudConnected: StateFlow<Boolean> = cloudRepository.isConnectedFlow().stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = false
+    )
+
+    val cloudErrorMessage: StateFlow<com.visentastudio.fichat.data.repository.CloudErrorState?> = cloudRepository.cloudError
+
+    val publicTypingUsers: StateFlow<List<String>> = cloudRepository.observePublicTyping().stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList()
+    )
+
+    val publicReadTimestamps: StateFlow<Map<String, Long>> = cloudRepository.observePublicReadTimestamps().stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyMap()
+    )
+
+    val privateReadTimestamps: StateFlow<Map<String, Long>> = cloudRepository.observeAllPrivateReadTimestamps().stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyMap()
+    )
+
+    fun markPublicChatRead(latestMessageTimestamp: Long) {
+        if (!cloudRepository.isSignedIn || latestMessageTimestamp <= 0L) return
+        cloudRepository.markPublicRead(maxOf(System.currentTimeMillis(), latestMessageTimestamp))
+    }
+
+    val privateTypingUsers: StateFlow<Map<String, String>> = cloudRepository.observeAllPrivateTyping().stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyMap()
+    )
+
+    private var typingTimeoutJob: kotlinx.coroutines.Job? = null
+    private var lastPublicTypingSent = false
+    private var lastPublicTypingRefreshAt = 0L
+
+    fun onCloudTypingChanged(text: String) {
+        if (!isPremium.value || !cloudRepository.isSignedIn) return
+        val shouldType = text.isNotBlank()
+        typingTimeoutJob?.cancel()
+        if (!shouldType) {
+            if (lastPublicTypingSent) {
+                lastPublicTypingSent = false
+                lastPublicTypingRefreshAt = 0L
+                cloudRepository.setPublicTyping(false, "")
+            }
+            return
+        }
+        val senderName = userProfile.value.name.ifBlank { cloudRepository.currentAuthDisplayName ?: "FiChat User" }
+        val now = System.currentTimeMillis()
+        if (!lastPublicTypingSent || now - lastPublicTypingRefreshAt >= 2_500L) {
+            lastPublicTypingSent = true
+            lastPublicTypingRefreshAt = now
+            cloudRepository.setPublicTyping(true, senderName)
+        }
+        typingTimeoutJob = viewModelScope.launch {
+            kotlinx.coroutines.delay(3_000L)
+            lastPublicTypingSent = false
+            lastPublicTypingRefreshAt = 0L
+            cloudRepository.setPublicTyping(false, "")
+        }
+    }
+
+    override fun onCleared() {
+        typingTimeoutJob?.cancel()
+        if (lastPublicTypingSent && cloudRepository.isSignedIn) {
+            lastPublicTypingSent = false
+            cloudRepository.setPublicTyping(false, "")
+        }
+        super.onCleared()
+    }
+
+    fun clearCloudError() {
+        cloudRepository.clearCloudError()
+    }
+
+    fun refreshCloudConnection() {
+        cloudRepository.clearCloudError()
+        cloudRepository.refreshConnection()
+        val profile = userProfile.value
+        val uid = cloudRepository.currentAuthUid
+        if (uid != null) {
+            cloudRepository.updateUserPresence(
+                userId = uid,
+                userName = profile.name.ifBlank { cloudRepository.currentAuthDisplayName ?: "FiChat User" },
+                photoUrl = profile.photoUrl?.takeIf { it.isNotBlank() } ?: cloudRepository.currentAuthPhotoUrl
+            )
+        }
+    }
+
     val contacts: StateFlow<List<ContactEntity>> = repository.contactsFlow.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -66,7 +180,7 @@ class ChatViewModel(
 
     val isPremium: StateFlow<Boolean> = repository.isPremiumFlow.stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
+        started = SharingStarted.Eagerly,
         initialValue = false
     )
 
@@ -83,11 +197,19 @@ class ChatViewModel(
         voiceNoteManager.startRecording()
     }
 
-    fun stopRecordingAndSendVoiceNote(replyToMessage: MeshMessage? = null) {
+    fun stopRecordingAndSendVoiceNote(replyToMessage: MeshMessage? = null, isCloud: Boolean = false) {
         val base64Audio = voiceNoteManager.stopRecordingAndGetBase64()
         if (base64Audio != null) {
-            viewModelScope.launch(errorHandler) {
-                repository.sendVoiceNote(base64Audio, replyToMessage)
+            if (isCloud) {
+                sendCloudMessage(
+                    content = base64Audio,
+                    replyToMessage = replyToMessage,
+                    type = MessageType.AUDIO_VOICE_NOTE
+                )
+            } else {
+                viewModelScope.launch(errorHandler) {
+                    repository.sendVoiceNote(base64Audio, replyToMessage)
+                }
             }
         }
     }
@@ -104,51 +226,56 @@ class ChatViewModel(
         voiceNotePlayer.stopPlaying()
     }
 
-    fun sendCloudMessage(content: String, replyToMessage: MeshMessage? = null, type: MessageType = MessageType.TEXT) {
+    fun sendCloudMessage(
+        content: String,
+        replyToMessage: MeshMessage? = null,
+        type: MessageType = MessageType.TEXT
+    ) {
         if (content.isBlank()) return
         viewModelScope.launch(errorHandler) {
             try {
-                val user = repository.userProfileFlow.first { it.id.isNotBlank() }
+                val cachedProfile = userProfile.value.takeIf { it.id.isNotBlank() || it.name.isNotBlank() }
+                    ?: runCatching { repository.userProfileFlow.first() }.getOrNull()
+                val senderId = cloudRepository.currentAuthUid
+                    ?: cachedProfile?.id?.takeIf { it.isNotBlank() }
+                    ?: ""
+                val senderName = cachedProfile?.name?.takeIf { it.isNotBlank() }
+                    ?: cloudRepository.currentAuthDisplayName?.takeIf { it.isNotBlank() }
+                    ?: "FiChat User"
+                val senderPhotoUrl = cachedProfile?.photoUrl?.takeIf { it.isNotBlank() }
+                    ?: cloudRepository.currentAuthPhotoUrl
                 val newMessage = MeshMessage(
                     id = java.util.UUID.randomUUID().toString(),
-                    senderId = user.id,
-                    senderName = user.name,
+                    senderId = senderId,
+                    senderName = senderName,
                     content = content.trim(),
                     timestamp = System.currentTimeMillis(),
                     type = type,
                     replyToId = replyToMessage?.id,
                     replyToSenderName = replyToMessage?.senderName,
                     replyToContent = replyToMessage?.content,
-                    isCloud = true
+                    isCloud = true,
+                    senderPhotoUrl = senderPhotoUrl
                 )
                 cloudRepository.sendCloudMessage(newMessage)
+                onCloudTypingChanged("")
             } catch (e: Exception) {
                 android.util.Log.e("ChatViewModel", "Failed to send cloud message", e)
             }
         }
     }
 
+    fun sendCloudLocationMessage(latitude: Double, longitude: Double) {
+        val payload = "LAT:$latitude|LON:$longitude"
+        sendCloudMessage(content = payload, type = MessageType.LOCATION)
+    }
+
     fun sendMessage(content: String, replyToMessage: MeshMessage? = null, type: MessageType = MessageType.TEXT, isSelfDestruct: Boolean = false) {
         if (content.isBlank()) return
         viewModelScope.launch(errorHandler) {
             try {
-                val sentMsg = repository.sendMessage(content.trim(), replyToMessage, type = type, isSelfDestruct = isSelfDestruct)
-
-                // Also send to Public Cloud Firestore for instant online delivery
-                val cloudMsg = MeshMessage(
-                    id = sentMsg.id,
-                    senderId = sentMsg.senderId,
-                    senderName = sentMsg.senderName,
-                    content = content.trim(),
-                    timestamp = sentMsg.timestamp,
-                    type = type,
-                    replyToId = replyToMessage?.id,
-                    replyToSenderName = replyToMessage?.senderName,
-                    replyToContent = replyToMessage?.content,
-                    isCloud = true,
-                    isSelfDestruct = isSelfDestruct
-                )
-                cloudRepository.sendCloudMessage(cloudMsg)
+                // Offline Mesh room: keep strictly on Bluetooth Mesh + local Room DB, never write to Firebase
+                repository.sendMessage(content.trim(), replyToMessage, type = type, isSelfDestruct = isSelfDestruct)
             } catch (e: Exception) {
                 android.util.Log.e("ChatViewModel", "Failed to send message", e)
             }
@@ -176,11 +303,11 @@ class ChatViewModel(
                 repository.deleteMessageForMe(messageId)
                 
                 if (isCloud) {
-                    cloudRepository.deleteCloudMessage(messageId)
+                    cloudRepository.deleteCloudMessage(messageId, isPrivate = false)
                 } else {
                     val msg = cloudMessages.value.find { it.id == messageId }
                     if (msg != null) {
-                        cloudRepository.deleteCloudMessage(messageId)
+                        cloudRepository.deleteCloudMessage(messageId, isPrivate = false)
                     }
                 }
             } catch (e: Exception) {
@@ -195,11 +322,11 @@ class ChatViewModel(
                 repository.deleteMessageForEveryone(messageId)
                 
                 if (isCloud) {
-                    cloudRepository.deleteCloudMessage(messageId)
+                    cloudRepository.deleteCloudMessage(messageId, isPrivate = false)
                 } else {
                     val msg = cloudMessages.value.find { it.id == messageId }
                     if (msg != null) {
-                        cloudRepository.deleteCloudMessage(messageId)
+                        cloudRepository.deleteCloudMessage(messageId, isPrivate = false)
                     }
                 }
             } catch (e: Exception) {
@@ -241,10 +368,53 @@ class ChatViewModel(
         }
     }
 
+    fun ensureContactSaved(
+        user: com.visentastudio.fichat.domain.model.RegisteredUser,
+        onReady: (String, String) -> Unit
+    ) {
+        if (user.uid.isBlank()) return
+        val resolvedName = user.name.ifBlank { "User ${user.shortUid}" }
+        viewModelScope.launch(errorHandler) {
+            val existing = repository.getContact(user.uid)
+            val updated = if (existing != null) {
+                existing.copy(
+                    name = if (existing.name.isBlank() || existing.name.startsWith("User ") || existing.name.startsWith("User_")) resolvedName else existing.name,
+                    username = if (existing.username.isBlank()) user.username else existing.username,
+                    photoUrl = existing.photoUrl?.takeIf { it.isNotBlank() } ?: user.photoUrl,
+                    publicKey = existing.publicKey?.takeIf { it.isNotBlank() } ?: user.publicKey,
+                    lastSeenTimestamp = maxOf(existing.lastSeenTimestamp, user.lastActive)
+                )
+            } else {
+                ContactEntity(
+                    id = user.uid,
+                    name = resolvedName,
+                    username = user.username,
+                    lastSeenTimestamp = if (user.lastActive > 0L) user.lastActive else System.currentTimeMillis(),
+                    isPendingRequest = false,
+                    isOutgoingRequest = false,
+                    photoUrl = user.photoUrl,
+                    publicKey = user.publicKey
+                )
+            }
+            if (existing?.isBlocked != true) {
+                repository.saveContact(updated)
+            }
+            onReady(user.uid, updated.name)
+        }
+    }
+
     fun rescanMesh() {
         viewModelScope.launch(errorHandler) {
             try {
-                // Rescan mesh network
+                repository.startMeshService()
+                val user = userProfile.value
+                if (user.id.isNotBlank() && cloudRepository.isSignedIn) {
+                    cloudRepository.updateUserPresence(
+                        user.id,
+                        user.name,
+                        user.photoUrl?.takeIf { it.isNotBlank() } ?: cloudRepository.currentAuthPhotoUrl
+                    )
+                }
             } catch (e: Exception) {
                 android.util.Log.e("ChatViewModel", "Failed to rescan mesh", e)
             }

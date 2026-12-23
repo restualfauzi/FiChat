@@ -35,6 +35,11 @@ class CommunityViewModel(
         started = SharingStarted.Eagerly,
         initialValue = emptyList()
     )
+    val cloudPhotoUrls: StateFlow<Map<String, String>> = cloudRepository.getCloudUserPhotosFlow().stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = emptyMap()
+    )
     val networkHardwareStatus: StateFlow<com.visentastudio.fichat.domain.model.MeshHardwareStatus> = repository.networkHardwareStatusFlow.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -56,11 +61,19 @@ class CommunityViewModel(
         initialValue = UserProfile("", "User", "@user")
     )
 
+    private val myPublicKey: String? by lazy {
+        try {
+            com.visentastudio.fichat.data.security.CryptoManager().getMyPublicKeyBase64()
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
     init {
         viewModelScope.launch {
             currentUser.collect { user ->
                 if (user.id.isNotBlank()) {
-                    cloudRepository.updateUserPresence(user.id, user.name, user.photoUrl)
+                    cloudRepository.updateUserPresence(user.id, user.name, user.photoUrl, publicKey = myPublicKey)
                 }
             }
         }
@@ -72,7 +85,7 @@ class CommunityViewModel(
             val user = currentUser.value
             if (user.id.isNotBlank()) {
                 repository.updateUserProfile(user.name, user.username, user.photoUrl)
-                cloudRepository.updateUserPresence(user.id, user.name, user.photoUrl)
+                cloudRepository.updateUserPresence(user.id, user.name, user.photoUrl, publicKey = myPublicKey)
             }
         }
     }
@@ -92,9 +105,25 @@ class CommunityViewModel(
         }
     }
 
+    fun sendFriendRequest(device: MeshDevice) {
+        viewModelScope.launch {
+            repository.sendFriendRequest(
+                targetUserId = device.id,
+                targetUserName = device.name,
+                targetPhotoUrl = device.photoUrl
+            )
+        }
+    }
+
     fun acceptFriendRequest(contactId: String) {
         viewModelScope.launch {
             repository.acceptFriendRequest(contactId)
+        }
+    }
+
+    fun declineFriendRequest(contactId: String) {
+        viewModelScope.launch {
+            repository.declineFriendRequest(contactId)
         }
     }
 

@@ -99,4 +99,6 @@ dependencies {
     implementation(libs.osmdroid.android)
     implementation(libs.litertlm.android)
     implementation(libs.billing.ktx)
+    implementation(libs.zxing.core)
+    implementation(libs.zxing.android.embedded)
 }

@@ -170,7 +170,7 @@ fun IosMessageContextMenu(
                                 onCopy()
                             }
                         )
-                        HorizontalDivider(color = Color(0xFFE5E5EA), thickness = 0.5.dp)
+                        HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
 
                         if (!isCurrentUser) {
                             IosMenuItem(
@@ -182,7 +182,7 @@ fun IosMessageContextMenu(
                                     onPrivateMessage()
                                 }
                             )
-                            HorizontalDivider(color = Color(0xFFE5E5EA), thickness = 0.5.dp)
+                            HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
                         }
 
                         IosMenuItem(
@@ -283,7 +283,7 @@ fun IosDeleteConfirmationDialog(
                     )
                 }
 
-                HorizontalDivider(color = Color(0xFF3C3C43).copy(alpha = 0.2f), thickness = 0.5.dp)
+                HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
 
                 if (isSender && onDeleteForEveryone != null) {
                     // Option 1: Delete for Everyone
@@ -305,7 +305,7 @@ fun IosDeleteConfirmationDialog(
                         )
                     }
 
-                    HorizontalDivider(color = Color(0xFF3C3C43).copy(alpha = 0.2f), thickness = 0.5.dp)
+                    HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
 
                     // Option 2: Delete for Me
                     Box(
@@ -326,7 +326,7 @@ fun IosDeleteConfirmationDialog(
                         )
                     }
 
-                    HorizontalDivider(color = Color(0xFF3C3C43).copy(alpha = 0.2f), thickness = 0.5.dp)
+                    HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
 
                     // Option 3: Cancel
                     Box(
@@ -364,7 +364,7 @@ fun IosDeleteConfirmationDialog(
                             )
                         }
 
-                        VerticalDivider(color = Color(0xFF3C3C43).copy(alpha = 0.2f), thickness = 0.5.dp)
+                        VerticalDivider(color = FiBorder, thickness = 0.5.dp)
 
                         Box(
                             modifier = Modifier

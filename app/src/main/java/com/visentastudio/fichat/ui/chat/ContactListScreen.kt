@@ -65,10 +65,22 @@ import com.visentastudio.fichat.data.local.entity.ContactEntity
 import com.visentastudio.fichat.domain.model.MeshDevice
 import com.visentastudio.fichat.domain.model.MeshStatus
 import com.visentastudio.fichat.domain.model.UserProfile
+import android.widget.Toast
+import androidx.compose.material.icons.filled.HourglassTop
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.core.content.ContextCompat
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
+import com.visentastudio.fichat.ui.components.FriendQrHelper
+import com.visentastudio.fichat.ui.components.MyFriendQrDialog
 import com.visentastudio.fichat.ui.components.GradientAvatar
 import com.visentastudio.fichat.ui.components.UserAvatar
 import com.visentastudio.fichat.ui.components.MeshStatusDot
 import com.visentastudio.fichat.ui.localization.LocalAppStrings
+import com.visentastudio.fichat.ui.localization.LocalSocialStrings
+import com.visentastudio.fichat.ui.localization.LocalSocialExtraStrings
 import com.visentastudio.fichat.ui.theme.FiBackground
 import com.visentastudio.fichat.ui.theme.FiBorder
 import com.visentastudio.fichat.ui.theme.FiButtonContainer
@@ -86,19 +98,103 @@ fun ContactListScreen(
     viewModel: ContactListViewModel,
     onNavigateBack: () -> Unit,
     onNavigateToPrivateChat: (String, String) -> Unit,
+    onGoogleSignIn: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val strings = LocalAppStrings.current
+    val socialStrings = LocalSocialStrings.current
+    val socialExtraStrings = LocalSocialExtraStrings.current
     val currentUser by viewModel.currentUser.collectAsState()
     val localContacts by viewModel.contacts.collectAsState()
+    val pendingIncoming by viewModel.pendingFriendRequests.collectAsState()
+    val pendingOutgoing by viewModel.pendingOutgoingRequests.collectAsState()
     val blockedContacts by viewModel.blockedContacts.collectAsState()
     val connectedDevices by viewModel.connectedDevices.collectAsState()
+    val cloudUsers by viewModel.cloudUsers.collectAsState()
+    val cloudPhotoUrls by viewModel.cloudPhotoUrls.collectAsState()
+    val registeredUsers by viewModel.registeredUsers.collectAsState()
+    val isCloudSignedIn by viewModel.isCloudSignedIn.collectAsState()
+    val cloudUserId by viewModel.cloudUserId.collectAsState()
+
+    val resolveAvatar: (String, String, String?) -> String? = remember(cloudPhotoUrls, cloudUsers, connectedDevices) {
+        val ignoredNames = setOf("user", "fichat user", "cloud user", "google user", "unknown")
+        val resolver: (String, String, String?) -> String? = { id, name, primary ->
+            val cleanId = id.trim()
+            val shortUid = com.visentastudio.fichat.domain.model.formatDisplayUid(cleanId)
+            val cleanName = name.trim().lowercase()
+            primary?.trim()?.takeIf { it.isNotBlank() }
+                ?: cloudPhotoUrls[cleanId]?.takeIf { it.isNotBlank() }
+                ?: (if (shortUid.isNotBlank() && shortUid != "00000000") cloudPhotoUrls[shortUid]?.takeIf { it.isNotBlank() } else null)
+                ?: (if (cleanName.length >= 3 && cleanName !in ignoredNames) cloudPhotoUrls["name:$cleanName"]?.takeIf { it.isNotBlank() } else null)
+                ?: cloudUsers.firstOrNull { dev ->
+                    dev.id.trim() == cleanId ||
+                        (shortUid.isNotBlank() && shortUid != "00000000" && com.visentastudio.fichat.domain.model.formatDisplayUid(dev.id) == shortUid) ||
+                        (cleanName.length >= 3 && cleanName !in ignoredNames && dev.name.trim().equals(name.trim(), ignoreCase = true))
+                }?.photoUrl?.takeIf { it.isNotBlank() }
+                ?: connectedDevices.firstOrNull { dev ->
+                    dev.id.trim() == cleanId ||
+                        (shortUid.isNotBlank() && shortUid != "00000000" && com.visentastudio.fichat.domain.model.formatDisplayUid(dev.id) == shortUid)
+                }?.photoUrl?.takeIf { it.isNotBlank() }
+        }
+        resolver
+    }
 
     var searchQuery by remember { mutableStateOf("") }
     var showAddDialog by remember { mutableStateOf(false) }
+    var showMyQrDialog by remember { mutableStateOf(false) }
 
-    val displayContacts = remember(localContacts, currentUser) {
-        localContacts.filter { it.id != currentUser.id }
+    val qrScanLauncher = rememberLauncherForActivityResult(ScanContract()) { result ->
+        val rawContent = result.contents ?: return@rememberLauncherForActivityResult
+        val parsed = FriendQrHelper.parse(rawContent)
+        if (parsed != null && parsed.id != currentUser.id) {
+            viewModel.sendFriendRequestByUid(
+                id = parsed.id,
+                name = parsed.name,
+                publicKey = parsed.publicKey
+            )
+            Toast.makeText(
+                context,
+                socialStrings.friendRequestSentToast(parsed.name),
+                Toast.LENGTH_SHORT
+            ).show()
+        } else {
+            Toast.makeText(context, socialExtraStrings.qrScanInvalidToast, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val launchQrScanner: () -> Unit = {
+        val options = ScanOptions().apply {
+            setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+            setPrompt(socialExtraStrings.scanQrCode)
+            setBeepEnabled(true)
+            setOrientationLocked(false)
+        }
+        qrScanLauncher.launch(options)
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            launchQrScanner()
+        } else {
+            Toast.makeText(context, socialExtraStrings.cameraPermissionQr, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val requestScanQr: () -> Unit = {
+        if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            launchQrScanner()
+        } else {
+            cameraPermissionLauncher.launch(android.Manifest.permission.CAMERA)
+        }
+    }
+
+    val displayContacts = remember(localContacts, currentUser, cloudUserId) {
+        localContacts.filter { it.id != currentUser.id && (cloudUserId.isNullOrBlank() || it.id != cloudUserId) }
     }
 
     val filteredContacts = remember(displayContacts, searchQuery) {
@@ -110,6 +206,32 @@ fun ContactListScreen(
                 contact.name.lowercase().contains(query) ||
                 contact.username.lowercase().contains(query) ||
                 contact.id.lowercase().contains(query)
+            }
+        }
+    }
+
+    val filteredRegisteredUsers = remember(registeredUsers, searchQuery, currentUser.id, cloudUserId, blockedContacts) {
+        val blockedIds = blockedContacts.map { it.id.trim() }.toSet()
+        val eligible = registeredUsers.filter { user ->
+            user.uid.isNotBlank() &&
+                user.uid != currentUser.id &&
+                (cloudUserId.isNullOrBlank() || user.uid != cloudUserId) &&
+                user.uid !in blockedIds
+        }
+        com.visentastudio.fichat.domain.model.filterAndRankRegisteredUsers(eligible, searchQuery)
+    }
+
+    val resolveFriendStatus: (com.visentastudio.fichat.domain.model.RegisteredUser) -> com.visentastudio.fichat.ui.components.UserFriendStatus = remember(localContacts, pendingIncoming, pendingOutgoing) {
+        { user ->
+            val shortUid = user.shortUid
+            fun matches(c: ContactEntity): Boolean =
+                c.id == user.uid ||
+                    (shortUid.isNotBlank() && shortUid != "00000000" && com.visentastudio.fichat.domain.model.formatDisplayUid(c.id) == shortUid)
+            when {
+                localContacts.any(::matches) -> com.visentastudio.fichat.ui.components.UserFriendStatus.FRIEND
+                pendingOutgoing.any(::matches) -> com.visentastudio.fichat.ui.components.UserFriendStatus.PENDING_OUTGOING
+                pendingIncoming.any(::matches) -> com.visentastudio.fichat.ui.components.UserFriendStatus.PENDING_INCOMING
+                else -> com.visentastudio.fichat.ui.components.UserFriendStatus.NONE
             }
         }
     }
@@ -168,7 +290,7 @@ fun ContactListScreen(
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xFFE5E5EA).copy(alpha = 0.6f))
+                    .background(FiSurfaceVariant)
                     .padding(horizontal = 12.dp, vertical = 8.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -182,10 +304,11 @@ fun ContactListScreen(
                     Box(modifier = Modifier.weight(1f)) {
                         if (searchQuery.isEmpty()) {
                             Text(
-                                text = strings.searchContactsHint,
+                                text = socialExtraStrings.searchUsersHint,
                                 style = FiTypography.bodyMedium,
                                 color = FiSecondaryText,
-                                fontSize = 13.sp
+                                fontSize = 13.sp,
+                                maxLines = 1
                             )
                         }
                         BasicTextField(
@@ -194,38 +317,75 @@ fun ContactListScreen(
                             textStyle = FiTypography.bodyMedium.copy(color = FiPrimary, fontSize = 13.sp),
                             singleLine = true,
                             cursorBrush = SolidColor(IosSystemBlue),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("user_search_input")
                         )
                     }
                     if (searchQuery.isNotEmpty()) {
                         Icon(
                             imageVector = Icons.Default.Close,
-                            contentDescription = "Clear",
+                            contentDescription = socialExtraStrings.clearSearchDesc,
                             tint = FiSecondaryText,
                             modifier = Modifier
+                                .minimumInteractiveComponentSize()
                                 .size(18.dp)
+                                .testTag("clear_user_search_button")
                                 .clickable { searchQuery = "" }
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.width(10.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+
+            // QR Code Button (My QR + Scan QR)
+            Box(
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("friend_qr_button")
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(IosSystemBlue.copy(alpha = 0.14f))
+                    .clickable { showMyQrDialog = true }
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.QrCode,
+                    contentDescription = socialExtraStrings.myQrCode,
+                    tint = IosSystemBlue,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.width(8.dp))
 
             // + Manual Add Button
             Box(
                 modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("add_friend_by_id_button")
                     .clip(RoundedCornerShape(10.dp))
                     .background(FiButtonContainer)
                     .clickable { showAddDialog = true }
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = "+ ID",
-                    color = FiButtonContent,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Default.PersonAdd,
+                        contentDescription = socialStrings.addFriend,
+                        tint = FiButtonContent,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = socialStrings.addFriend,
+                        color = FiButtonContent,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp
+                    )
+                }
             }
         }
 
@@ -234,6 +394,209 @@ fun ContactListScreen(
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            // SECTION: REGISTERED ACCOUNTS SEARCH RESULTS (prioritized while searching)
+            if (searchQuery.isNotBlank()) {
+                item(key = "registered_users_search_top") {
+                    com.visentastudio.fichat.ui.components.RegisteredAccountsSection(
+                        users = filteredRegisteredUsers,
+                        isCloudSignedIn = isCloudSignedIn,
+                        searchQuery = searchQuery,
+                        resolveAvatar = resolveAvatar,
+                        friendStatusFor = resolveFriendStatus,
+                        onStartChat = { user ->
+                            viewModel.ensureContactSaved(user) { uid, name ->
+                                onNavigateToPrivateChat(uid, name)
+                            }
+                        },
+                        onAddFriend = { user ->
+                            viewModel.sendFriendRequestToUser(user)
+                            Toast.makeText(
+                                context,
+                                socialStrings.friendRequestSentToast(user.name),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        },
+                        onSignInClick = onGoogleSignIn,
+                        onAddByIdClick = { showAddDialog = true }
+                    )
+                }
+            }
+
+            // SECTION: INCOMING FRIEND REQUESTS
+            if (pendingIncoming.isNotEmpty()) {
+                item {
+                    Text(
+                        text = "${socialStrings.incomingRequests.uppercase()} (${pendingIncoming.size})",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = IosSystemBlue,
+                        modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)
+                    )
+
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .shadow(2.dp, RoundedCornerShape(18.dp))
+                            .clip(RoundedCornerShape(18.dp)),
+                        color = FiSurface
+                    ) {
+                        Column {
+                            pendingIncoming.forEachIndexed { index, req ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    UserAvatar(
+                                        name = req.name,
+                                        avatarUrl = resolveAvatar(req.id, req.name, req.photoUrl),
+                                        identifier = req.id,
+                                        modifier = Modifier.size(42.dp),
+                                        fontSize = 15.sp
+                                    )
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = req.name,
+                                            style = FiTypography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 15.sp,
+                                            color = FiPrimary
+                                        )
+                                        Text(
+                                            text = req.username,
+                                            style = FiTypography.bodySmall,
+                                            color = FiSecondaryText,
+                                            fontSize = 12.sp
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("decline_request_${req.id}")
+                                            .clip(CircleShape)
+                                            .background(IosSystemRed.copy(alpha = 0.12f))
+                                            .clickable { viewModel.declineFriendRequest(req.id) }
+                                            .padding(10.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Close,
+                                            contentDescription = socialStrings.decline,
+                                            tint = IosSystemRed,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("accept_request_${req.id}")
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(Color(0xFF34C759))
+                                            .clickable {
+                                                viewModel.acceptFriendRequest(req.id)
+                                                Toast.makeText(
+                                                    context,
+                                                    socialStrings.friendRequestAcceptedToast(req.name),
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
+                                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(
+                                                imageVector = Icons.Default.Check,
+                                                contentDescription = socialStrings.accept,
+                                                tint = Color.White,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(
+                                                text = socialStrings.accept,
+                                                color = Color.White,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                }
+                                if (index < pendingIncoming.size - 1) {
+                                    HorizontalDivider(color = FiBorder, thickness = 0.5.dp, modifier = Modifier.padding(start = 64.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // SECTION: SENT FRIEND REQUESTS
+            if (pendingOutgoing.isNotEmpty()) {
+                item {
+                    Text(
+                        text = "${socialStrings.sentRequests.uppercase()} (${pendingOutgoing.size})",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = FiSecondaryText,
+                        modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)
+                    )
+
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .shadow(1.dp, RoundedCornerShape(18.dp))
+                            .clip(RoundedCornerShape(18.dp)),
+                        color = FiSurface
+                    ) {
+                        Column {
+                            pendingOutgoing.forEachIndexed { index, req ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    UserAvatar(
+                                        name = req.name,
+                                        avatarUrl = resolveAvatar(req.id, req.name, req.photoUrl),
+                                        identifier = req.id,
+                                        modifier = Modifier.size(40.dp),
+                                        fontSize = 14.sp
+                                    )
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = req.name,
+                                            style = FiTypography.titleMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 14.sp,
+                                            color = FiPrimary
+                                        )
+                                        Text(
+                                            text = socialStrings.friendRequestSent,
+                                            style = FiTypography.bodySmall,
+                                            color = FiSecondaryText,
+                                            fontSize = 11.sp
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = Icons.Default.HourglassTop,
+                                        contentDescription = socialStrings.friendRequestPending,
+                                        tint = FiSecondaryText,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                                if (index < pendingOutgoing.size - 1) {
+                                    HorizontalDivider(color = FiBorder, thickness = 0.5.dp, modifier = Modifier.padding(start = 64.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // SECTION: ALL SAVED CONTACTS LIST
             item {
                 Text(
@@ -288,7 +651,8 @@ fun ContactListScreen(
                             filteredContacts.forEachIndexed { index, contact ->
                                 SavedContactItem(
                                     contact = contact,
-                                    connectedDevices = connectedDevices,
+                                    connectedDevices = connectedDevices + cloudUsers,
+                                    avatarUrl = resolveAvatar(contact.id, contact.name, contact.photoUrl),
                                     onClick = { onNavigateToPrivateChat(contact.id, contact.name) },
                                     onDeleteContact = { viewModel.deleteContact(contact.id) },
                                     onBlockContact = { viewModel.blockContact(contact.id) }
@@ -299,6 +663,35 @@ fun ContactListScreen(
                             }
                         }
                     }
+                }
+            }
+
+            // SECTION: DISCOVER REGISTERED ACCOUNTS (when not actively searching)
+            if (searchQuery.isBlank() && (!isCloudSignedIn || filteredRegisteredUsers.isNotEmpty())) {
+                item(key = "registered_users_discover") {
+                    com.visentastudio.fichat.ui.components.RegisteredAccountsSection(
+                        users = filteredRegisteredUsers,
+                        isCloudSignedIn = isCloudSignedIn,
+                        searchQuery = searchQuery,
+                        resolveAvatar = resolveAvatar,
+                        friendStatusFor = resolveFriendStatus,
+                        onStartChat = { user ->
+                            viewModel.ensureContactSaved(user) { uid, name ->
+                                onNavigateToPrivateChat(uid, name)
+                            }
+                        },
+                        onAddFriend = { user ->
+                            viewModel.sendFriendRequestToUser(user)
+                            Toast.makeText(
+                                context,
+                                socialStrings.friendRequestSentToast(user.name),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        },
+                        onSignInClick = onGoogleSignIn,
+                        onAddByIdClick = { showAddDialog = true },
+                        maxVisible = 15
+                    )
                 }
             }
 
@@ -324,6 +717,7 @@ fun ContactListScreen(
                             blockedContacts.forEachIndexed { index, contact ->
                                 BlockedContactItem(
                                     contact = contact,
+                                    avatarUrl = resolveAvatar(contact.id, contact.name, contact.photoUrl),
                                     onUnblock = { viewModel.unblockContact(contact.id) }
                                 )
                                 if (index < blockedContacts.size - 1) {
@@ -337,14 +731,29 @@ fun ContactListScreen(
         }
     }
 
-    // Modal Add Contact By ID Dialog
+    // Modal Add Contact By ID Dialog (sends offline BLE + online Cloud friend request)
     if (showAddDialog) {
         AddContactManualDialog(
             onDismissRequest = { showAddDialog = false },
-            onAdd = { id, name, username ->
-                viewModel.addContactByUid(id, name, username)
+            onAdd = { id, name, _ ->
+                viewModel.sendFriendRequestByUid(id, name)
+                Toast.makeText(
+                    context,
+                    socialStrings.friendRequestSentToast(name),
+                    Toast.LENGTH_SHORT
+                ).show()
                 showAddDialog = false
             }
+        )
+    }
+
+    if (showMyQrDialog) {
+        MyFriendQrDialog(
+            userId = currentUser.id,
+            userName = currentUser.name,
+            publicKey = viewModel.myPublicKey,
+            onDismissRequest = { showMyQrDialog = false },
+            onScanQrClick = requestScanQr
         )
     }
     }
@@ -354,6 +763,7 @@ fun ContactListScreen(
 private fun SavedContactItem(
     contact: ContactEntity,
     connectedDevices: List<com.visentastudio.fichat.domain.model.MeshDevice>,
+    avatarUrl: String? = contact.photoUrl,
     onClick: () -> Unit,
     onDeleteContact: () -> Unit,
     onBlockContact: () -> Unit
@@ -386,7 +796,7 @@ private fun SavedContactItem(
         Box {
             UserAvatar(
                 name = contact.name,
-                avatarUrl = contact.photoUrl,
+                avatarUrl = avatarUrl,
                 identifier = contact.id,
                 modifier = Modifier.size(44.dp),
                 fontSize = 16.sp
@@ -455,6 +865,7 @@ private fun SavedContactItem(
 @Composable
 private fun BlockedContactItem(
     contact: ContactEntity,
+    avatarUrl: String? = contact.photoUrl,
     onUnblock: () -> Unit
 ) {
     val strings = LocalAppStrings.current
@@ -466,7 +877,7 @@ private fun BlockedContactItem(
     ) {
         UserAvatar(
             name = contact.name,
-            avatarUrl = contact.photoUrl,
+            avatarUrl = avatarUrl,
             identifier = contact.id,
             modifier = Modifier.size(44.dp),
             fontSize = 16.sp
@@ -515,6 +926,7 @@ private fun AddContactManualDialog(
     onAdd: (id: String, name: String, username: String) -> Unit
 ) {
     val strings = LocalAppStrings.current
+    val socialStrings = LocalSocialStrings.current
     var idInput by remember { mutableStateOf("") }
     var nameInput by remember { mutableStateOf("") }
 
@@ -532,7 +944,7 @@ private fun AddContactManualDialog(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
-                    text = strings.startDirectChatById,
+                    text = socialStrings.sendFriendRequestTitle,
                     style = FiTypography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = FiPrimary,
@@ -573,16 +985,19 @@ private fun AddContactManualDialog(
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium,
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
                             .clickable { onDismissRequest() }
                             .padding(8.dp)
                     )
                     Spacer(modifier = Modifier.width(12.dp))
                     Text(
-                        text = strings.save,
-                        color = IosSystemBlue,
+                        text = socialStrings.sendRequestButton,
+                        color = if (idInput.isNotBlank() && nameInput.isNotBlank()) IosSystemBlue else FiSecondaryText,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("submit_friend_request_button")
                             .clickable(enabled = idInput.isNotBlank() && nameInput.isNotBlank()) {
                                 onAdd(idInput.trim(), nameInput.trim(), "@${nameInput.lowercase().replace(" ", "_")}")
                             }

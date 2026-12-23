@@ -121,7 +121,7 @@ class UserPreferencesRepository(private val context: Context) {
     }
 
     val darkModePrefFlow: Flow<String> = context.dataStore.data.map { preferences ->
-        preferences[PreferencesKeys.DARK_MODE_PREF] ?: "SYSTEM"
+        preferences[PreferencesKeys.DARK_MODE_PREF] ?: "LIGHT"
     }
 
     val appLanguageFlow: Flow<String> = context.dataStore.data.map { preferences ->

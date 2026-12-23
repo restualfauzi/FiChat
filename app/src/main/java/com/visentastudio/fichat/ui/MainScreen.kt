@@ -7,6 +7,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -66,6 +67,7 @@ fun MainScreen(
     profileViewModel: ProfileViewModel,
     contactListViewModel: ContactListViewModel,
     communityViewModel: CommunityViewModel,
+    repository: com.visentastudio.fichat.domain.repository.MeshRepository? = null,
     cloudRepository: com.visentastudio.fichat.data.repository.CloudRepository = remember { com.visentastudio.fichat.data.repository.CloudRepository() },
     onGoogleSignIn: () -> Unit = {}
 ) {
@@ -162,8 +164,49 @@ fun MainScreen(
         },
         bottomBar = {
             if (showBottomBar) {
+                val pendingRequests by contactListViewModel.pendingFriendRequests.collectAsState()
+                val allMsgs by chatViewModel.messages.collectAsState()
+                val me by chatViewModel.userProfile.collectAsState()
+                val myCloudUid by chatViewModel.cloudUserId.collectAsState()
+                val unreadPrivateCount = remember(allMsgs, me.id, myCloudUid) {
+                    val myLocalId = me.id.trim()
+                    val myAuthId = myCloudUid.orEmpty().trim()
+                    val myLocalShort = if (myLocalId.isNotEmpty()) com.visentastudio.fichat.domain.model.formatDisplayUid(myLocalId).takeIf { it != "FC-00000000" }.orEmpty() else ""
+                    val myAuthShort = if (myAuthId.isNotEmpty()) com.visentastudio.fichat.domain.model.formatDisplayUid(myAuthId).takeIf { it != "FC-00000000" }.orEmpty() else ""
+                    val myLocalPrefix = if (myLocalId.length >= 8) myLocalId.take(8) else ""
+                    val myAuthPrefix = if (myAuthId.length >= 8) myAuthId.take(8) else ""
+                    fun isMe(id: String): Boolean {
+                        val clean = id.trim()
+                        if (clean.isEmpty()) return false
+                        if (myLocalId.isNotEmpty() && clean == myLocalId) return true
+                        if (myAuthId.isNotEmpty() && clean == myAuthId) return true
+                        val shortId = com.visentastudio.fichat.domain.model.formatDisplayUid(clean)
+                        if (shortId != "FC-00000000" && ((myLocalShort.isNotEmpty() && shortId == myLocalShort) || (myAuthShort.isNotEmpty() && shortId == myAuthShort))) return true
+                        if (clean.length >= 8) {
+                            val cleanPrefix = clean.take(8)
+                            if (myLocalPrefix.isNotEmpty() && cleanPrefix == myLocalPrefix) return true
+                            if (myAuthPrefix.isNotEmpty() && cleanPrefix == myAuthPrefix) return true
+                        }
+                        return false
+                    }
+                    allMsgs.count { msg ->
+                        val recipient = msg.recipientId.orEmpty()
+                        recipient.isNotBlank() &&
+                            !isMe(msg.senderId) &&
+                            isMe(recipient) &&
+                            msg.seenTimestamp == null
+                    }
+                }
+                val resolvedUserPhotoUrl = remember(me.photoUrl) {
+                    me.photoUrl?.takeIf { it.isNotBlank() }
+                        ?: runCatching { com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.photoUrl?.toString() }.getOrNull()?.takeIf { it.isNotBlank() }
+                }
                 FiChatBottomNavigation(
                     currentRoute = activeNavRoute,
+                    chatBadgeCount = unreadPrivateCount,
+                    activeUsersBadgeCount = pendingRequests.size,
+                    userPhotoUrl = resolvedUserPhotoUrl,
+                    userName = me.name,
                     onItemSelected = { item ->
                         val targetIndex = when (item.route) {
                             BottomNavItem.Chat.route -> 0
@@ -187,7 +230,8 @@ fun MainScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
+                .padding(innerPadding)
+                .consumeWindowInsets(innerPadding),
             contentAlignment = Alignment.TopCenter
         ) {
             Box(
@@ -223,7 +267,8 @@ fun MainScreen(
                                     offlineAiReady = offlineAiUiState.downloadedModelIds.isNotEmpty(),
                                     offlineAiLanguage = appLanguage,
                                     isPremium = billingState.isPremium,
-                                    onRequirePremium = openPaywall
+                                    onRequirePremium = openPaywall,
+                                    onGoogleSignIn = onGoogleSignIn
                                 )
                                 1 -> ActiveUsersScreen(
                                     viewModel = communityViewModel,
@@ -231,7 +276,12 @@ fun MainScreen(
                                         navController.navigate(Screen.PrivateChat.createRoute(contactId, contactName))
                                     }
                                 )
-                                2 -> MapsScreen(viewModel = mapsViewModel)
+                                2 -> MapsScreen(
+                                    viewModel = mapsViewModel,
+                                    onNavigateToPrivateChat = { contactId, contactName ->
+                                        navController.navigate(Screen.PrivateChat.createRoute(contactId, contactName))
+                                    }
+                                )
                                 3 -> ToolsScreen(
                                     viewModel = toolsViewModel,
                                     onNavigateToOfflineAi = {
@@ -258,7 +308,8 @@ fun MainScreen(
                             onNavigateBack = { navController.popBackStack() },
                             onNavigateToPrivateChat = { contactId, contactName ->
                                 navController.navigate(Screen.PrivateChat.createRoute(contactId, contactName))
-                            }
+                            },
+                            onGoogleSignIn = onGoogleSignIn
                         )
                     }
                     composable(Screen.OfflineAiChat.route) {
@@ -276,21 +327,29 @@ fun MainScreen(
                     val context = androidx.compose.ui.platform.LocalContext.current
                     val voiceNoteManager = remember { com.visentastudio.fichat.data.media.VoiceNoteManager(context.applicationContext) }
                     val voiceNotePlayer = remember { com.visentastudio.fichat.data.media.VoiceNotePlayer(context.applicationContext) }
+                    val intercomManager = remember { com.visentastudio.fichat.data.media.BleIntercomManager(context.applicationContext) }
+                    DisposableEffect(intercomManager) {
+                        onDispose { intercomManager.release() }
+                    }
 
+                    val sharedRepository = remember(repository, context, cloudRepository) {
+                        repository ?: com.visentastudio.fichat.data.repository.MeshRepositoryImpl(
+                            context.applicationContext,
+                            com.visentastudio.fichat.data.local.database.FiChatDatabase.getInstance(context),
+                            com.visentastudio.fichat.data.local.preference.UserPreferencesRepository(context),
+                            com.visentastudio.fichat.data.bluetooth.BluetoothMeshManager(context),
+                            cloudRepository
+                        )
+                    }
                     val privateChatViewModel: com.visentastudio.fichat.ui.chat.PrivateChatViewModel = androidx.lifecycle.viewmodel.compose.viewModel(
                         factory = com.visentastudio.fichat.ui.chat.PrivateChatViewModelFactory(
-                            repository = com.visentastudio.fichat.data.repository.MeshRepositoryImpl(
-                                context.applicationContext,
-                                com.visentastudio.fichat.data.local.database.FiChatDatabase.getInstance(context),
-                                com.visentastudio.fichat.data.local.preference.UserPreferencesRepository(context),
-                                com.visentastudio.fichat.data.bluetooth.BluetoothMeshManager(context),
-                                cloudRepository
-                            ),
+                            repository = sharedRepository,
                             cloudRepository = cloudRepository,
                             contactId = contactId,
                             contactName = contactName,
                             voiceNoteManager = voiceNoteManager,
-                            voiceNotePlayer = voiceNotePlayer
+                            voiceNotePlayer = voiceNotePlayer,
+                            intercomManager = intercomManager
                         )
                     )
 
@@ -300,7 +359,8 @@ fun MainScreen(
                         viewModel = privateChatViewModel,
                         onNavigateBack = { navController.popBackStack() },
                         isPremium = billingState.isPremium,
-                        onRequirePremium = openPaywall
+                        onRequirePremium = openPaywall,
+                        languageCode = appLanguage
                     )
                 }
             }

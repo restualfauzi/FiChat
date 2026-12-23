@@ -25,19 +25,124 @@ class PrivateChatViewModel(
     private val contactId: String,
     private val contactName: String = "",
     private val voiceNoteManager: com.visentastudio.fichat.data.media.VoiceNoteManager? = null,
-    private val voiceNotePlayer: com.visentastudio.fichat.data.media.VoiceNotePlayer? = null
+    private val voiceNotePlayer: com.visentastudio.fichat.data.media.VoiceNotePlayer? = null,
+    private val intercomManager: com.visentastudio.fichat.data.media.BleIntercomManager? = null
 ) : ViewModel() {
 
     private val cryptoManager = CryptoManager()
 
     val isPremium: StateFlow<Boolean> = repository.isPremiumFlow.stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
+        started = SharingStarted.Eagerly,
         initialValue = false
     )
 
     val isRecordingVoiceNote: StateFlow<Boolean> = voiceNoteManager?.isRecording ?: kotlinx.coroutines.flow.MutableStateFlow(false)
     val playingVoiceNoteId: StateFlow<String?> = voiceNotePlayer?.playingMessageId ?: kotlinx.coroutines.flow.MutableStateFlow(null)
+    val transferProgress: StateFlow<com.visentastudio.fichat.domain.model.MeshTransferProgress?> = repository.transferProgress
+
+    val cloudErrorMessage: StateFlow<com.visentastudio.fichat.data.repository.CloudErrorState?> = cloudRepository.cloudError
+    val cloudUserId: StateFlow<String?> = cloudRepository.currentAuthUidFlow()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = cloudRepository.currentAuthUid
+        )
+
+    val isPartnerTyping: StateFlow<Boolean> = cloudRepository.observePrivateTyping(contactId)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = false
+        )
+
+    val partnerLastReadTimestamp: StateFlow<Long> = cloudRepository.observePrivateReadTimestamp(contactId)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = 0L
+        )
+
+    val isPttTransmitting: StateFlow<Boolean> = intercomManager?.isTransmitting
+        ?: kotlinx.coroutines.flow.MutableStateFlow(false)
+    val isPttReceiving: StateFlow<Boolean> = intercomManager?.isReceivingAudio
+        ?: kotlinx.coroutines.flow.MutableStateFlow(false)
+
+    fun startPrivatePtt() {
+        val user = userProfile.value
+        intercomManager?.startTransmitting { audioBase64Frame ->
+            val payload = "PTT_FRAME:PRIVATE:$contactId:$audioBase64Frame"
+            repository.sendPttAudioFrame(
+                content = payload,
+                senderId = user.id,
+                senderName = user.name,
+                recipientId = contactId
+            )
+        }
+    }
+
+    fun stopPrivatePtt() {
+        intercomManager?.stopTransmitting()
+    }
+
+    private var typingTimeoutJob: kotlinx.coroutines.Job? = null
+    private var lastTypingSent = false
+    private var lastTypingRefreshAt = 0L
+
+    private fun isPartnerConnectedOnMesh(): Boolean {
+        val cId = contactId.trim()
+        val cName = contactName.trim().lowercase()
+        val cShort = com.visentastudio.fichat.domain.model.formatDisplayUid(cId)
+        return connectedDevices.value.any { dev ->
+            if (!dev.isConnected || dev.isCloud) return@any false
+            val devId = dev.id.trim()
+            val dName = dev.name.trim().lowercase()
+            devId == cId ||
+                (devId.length >= 8 && cId.length >= 8 && (devId.startsWith(cId) || cId.startsWith(devId) || devId.take(8) == cId.take(8))) ||
+                (cShort != "FC-00000000" && com.visentastudio.fichat.domain.model.formatDisplayUid(devId) == cShort) ||
+                (dName.isNotBlank() && !dName.startsWith("fichat node") && cName.isNotBlank() && dName == cName)
+        }
+    }
+
+    fun onTypingChanged(text: String) {
+        if (!isPremium.value || !cloudRepository.isSignedIn || isPartnerConnectedOnMesh()) return
+        val shouldType = text.isNotBlank()
+        typingTimeoutJob?.cancel()
+        if (!shouldType) {
+            if (lastTypingSent) {
+                lastTypingSent = false
+                lastTypingRefreshAt = 0L
+                cloudRepository.setPrivateTyping(contactId, false, "")
+            }
+            return
+        }
+        val senderName = userProfile.value.name.ifBlank { cloudRepository.currentAuthDisplayName ?: "FiChat User" }
+        val now = System.currentTimeMillis()
+        if (!lastTypingSent || now - lastTypingRefreshAt >= 2_500L) {
+            lastTypingSent = true
+            lastTypingRefreshAt = now
+            cloudRepository.setPrivateTyping(contactId, true, senderName)
+        }
+        typingTimeoutJob = viewModelScope.launch {
+            kotlinx.coroutines.delay(3_000L)
+            lastTypingSent = false
+            lastTypingRefreshAt = 0L
+            cloudRepository.setPrivateTyping(contactId, false, "")
+        }
+    }
+
+    override fun onCleared() {
+        typingTimeoutJob?.cancel()
+        if (lastTypingSent && cloudRepository.isSignedIn) {
+            lastTypingSent = false
+            cloudRepository.setPrivateTyping(contactId, false, "")
+        }
+        super.onCleared()
+    }
+
+    fun clearCloudError() {
+        cloudRepository.clearCloudError()
+    }
 
     fun startRecordingVoiceNote() {
         voiceNoteManager?.startRecording()
@@ -49,22 +154,29 @@ class PrivateChatViewModel(
             viewModelScope.launch {
                 val sentMsg = repository.sendVoiceNote(base64Audio, replyToMessage, recipientId = contactId)
 
-                // Send via Cloud Firestore for instant internet delivery
-                val user = userProfile.value
-                val cloudMsg = MeshMessage(
-                    id = sentMsg.id,
-                    senderId = user.id,
-                    senderName = user.name,
-                    recipientId = contactId,
-                    content = base64Audio,
-                    timestamp = sentMsg.timestamp,
-                    type = MessageType.AUDIO_VOICE_NOTE,
-                    replyToId = replyToMessage?.id,
-                    replyToSenderName = replyToMessage?.senderName,
-                    replyToContent = replyToMessage?.content,
-                    isCloud = true
-                )
-                cloudRepository.sendCloudMessage(cloudMsg)
+                // Send via Cloud RTDB only for remote (non-Mesh) Pro users; offline Mesh stays strictly local/Bluetooth
+                val isMeshConnected = isPartnerConnectedOnMesh()
+                val canUseCloud = !isMeshConnected &&
+                    (isPremium.value || runCatching { repository.isPremiumFlow.first() }.getOrDefault(false)) &&
+                    cloudRepository.isSignedIn
+                if (canUseCloud) {
+                    val user = userProfile.value.takeIf { it.id.isNotBlank() } ?: repository.userProfileFlow.first()
+                    val cloudMsg = MeshMessage(
+                        id = sentMsg.id,
+                        senderId = user.id,
+                        senderName = user.name,
+                        recipientId = contactId,
+                        content = base64Audio,
+                        timestamp = sentMsg.timestamp,
+                        type = MessageType.AUDIO_VOICE_NOTE,
+                        replyToId = replyToMessage?.id,
+                        replyToSenderName = replyToMessage?.senderName,
+                        replyToContent = replyToMessage?.content,
+                        isCloud = true,
+                        senderPhotoUrl = user.photoUrl?.takeIf { it.isNotBlank() } ?: cloudRepository.currentAuthPhotoUrl
+                    )
+                    cloudRepository.sendCloudMessage(cloudMsg)
+                }
             }
         }
     }
@@ -84,6 +196,45 @@ class PrivateChatViewModel(
     init {
         viewModelScope.launch {
             repository.markConversationAsSeen(contactId)
+        }
+        // Automatically fetch friend's E2EE public key from Cloud RTDB if not stored locally yet
+        viewModelScope.launch {
+            val existing = repository.getContact(contactId)
+            if (existing?.publicKey.isNullOrBlank() && cloudRepository.isSignedIn) {
+                cloudRepository.fetchUserPublicKey(contactId) { fetchedKey ->
+                    if (!fetchedKey.isNullOrBlank()) {
+                        viewModelScope.launch {
+                            val current = repository.getContact(contactId)
+                            val updated = (current ?: ContactEntity(
+                                id = contactId,
+                                name = contactName.ifBlank { "User_${contactId.takeLast(4)}" },
+                                username = "@user_${contactId.takeLast(4).lowercase()}"
+                            )).copy(publicKey = fetchedKey)
+                            repository.saveContact(updated)
+                        }
+                    }
+                }
+            }
+        }
+        // Listen for incoming private PTT voice frames from this friend
+        viewModelScope.launch {
+            repository.pttAudioFlow.collect { pttMsg ->
+                val myId = userProfile.value.id
+                val myCloudId = cloudRepository.currentAuthUid
+                if (pttMsg.senderId == myId || (!myCloudId.isNullOrBlank() && pttMsg.senderId == myCloudId) || isPttTransmitting.value) return@collect
+                if (pttMsg.content.startsWith("PTT_FRAME:PRIVATE:")) {
+                    val isFromThisPartner = pttMsg.senderId == contactId ||
+                        com.visentastudio.fichat.domain.model.formatDisplayUid(pttMsg.senderId) ==
+                        com.visentastudio.fichat.domain.model.formatDisplayUid(contactId)
+                    if (isFromThisPartner) {
+                        val afterPrefix = pttMsg.content.removePrefix("PTT_FRAME:PRIVATE:")
+                        val audioFrame = afterPrefix.substringAfter(":", "")
+                        if (audioFrame.isNotBlank()) {
+                            intercomManager?.receiveAndPlayAudioChunk(audioFrame)
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -120,6 +271,21 @@ class PrivateChatViewModel(
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val encryptedMessageIds: StateFlow<Set<String>> = repository.getPrivateMessagesFlow(contactId)
+        .map { list ->
+            list.filter { msg ->
+                msg.type == MessageType.PRIVATE_ENCRYPTED && cryptoManager.isEncryptedPayload(msg.content)
+            }.map { it.id }.toSet()
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
+
+    val myPublicKey: StateFlow<String> = kotlinx.coroutines.flow.flow {
+        val key = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { cryptoManager.getMyPublicKeyBase64() }.getOrDefault("")
+        }
+        emit(key)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
 
     val userProfile: StateFlow<UserProfile> = repository.userProfileFlow
         .stateIn(
@@ -214,23 +380,27 @@ class PrivateChatViewModel(
                 isSelfDestruct = isSelfDestruct
             )
 
-            // Write to Cloud Firestore for long-distance internet delivery
-            val user = userProfile.value
-            val cloudMsg = MeshMessage(
-                id = sentMsg.id,
-                senderId = user.id,
-                senderName = user.name,
-                recipientId = contactId,
-                content = finalContent,
-                timestamp = sentMsg.timestamp,
-                type = MessageType.PRIVATE_ENCRYPTED,
-                replyToId = replyToMessage?.id,
-                replyToSenderName = replyToMessage?.senderName,
-                replyToContent = replyToMessage?.content,
-                isCloud = true,
-                isSelfDestruct = isSelfDestruct
-            )
-            cloudRepository.sendCloudMessage(cloudMsg)
+            // Deliver private text messages via Cloud RTDB only when partner is not directly connected over Bluetooth Mesh
+            if (!isPartnerConnectedOnMesh() && cloudRepository.isSignedIn) {
+                val user = userProfile.value.takeIf { it.id.isNotBlank() } ?: repository.userProfileFlow.first()
+                val cloudMsg = MeshMessage(
+                    id = sentMsg.id,
+                    senderId = user.id,
+                    senderName = user.name,
+                    recipientId = contactId,
+                    content = finalContent,
+                    timestamp = sentMsg.timestamp,
+                    type = MessageType.PRIVATE_ENCRYPTED,
+                    replyToId = replyToMessage?.id,
+                    replyToSenderName = replyToMessage?.senderName,
+                    replyToContent = replyToMessage?.content,
+                    isCloud = true,
+                    isSelfDestruct = isSelfDestruct,
+                    senderPhotoUrl = user.photoUrl?.takeIf { it.isNotBlank() } ?: cloudRepository.currentAuthPhotoUrl
+                )
+                cloudRepository.sendCloudMessage(cloudMsg)
+                onTypingChanged("")
+            }
         }
     }
 
@@ -263,19 +433,26 @@ class PrivateChatViewModel(
                 recipientId = contactId
             )
 
-            // Send via Cloud Firestore for instant internet delivery
-            val user = userProfile.value
-            val cloudMsg = MeshMessage(
-                id = sentMsg.id,
-                senderId = user.id,
-                senderName = user.name,
-                recipientId = contactId,
-                content = base64Image,
-                timestamp = sentMsg.timestamp,
-                type = MessageType.IMAGE_FILE,
-                isCloud = true
-            )
-            cloudRepository.sendCloudMessage(cloudMsg)
+            // Send via Cloud RTDB only for remote (non-Mesh) Pro users; offline Mesh images/files stay strictly local/Bluetooth
+            val isMeshConnected = isPartnerConnectedOnMesh()
+            val canUseCloud = !isMeshConnected &&
+                (isPremium.value || runCatching { repository.isPremiumFlow.first() }.getOrDefault(false)) &&
+                cloudRepository.isSignedIn
+            if (canUseCloud) {
+                val user = userProfile.value.takeIf { it.id.isNotBlank() } ?: repository.userProfileFlow.first()
+                val cloudMsg = MeshMessage(
+                    id = sentMsg.id,
+                    senderId = user.id,
+                    senderName = user.name,
+                    recipientId = contactId,
+                    content = base64Image,
+                    timestamp = sentMsg.timestamp,
+                    type = MessageType.IMAGE_FILE,
+                    isCloud = true,
+                    senderPhotoUrl = user.photoUrl?.takeIf { it.isNotBlank() } ?: cloudRepository.currentAuthPhotoUrl
+                )
+                cloudRepository.sendCloudMessage(cloudMsg)
+            }
         }
     }
 
@@ -285,10 +462,18 @@ class PrivateChatViewModel(
         }
     }
 
-    fun markAsSeen(messageId: String) {
+    fun markAsSeen(messageId: String, messageTimestamp: Long = 0L) {
         viewModelScope.launch {
             repository.markMessageAsSeen(messageId)
+            if (!isPartnerConnectedOnMesh() && cloudRepository.isSignedIn) {
+                cloudRepository.markPrivateRead(contactId, maxOf(System.currentTimeMillis(), messageTimestamp))
+            }
         }
+    }
+
+    fun markConversationReadOnline(latestIncomingTimestamp: Long) {
+        if (isPartnerConnectedOnMesh() || !cloudRepository.isSignedIn || latestIncomingTimestamp <= 0L) return
+        cloudRepository.markPrivateRead(contactId, maxOf(System.currentTimeMillis(), latestIncomingTimestamp))
     }
 
     fun deleteMessage(messageId: String) {
@@ -303,7 +488,11 @@ class PrivateChatViewModel(
 
     fun deleteMessageForEveryone(messageId: String) {
         viewModelScope.launch {
+            val isCloudMsg = messages.value.find { it.id == messageId }?.isCloud == true
             repository.deleteMessageForEveryone(messageId)
+            if (isCloudMsg) {
+                cloudRepository.deleteCloudMessage(messageId, isPrivate = true)
+            }
         }
     }
 
@@ -320,12 +509,13 @@ class PrivateChatViewModelFactory(
     private val contactId: String,
     private val contactName: String = "",
     private val voiceNoteManager: com.visentastudio.fichat.data.media.VoiceNoteManager? = null,
-    private val voiceNotePlayer: com.visentastudio.fichat.data.media.VoiceNotePlayer? = null
+    private val voiceNotePlayer: com.visentastudio.fichat.data.media.VoiceNotePlayer? = null,
+    private val intercomManager: com.visentastudio.fichat.data.media.BleIntercomManager? = null
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
         if (modelClass.isAssignableFrom(PrivateChatViewModel::class.java)) {
-            return PrivateChatViewModel(repository, cloudRepository, contactId, contactName, voiceNoteManager, voiceNotePlayer) as T
+            return PrivateChatViewModel(repository, cloudRepository, contactId, contactName, voiceNoteManager, voiceNotePlayer, intercomManager) as T
         }
         throw IllegalArgumentException("Unknown ViewModel class")
     }

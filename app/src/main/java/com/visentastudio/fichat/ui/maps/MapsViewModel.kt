@@ -6,6 +6,7 @@ import com.visentastudio.fichat.data.repository.CloudRepository
 import com.visentastudio.fichat.domain.model.MeshDevice
 import com.visentastudio.fichat.domain.model.MeshMessage
 import com.visentastudio.fichat.domain.model.MeshStatus
+import com.visentastudio.fichat.domain.model.MessageType
 import com.visentastudio.fichat.domain.repository.MeshRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -23,6 +24,12 @@ class MapsViewModel(
 
     val connectedDevices: StateFlow<List<MeshDevice>> = repository.connectedDevicesState
     val meshStatus: StateFlow<MeshStatus> = repository.meshStatusState
+
+    val localMessages: StateFlow<List<MeshMessage>> = repository.messagesFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = emptyList()
+    )
 
     val cloudUsers: StateFlow<List<MeshDevice>> = cloudRepository.getCloudUsersFlow().stateIn(
         scope = viewModelScope,
@@ -52,6 +59,37 @@ class MapsViewModel(
             if (user.id.isNotBlank()) {
                 cloudRepository.updateUserPresence(user.id, user.name, user.photoUrl, lat, lng)
             }
+        }
+    }
+
+    fun setShowOnMapEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.setShowOnMapEnabled(enabled)
+        }
+    }
+
+    fun shareCurrentLocation() {
+        viewModelScope.launch {
+            val loc = _userLocation.value
+            if (loc != null) {
+                repository.sendMessage(
+                    content = "LAT:${loc.latitude}|LON:${loc.longitude}",
+                    type = MessageType.LOCATION
+                )
+            } else {
+                repository.sendLocationMessage(null)
+            }
+        }
+    }
+
+    fun sendSosBeacon(lat: Double, lon: Double, batteryPercent: Int?) {
+        viewModelScope.launch {
+            val battPart = if (batteryPercent != null && batteryPercent in 0..100) "|BATTERY:$batteryPercent" else ""
+            repository.sendMessage(
+                content = "SOS|LAT:$lat|LON:$lon$battPart",
+                type = MessageType.SOS_BEACON,
+                isCriticalSos = true
+            )
         }
     }
 

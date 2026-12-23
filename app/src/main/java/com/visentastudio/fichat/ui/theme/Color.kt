@@ -49,7 +49,7 @@ val FiTextOnPrimary = Color(0xFFFFFFFF)
 // Dedicated iOS System Colors (Monochrome Gray & White Palette)
 val IosSystemBlue: Color
     @Composable get() = if (MaterialTheme.colorScheme.background.luminance() < 0.5f) {
-        Color(0xFF27272A)
+        Color(0xFF0A84FF)
     } else {
         Color(0xFF18181B)
     }

@@ -65,17 +65,24 @@ fun GuideScreen(
     onNavigateToArticleDetail: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val ts = com.visentastudio.fichat.ui.localization.LocalToolsStrings.current
     var selectedTabIndex by remember { mutableIntStateOf(0) }
-    val tabTitles = listOf("Offline Articles", "Outdoor Tools")
+    val tabTitles = listOf(ts.offlineArticlesTab, ts.outdoorToolsTab)
 
     var searchQuery by remember { mutableStateOf("") }
-    var selectedCategory by remember { mutableStateOf("All") }
+    var selectedCategoryKey by remember { mutableStateOf("All") }
 
-    val categories = listOf("All", "First Aid & SOS", "Navigation", "Mesh Tech", "Survival")
+    val categories = listOf(
+        "All" to ts.catAll,
+        "First Aid & SOS" to ts.catFirstAid,
+        "Navigation" to ts.catNavigation,
+        "Mesh Tech" to ts.catMeshTech,
+        "Survival" to ts.catSurvival
+    )
 
-    val filteredArticles = remember(searchQuery, selectedCategory) {
+    val filteredArticles = remember(searchQuery, selectedCategoryKey) {
         OfflineArticleProvider.articles.filter { article ->
-            val matchesCategory = selectedCategory == "All" || article.category.equals(selectedCategory, ignoreCase = true)
+            val matchesCategory = selectedCategoryKey == "All" || article.category.equals(selectedCategoryKey, ignoreCase = true)
             val matchesQuery = searchQuery.isEmpty() ||
                     article.title.contains(searchQuery, ignoreCase = true) ||
                     article.summary.contains(searchQuery, ignoreCase = true)
@@ -103,7 +110,7 @@ fun GuideScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "Guides & Tools",
+                text = ts.guidesAndToolsTitle,
                 style = FiTypography.headlineLarge,
                 fontWeight = FontWeight.Bold,
                 fontSize = 26.sp,
@@ -160,11 +167,11 @@ fun GuideScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(52.dp),
-                        placeholder = { Text("Cari artikel survival, P3K, navigasi...", fontSize = 13.sp, color = FiSecondaryText) },
+                        placeholder = { Text(ts.searchGuidesHint, fontSize = 13.sp, color = FiSecondaryText) },
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Default.Search,
-                                contentDescription = "Cari",
+                                contentDescription = ts.searchPlaceholder,
                                 tint = FiSecondaryText,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -185,14 +192,14 @@ fun GuideScreen(
                     LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        items(categories) { category ->
-                            val isSelected = selectedCategory == category
+                        items(categories) { (categoryKey, categoryLabel) ->
+                            val isSelected = selectedCategoryKey == categoryKey
                             FilterChip(
                                 selected = isSelected,
-                                onClick = { selectedCategory = category },
+                                onClick = { selectedCategoryKey = categoryKey },
                                 label = {
                                     Text(
-                                        text = category,
+                                        text = categoryLabel,
                                         fontSize = 12.sp,
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
                                     )
@@ -219,7 +226,7 @@ fun GuideScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "Tidak ada artikel yang cocok.",
+                                text = ts.noMatchingArticles,
                                 style = FiTypography.bodyMedium,
                                 color = FiSecondaryText
                             )
@@ -257,6 +264,14 @@ fun ArticleCardItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val tsCard = com.visentastudio.fichat.ui.localization.LocalToolsStrings.current
+    val categoryLabel = when (article.category) {
+        "First Aid" -> tsCard.catFirstAid
+        "Navigation" -> tsCard.catNavigation
+        "Mesh Tech" -> tsCard.catMeshTech
+        "Survival" -> tsCard.catSurvival
+        else -> article.category
+    }
     Surface(
         modifier = modifier
             .fillMaxWidth()
@@ -284,7 +299,7 @@ fun ArticleCardItem(
                         .padding(horizontal = 8.dp, vertical = 4.dp)
                 ) {
                     Text(
-                        text = article.category.uppercase(),
+                        text = categoryLabel.uppercase(),
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         color = if (article.isEmergency) Color(0xFFFF3B30) else IosSystemBlue
@@ -294,13 +309,13 @@ fun ArticleCardItem(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         imageVector = Icons.Default.Timer,
-                        contentDescription = "Estimasi Baca",
+                        contentDescription = tsCard.readTimeMinShort(article.readTimeMinutes),
                         tint = FiSecondaryText,
                         modifier = Modifier.size(14.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = "${article.readTimeMinutes} min baca",
+                        text = tsCard.readTimeMinShort(article.readTimeMinutes),
                         fontSize = 11.sp,
                         color = FiSecondaryText
                     )
@@ -335,14 +350,14 @@ fun ArticleCardItem(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Buka Panduan",
+                    text = tsCard.openGuide,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     color = IosSystemBlue
                 )
                 Icon(
                     imageVector = Icons.Default.ChevronRight,
-                    contentDescription = "Buka",
+                    contentDescription = tsCard.openGuide,
                     tint = IosSystemBlue,
                     modifier = Modifier.size(18.dp)
                 )

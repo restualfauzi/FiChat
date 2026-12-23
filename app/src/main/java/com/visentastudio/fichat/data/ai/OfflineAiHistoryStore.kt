@@ -46,13 +46,24 @@ class OfflineAiHistoryStore(private val context: Context) {
     }
 
     fun getPreferredBackend(): OfflineAiBackendChoice {
-        val raw = prefs.getString(KEY_BACKEND, OfflineAiBackendChoice.CPU.name)
-        return runCatching { OfflineAiBackendChoice.valueOf(raw ?: OfflineAiBackendChoice.CPU.name) }
-            .getOrDefault(OfflineAiBackendChoice.CPU)
+        val currentVersion = prefs.getInt(KEY_BACKEND_POLICY_VERSION, 1)
+        if (currentVersion < BACKEND_POLICY_VERSION) {
+            prefs.edit()
+                .putInt(KEY_BACKEND_POLICY_VERSION, BACKEND_POLICY_VERSION)
+                .putString(KEY_BACKEND, OfflineAiBackendChoice.GPU.name)
+                .apply()
+            return OfflineAiBackendChoice.GPU
+        }
+        val raw = prefs.getString(KEY_BACKEND, OfflineAiBackendChoice.GPU.name)
+        return runCatching { OfflineAiBackendChoice.valueOf(raw ?: OfflineAiBackendChoice.GPU.name) }
+            .getOrDefault(OfflineAiBackendChoice.GPU)
     }
 
     fun setPreferredBackend(choice: OfflineAiBackendChoice) {
-        prefs.edit().putString(KEY_BACKEND, choice.name).apply()
+        prefs.edit()
+            .putInt(KEY_BACKEND_POLICY_VERSION, BACKEND_POLICY_VERSION)
+            .putString(KEY_BACKEND, choice.name)
+            .apply()
     }
 
     fun loadSessions(): List<OfflineAiChatSession> {
@@ -183,6 +194,8 @@ class OfflineAiHistoryStore(private val context: Context) {
         private const val PREFS_NAME = "offline_ai_prefs"
         private const val KEY_LAST_MODEL_ID = "last_model_id"
         private const val KEY_BACKEND = "preferred_backend"
+        private const val KEY_BACKEND_POLICY_VERSION = "preferred_backend_policy_version"
+        private const val BACKEND_POLICY_VERSION = 2
         private const val LEGACY_HISTORY_FILE_NAME = "offline_ai_chat_history.json"
         private const val SESSIONS_FILE_NAME = "offline_ai_chat_sessions.json"
         private const val MAX_SAVED_MESSAGES_PER_SESSION = 80

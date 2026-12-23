@@ -84,7 +84,8 @@ class MainActivity : FragmentActivity() {
                         val user = authResult.user
                         val name = user?.displayName ?: account.displayName ?: "Google User"
                         val photo = user?.photoUrl?.toString() ?: account.photoUrl?.toString()
-                        Toast.makeText(this, "Signed in as $name", Toast.LENGTH_SHORT).show()
+                        val uiStrings = com.visentastudio.fichat.ui.localization.commonUiStringsFor(currentLanguageCode)
+                        Toast.makeText(this, uiStrings.signedInAs(name), Toast.LENGTH_SHORT).show()
                         lifecycleScope.launch {
                             UserPreferencesRepository(applicationContext).saveUserProfile(
                                 name = name,
@@ -95,12 +96,14 @@ class MainActivity : FragmentActivity() {
                         }
                     }
                     .addOnFailureListener { e ->
-                        Toast.makeText(this, "Firebase Auth failed: ${e.message}", Toast.LENGTH_SHORT).show()
+                        val uiStrings = com.visentastudio.fichat.ui.localization.commonUiStringsFor(currentLanguageCode)
+                        Toast.makeText(this, uiStrings.authFailed(e.message.orEmpty()), Toast.LENGTH_SHORT).show()
                     }
             }
         } catch (e: ApiException) {
             if (e.statusCode != GoogleSignInStatusCodes.SIGN_IN_CANCELLED) {
-                Toast.makeText(this, "Google Sign-In failed: ${e.message}", Toast.LENGTH_SHORT).show()
+                val uiStrings = com.visentastudio.fichat.ui.localization.commonUiStringsFor(currentLanguageCode)
+                Toast.makeText(this, uiStrings.googleSignInFailed(e.message.orEmpty()), Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -160,7 +163,16 @@ class MainActivity : FragmentActivity() {
         setContent {
             val darkModePref by profileViewModel.darkModePref.collectAsState()
             val appLanguage by profileViewModel.appLanguage.collectAsState()
+            currentLanguageCode = appLanguage
             val appStrings = remember(appLanguage) { appStringsFor(appLanguage) }
+            val commonUiStrings = remember(appLanguage) { com.visentastudio.fichat.ui.localization.commonUiStringsFor(appLanguage) }
+            val socialStrings = remember(appLanguage) { com.visentastudio.fichat.ui.localization.socialStringsFor(appLanguage) }
+            val socialExtraStrings = remember(appLanguage) { com.visentastudio.fichat.ui.localization.socialExtraStringsFor(appLanguage) }
+            val helpContentStrings = remember(appLanguage) { com.visentastudio.fichat.ui.localization.helpContentStringsFor(appLanguage) }
+            val toolsStrings = remember(appLanguage) { com.visentastudio.fichat.ui.localization.toolsStringsFor(appLanguage) }
+            val e2eeStrings = remember(appLanguage) { com.visentastudio.fichat.ui.localization.e2eeStringsFor(appLanguage) }
+            val mapExtraStrings = remember(appLanguage) { com.visentastudio.fichat.ui.localization.mapExtraStringsFor(appLanguage) }
+            val hikingStrings = remember(appLanguage) { com.visentastudio.fichat.ui.localization.hikingStringsFor(appLanguage) }
             val layoutDirection = if (LanguageManager.isRtl(appLanguage)) {
                 LayoutDirection.Rtl
             } else {
@@ -169,8 +181,8 @@ class MainActivity : FragmentActivity() {
 
             val isDarkTheme = when (darkModePref) {
                 "DARK" -> true
-                "LIGHT" -> false
-                else -> androidx.compose.foundation.isSystemInDarkTheme()
+                "SYSTEM" -> androidx.compose.foundation.isSystemInDarkTheme()
+                else -> false
             }
 
             val isAppLockEnabled by profileViewModel.isAppLockEnabled.collectAsState()
@@ -200,6 +212,14 @@ class MainActivity : FragmentActivity() {
             if (isUnlocked.value) {
                 CompositionLocalProvider(
                     LocalAppStrings provides appStrings,
+                    com.visentastudio.fichat.ui.localization.LocalCommonUiStrings provides commonUiStrings,
+                    com.visentastudio.fichat.ui.localization.LocalSocialStrings provides socialStrings,
+                    com.visentastudio.fichat.ui.localization.LocalSocialExtraStrings provides socialExtraStrings,
+                    com.visentastudio.fichat.ui.localization.LocalHelpContentStrings provides helpContentStrings,
+                    com.visentastudio.fichat.ui.localization.LocalToolsStrings provides toolsStrings,
+                    com.visentastudio.fichat.ui.localization.LocalE2eeStrings provides e2eeStrings,
+                    com.visentastudio.fichat.ui.localization.LocalMapExtraStrings provides mapExtraStrings,
+                    com.visentastudio.fichat.ui.localization.LocalHikingStrings provides hikingStrings,
                     LocalLayoutDirection provides layoutDirection
                 ) {
                 FiChatTheme(darkTheme = isDarkTheme) {
@@ -260,6 +280,7 @@ class MainActivity : FragmentActivity() {
                                 profileViewModel = profileViewModel,
                                 contactListViewModel = contactListViewModel,
                                 communityViewModel = communityViewModel,
+                                repository = repository,
                                 cloudRepository = cloudRepository,
                                 onGoogleSignIn = { launchGoogleSignIn() }
                             )
@@ -340,5 +361,10 @@ class MainActivity : FragmentActivity() {
             }
             startActivity(intent)
         } catch (_: Exception) {}
+    }
+
+    companion object {
+        @Volatile
+        var currentLanguageCode: String = LanguageManager.SYSTEM_CODE
     }
 }

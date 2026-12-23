@@ -58,6 +58,8 @@ fun ArticleDetailScreen(
             .fillMaxSize()
             .background(FiBackground)
     ) {
+        val ts = com.visentastudio.fichat.ui.localization.LocalToolsStrings.current
+        val appStrings = com.visentastudio.fichat.ui.localization.LocalAppStrings.current
         // Top App Bar
         Row(
             modifier = Modifier
@@ -69,12 +71,12 @@ fun ArticleDetailScreen(
             IconButton(onClick = onNavigateBack) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Kembali",
+                    contentDescription = appStrings.back,
                     tint = IosSystemBlue
                 )
             }
             Text(
-                text = "Offline Guide",
+                text = ts.offlineGuideTitle,
                 style = FiTypography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 fontSize = 17.sp,
@@ -90,7 +92,7 @@ fun ArticleDetailScreen(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center
             ) {
-                Text(text = "Article not found", color = FiSecondaryText)
+                Text(text = ts.articleNotFound, color = FiSecondaryText)
             }
         } else {
             Column(
@@ -132,13 +134,13 @@ fun ArticleDetailScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Default.OfflinePin,
-                            contentDescription = "Offline Ready",
+                            contentDescription = ts.availableOffline,
                             tint = Color(0xFF34C759),
                             modifier = Modifier.size(14.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "Tersedia Offline",
+                            text = ts.availableOffline,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color(0xFF34C759)
@@ -163,13 +165,13 @@ fun ArticleDetailScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         imageVector = Icons.Default.Timer,
-                        contentDescription = "Estimasi Baca",
+                        contentDescription = ts.readTimeFull(article.readTimeMinutes),
                         tint = FiSecondaryText,
                         modifier = Modifier.size(14.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = "Estimasi waktu baca ${article.readTimeMinutes} menit",
+                        text = ts.readTimeFull(article.readTimeMinutes),
                         fontSize = 12.sp,
                         color = FiSecondaryText
                     )
@@ -191,7 +193,7 @@ fun ArticleDetailScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Info,
-                            contentDescription = "Ringkasan",
+                            contentDescription = ts.summaryDesc,
                             tint = IosSystemBlue,
                             modifier = Modifier.size(20.dp)
                         )
@@ -269,7 +271,7 @@ fun ArticleDetailScreen(
                             Row(verticalAlignment = Alignment.Top) {
                                 Icon(
                                     imageVector = Icons.Default.Warning,
-                                    contentDescription = "Peringatan",
+                                    contentDescription = ts.warningDesc,
                                     tint = Color(0xFFFF9500),
                                     modifier = Modifier.size(18.dp)
                                 )

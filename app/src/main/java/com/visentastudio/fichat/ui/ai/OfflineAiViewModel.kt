@@ -5,12 +5,17 @@ import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.ai.edge.litertlm.Backend
+import com.google.ai.edge.litertlm.BackendType
 import com.google.ai.edge.litertlm.Contents
 import com.google.ai.edge.litertlm.Conversation
 import com.google.ai.edge.litertlm.ConversationConfig
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
+import com.google.ai.edge.litertlm.Message
+import com.google.ai.edge.litertlm.Modality
+import com.google.ai.edge.litertlm.ModelInfo
 import com.google.ai.edge.litertlm.SamplerConfig
+import com.google.ai.edge.litertlm.ThinkingConfig
 import com.visentastudio.fichat.data.ai.ModelDownloadProgress
 import com.visentastudio.fichat.data.ai.OfflineAiBackendChoice
 import com.visentastudio.fichat.data.ai.OfflineAiCatalogFetcher
@@ -46,7 +51,7 @@ data class OfflineAiUiState(
     val downloadedModelIds: Set<String> = emptySet(),
     val partialDownloadSizes: Map<String, Long> = emptyMap(),
     val activeModel: OfflineAiModel? = null,
-    val preferredBackend: OfflineAiBackendChoice = OfflineAiBackendChoice.CPU,
+    val preferredBackend: OfflineAiBackendChoice = OfflineAiBackendChoice.GPU,
     val activeBackend: OfflineAiBackendChoice? = null,
     val isRefreshingCatalog: Boolean = false,
     val isModelLoading: Boolean = false,
@@ -61,6 +66,25 @@ data class OfflineAiUiState(
     val infoNotice: String? = null
 )
 
+private data class ExecutionProfile(
+    val backend: OfflineAiBackendChoice,
+    val maxNumTokens: Int?,
+    val cpuThreads: Int? = null,
+    val useCacheDir: Boolean = true,
+    val label: String
+)
+
+private data class ModelCapabilities(
+    val maxContextTokens: Int = 2048,
+    val isDynamicContext: Boolean = true,
+    val supportsCpu: Boolean = true,
+    val supportsGpu: Boolean = true,
+    val supportsThinking: Boolean = false,
+    val isReasoningModel: Boolean = false,
+    val isQwen3: Boolean = false,
+    val supportsSpeculativeDecoding: Boolean = false
+)
+
 class OfflineAiViewModel(application: Application) : AndroidViewModel(application) {
 
     private val appContext = application.applicationContext
@@ -73,9 +97,14 @@ class OfflineAiViewModel(application: Application) : AndroidViewModel(applicatio
     private val engineScope = CoroutineScope(SupervisorJob() + engineExecutor.asCoroutineDispatcher())
     private val engineMutex = Mutex()
 
+    @Volatile
     private var engine: Engine? = null
+    @Volatile
     private var conversation: Conversation? = null
     private var loadedModelPath: String? = null
+    private var activeProfile: ExecutionProfile? = null
+    private var activeCapabilities: ModelCapabilities = ModelCapabilities()
+    private var activeGenerationJob: Job? = null
     private var downloadJob: Job? = null
 
     private val _uiState = MutableStateFlow(OfflineAiUiState())
@@ -105,10 +134,23 @@ class OfflineAiViewModel(application: Application) : AndroidViewModel(applicatio
             ?: initialCatalog.firstOrNull { downloaded.contains(it.id) }
 
         if (lastModel != null) {
-            loadModel(lastModel, preferredBackend)
+            _uiState.update { it.copy(activeModel = lastModel) }
         }
 
         refreshOnlineCatalog(userInitiated = false)
+    }
+
+    fun ensureModelLoaded() {
+        refreshStorageState()
+        val snapshot = _uiState.value
+        if (snapshot.isModelReady || snapshot.isModelLoading || snapshot.isGenerating) return
+        val targetModel = snapshot.activeModel
+            ?.takeIf { snapshot.downloadedModelIds.contains(it.id) }
+            ?: OfflineAiModelCatalog.findById(historyStore.getLastSelectedModelId(), snapshot.catalog)
+                ?.takeIf { snapshot.downloadedModelIds.contains(it.id) }
+            ?: snapshot.catalog.firstOrNull { snapshot.downloadedModelIds.contains(it.id) }
+            ?: return
+        loadModel(targetModel, snapshot.preferredBackend)
     }
 
     fun refreshOnlineCatalog(userInitiated: Boolean = true) {
@@ -171,7 +213,7 @@ class OfflineAiViewModel(application: Application) : AndroidViewModel(applicatio
 
             result.onSuccess {
                 historyStore.setLastSelectedModelId(model.id)
-                loadModel(model, _uiState.value.preferredBackend, forceReload = true)
+                loadModel(model, _uiState.value.preferredBackend, forceReload = true, clearCache = true)
             }.onFailure { err ->
                 if (err !is CancellationException) {
                     _uiState.update {
@@ -212,9 +254,13 @@ class OfflineAiViewModel(application: Application) : AndroidViewModel(applicatio
 
         engineScope.launch {
             engineMutex.withLock {
-                loadModelLocked(
+                val file = OfflineAiModelStorage.modelFile(appContext, model)
+                val caps = inspectModelCapabilities(file.absolutePath, model)
+                val profiles = buildExecutionLadder(model, backendChoice, caps)
+                loadWithProfilesLocked(
                     model = model,
-                    backendChoice = backendChoice,
+                    profiles = profiles,
+                    capabilities = caps,
                     forceReload = forceReload,
                     clearCache = clearCache
                 )
@@ -222,11 +268,140 @@ class OfflineAiViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    private suspend fun loadModelLocked(
+    private fun inspectModelCapabilities(modelPath: String, model: OfflineAiModel): ModelCapabilities {
+        val idAndName = "${model.id} ${model.name} ${model.fileName}".lowercase()
+        val isQwen3 = idAndName.contains("qwen3")
+        val looksLikeReasoningModel = isQwen3 ||
+            idAndName.contains("gemma4") ||
+            idAndName.contains("gemma-4") ||
+            idAndName.contains("deepseek-r1") ||
+            idAndName.contains("r1")
+
+        val file = File(modelPath)
+        if (!file.exists() || !file.isFile) {
+            return ModelCapabilities(
+                supportsGpu = model.supportsGpu,
+                isReasoningModel = looksLikeReasoningModel,
+                isQwen3 = isQwen3
+            )
+        }
+        return runCatching {
+            ModelInfo.from(modelPath).use { info ->
+                val rawMaxContext = runCatching { info.maxContextTokens() }.getOrDefault(2048)
+                val maxContext = if (rawMaxContext > 0) rawMaxContext else 2048
+                val isDynamic = runCatching { info.isDynamicContext() }.getOrDefault(true)
+                val supportedTextBackends = runCatching { info.supportedBackends(Modality.TEXT) }
+                    .getOrDefault(emptyList())
+                val supportsCpu = supportedTextBackends.isEmpty() || supportedTextBackends.contains(BackendType.CPU)
+                val supportsGpu = if (supportedTextBackends.isEmpty()) {
+                    model.supportsGpu
+                } else {
+                    supportedTextBackends.contains(BackendType.GPU)
+                }
+                val llmInfo = info as? ModelInfo.Llm
+                val nativeSupportsThinking = runCatching {
+                    llmInfo?.supportsThinking() == true
+                }.getOrDefault(false)
+                val supportsSpeculative = runCatching {
+                    llmInfo?.hasSpeculativeDecodingSupport() == true
+                }.getOrDefault(false)
+
+                ModelCapabilities(
+                    maxContextTokens = maxContext,
+                    isDynamicContext = isDynamic,
+                    supportsCpu = supportsCpu,
+                    supportsGpu = supportsGpu,
+                    supportsThinking = nativeSupportsThinking,
+                    isReasoningModel = nativeSupportsThinking || looksLikeReasoningModel,
+                    isQwen3 = isQwen3,
+                    supportsSpeculativeDecoding = supportsSpeculative
+                )
+            }
+        }.getOrElse { err ->
+            Log.w(TAG, "ModelInfo inspection failed for ${model.id}: ${err.message}")
+            ModelCapabilities(
+                maxContextTokens = 2048,
+                isDynamicContext = true,
+                supportsCpu = true,
+                supportsGpu = model.supportsGpu,
+                supportsThinking = false,
+                isReasoningModel = looksLikeReasoningModel,
+                isQwen3 = isQwen3,
+                supportsSpeculativeDecoding = false
+            )
+        }
+    }
+
+    private fun buildExecutionLadder(
         model: OfflineAiModel,
-        backendChoice: OfflineAiBackendChoice,
+        preferred: OfflineAiBackendChoice,
+        caps: ModelCapabilities
+    ): List<ExecutionProfile> {
+        // 1024 tokens keeps KV-cache compact (2x less memory bandwidth & VRAM than 2048),
+        // letting GPU succeed on more devices and speeding up both prefill & token decode.
+        // For static-KV models (!isDynamicContext), pass null to match compiled tensor shapes.
+        val fastTokens: Int? = if (caps.isDynamicContext) {
+            minOf(1024, caps.maxContextTokens).coerceAtLeast(512)
+        } else {
+            null
+        }
+        val cpuPerfThreads = Runtime.getRuntime().availableProcessors().coerceIn(4, 4)
+
+        val gpuProfiles = if (caps.supportsGpu && model.supportsGpu) {
+            listOf(
+                ExecutionProfile(
+                    backend = OfflineAiBackendChoice.GPU,
+                    maxNumTokens = fastTokens,
+                    useCacheDir = true,
+                    label = "GPU"
+                ),
+                ExecutionProfile(
+                    backend = OfflineAiBackendChoice.GPU,
+                    maxNumTokens = fastTokens,
+                    useCacheDir = false,
+                    label = "GPU (Hemat RAM)"
+                )
+            )
+        } else {
+            emptyList()
+        }
+
+        val cpuProfiles = if (caps.supportsCpu || gpuProfiles.isEmpty()) {
+            listOf(
+                ExecutionProfile(
+                    backend = OfflineAiBackendChoice.CPU,
+                    maxNumTokens = fastTokens,
+                    cpuThreads = cpuPerfThreads,
+                    useCacheDir = true,
+                    label = "CPU"
+                ),
+                ExecutionProfile(
+                    backend = OfflineAiBackendChoice.CPU,
+                    maxNumTokens = fastTokens,
+                    cpuThreads = 2,
+                    useCacheDir = false,
+                    label = "CPU (Hemat RAM)"
+                )
+            )
+        } else {
+            emptyList()
+        }
+
+        return if (preferred == OfflineAiBackendChoice.GPU && gpuProfiles.isNotEmpty()) {
+            gpuProfiles + cpuProfiles
+        } else {
+            cpuProfiles + gpuProfiles
+        }
+    }
+
+    private suspend fun loadWithProfilesLocked(
+        model: OfflineAiModel,
+        profiles: List<ExecutionProfile>,
+        capabilities: ModelCapabilities,
         forceReload: Boolean,
-        clearCache: Boolean
+        clearCache: Boolean,
+        silentNotice: String? = null,
+        waitForGenerationToFinish: Boolean = true
     ): Boolean {
         val file = OfflineAiModelStorage.modelFile(appContext, model)
         if (!file.exists() || !file.isFile || file.length() <= 0L) {
@@ -245,7 +420,7 @@ class OfflineAiViewModel(application: Application) : AndroidViewModel(applicatio
             return true
         }
 
-        releaseLocked()
+        releaseLocked(waitForGenerationToFinish = waitForGenerationToFinish)
         _uiState.update {
             it.copy(
                 activeModel = model,
@@ -256,92 +431,55 @@ class OfflineAiViewModel(application: Application) : AndroidViewModel(applicatio
             )
         }
 
-        val tryGpuFirst = backendChoice == OfflineAiBackendChoice.GPU && model.supportsGpu
-        val attemptOrder = if (tryGpuFirst) {
-            listOf(OfflineAiBackendChoice.GPU, OfflineAiBackendChoice.CPU)
-        } else {
-            listOf(OfflineAiBackendChoice.CPU)
+        if (clearCache) {
+            cleanStaleSidecarCaches(file)
         }
 
         var lastError: Throwable? = null
-        var fellBackFromGpu = false
+        val requestedBackend = profiles.firstOrNull()?.backend
 
-        for (candidateBackend in attemptOrder) {
-            val cacheDirFile = modelCacheDir(model.id, candidateBackend)
-            if (clearCache) {
-                runCatching { cacheDirFile.deleteRecursively() }
-            }
-
-            // Try with cacheDir first; if CPU fails on cached weights, retry once with cache wiped & disabled
-            val cacheAttempts = if (candidateBackend == OfflineAiBackendChoice.CPU) {
-                listOf(cacheDirFile.apply { mkdirs() }.absolutePath, null)
-            } else {
-                listOf(cacheDirFile.apply { mkdirs() }.absolutePath)
-            }
-
-            for ((attemptIdx, cachePath) in cacheAttempts.withIndex()) {
-                var candidateEngine: Engine? = null
-                try {
-                    if (attemptIdx > 0) {
-                        runCatching { cacheDirFile.deleteRecursively() }
-                    }
-                    val litertBackend = if (candidateBackend == OfflineAiBackendChoice.GPU) {
-                        Backend.GPU()
-                    } else {
-                        Backend.CPU()
-                    }
-                    val config = EngineConfig(
-                        modelPath = modelPath,
-                        backend = litertBackend,
-                        cacheDir = cachePath
-                    )
-                    val created = Engine(config)
-                    created.initialize()
-                    candidateEngine = created
-
-                    val createdConversation = createFreshConversation(created)
-                    engine = created
-                    conversation = createdConversation
-                    loadedModelPath = modelPath
-                    historyStore.setLastSelectedModelId(model.id)
-
-                    if (fellBackFromGpu) {
-                        historyStore.setPreferredBackend(OfflineAiBackendChoice.CPU)
-                    }
-
-                    _uiState.update {
-                        it.copy(
-                            activeModel = model,
-                            preferredBackend = if (fellBackFromGpu) OfflineAiBackendChoice.CPU else it.preferredBackend,
-                            activeBackend = candidateBackend,
-                            isModelLoading = false,
-                            isModelReady = true,
-                            infoNotice = if (fellBackFromGpu) {
-                                "GPU tidak tersedia di perangkat ini — berjalan di mode CPU"
-                            } else {
-                                null
-                            },
-                            errorMessage = null
-                        )
-                    }
-                    return true
-                } catch (e: CancellationException) {
-                    runCatching { candidateEngine?.close() }
-                    throw e
-                } catch (t: Throwable) {
-                    Log.w(TAG, "Init failed for ${model.id} on $candidateBackend (cache=$cachePath): ${t.message}", t)
-                    runCatching { candidateEngine?.close() }
-                    lastError = t
-                    if (candidateBackend == OfflineAiBackendChoice.GPU) {
-                        fellBackFromGpu = true
-                    }
+        for (profile in profiles) {
+            val loaded = tryInitializeProfileLocked(
+                model = model,
+                modelPath = modelPath,
+                profile = profile,
+                capabilities = capabilities,
+                clearCache = clearCache
+            )
+            if (loaded.isSuccess) {
+                val notice = silentNotice ?: if (requestedBackend != null && profile.backend != requestedBackend) {
+                    "Otomatis beralih ke mode ${profile.label} agar stabil di perangkat ini"
+                } else {
+                    null
                 }
+                if (requestedBackend != null && profile.backend != requestedBackend) {
+                    historyStore.setPreferredBackend(profile.backend)
+                }
+                _uiState.update {
+                    it.copy(
+                        activeModel = model,
+                        preferredBackend = if (requestedBackend != null && profile.backend != requestedBackend) {
+                            profile.backend
+                        } else {
+                            it.preferredBackend
+                        },
+                        activeBackend = profile.backend,
+                        isModelLoading = false,
+                        isModelReady = true,
+                        infoNotice = notice,
+                        errorMessage = null
+                    )
+                }
+                return true
+            } else {
+                lastError = loaded.exceptionOrNull()
             }
         }
 
         engine = null
         conversation = null
         loadedModelPath = null
+        activeProfile = null
         _uiState.update {
             it.copy(
                 activeModel = model,
@@ -352,6 +490,83 @@ class OfflineAiViewModel(application: Application) : AndroidViewModel(applicatio
             )
         }
         return false
+    }
+
+    private suspend fun tryInitializeProfileLocked(
+        model: OfflineAiModel,
+        modelPath: String,
+        profile: ExecutionProfile,
+        capabilities: ModelCapabilities,
+        clearCache: Boolean
+    ): Result<Unit> {
+        var candidateEngine: Engine? = null
+        return try {
+            val cachePath = if (profile.useCacheDir) {
+                val dir = modelCacheDir(model.id, profile.backend)
+                if (clearCache) {
+                    runCatching { dir.deleteRecursively() }
+                }
+                dir.mkdirs()
+                dir.absolutePath
+            } else {
+                // In LiteRT-LM, ":nocache" explicitly disables cache (null defaults to the model directory!)
+                ":nocache"
+            }
+
+            val litertBackend = if (profile.backend == OfflineAiBackendChoice.GPU) {
+                Backend.GPU()
+            } else if (profile.cpuThreads != null) {
+                Backend.CPU(threadCount = profile.cpuThreads)
+            } else {
+                Backend.CPU()
+            }
+
+            val config = EngineConfig(
+                modelPath = modelPath,
+                backend = litertBackend,
+                maxNumTokens = profile.maxNumTokens,
+                cacheDir = cachePath
+            )
+            val created = Engine(config)
+            created.initialize()
+            candidateEngine = created
+
+            val createdConversation = createFreshConversation(created, capabilities)
+            engine = created
+            conversation = createdConversation
+            loadedModelPath = modelPath
+            activeProfile = profile
+            activeCapabilities = capabilities
+            historyStore.setLastSelectedModelId(model.id)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            runCatching { candidateEngine?.close() }
+            throw e
+        } catch (t: Throwable) {
+            Log.w(
+                TAG,
+                "Init failed for ${model.id} with profile=${profile.label} (tokens=${profile.maxNumTokens}, cache=${profile.useCacheDir}): ${t.message}",
+                t
+            )
+            runCatching { candidateEngine?.close() }
+            System.gc()
+            delay(120)
+            Result.failure(t)
+        }
+    }
+
+    private fun cleanStaleSidecarCaches(modelFile: File) {
+        val parent = modelFile.parentFile ?: return
+        val baseName = modelFile.name
+        runCatching {
+            parent.listFiles()?.forEach { candidate ->
+                val name = candidate.name
+                val isModelOrPart = name.endsWith(".litertlm", ignoreCase = true) || name.endsWith(".part", ignoreCase = true)
+                if (!isModelOrPart && name.startsWith(baseName)) {
+                    candidate.deleteRecursively()
+                }
+            }
+        }
     }
 
     fun selectBackend(choice: OfflineAiBackendChoice) {
@@ -396,20 +611,33 @@ class OfflineAiViewModel(application: Application) : AndroidViewModel(applicatio
             )
         }
 
-        engineScope.launch {
-            var rawAccumulated = ""
+        activeGenerationJob = engineScope.launch {
+            val rawBuffer = StringBuilder()
+            val thoughtBuffer = StringBuilder()
             var finalError: Throwable? = null
             var wasCancelled = false
 
             try {
-                // Ensure engine & conversation are loaded before sending
-                if (conversation == null || engine == null || !_uiState.value.isModelReady) {
-                    val loaded = loadModelLocked(
-                        model = candidateModel,
-                        backendChoice = _uiState.value.preferredBackend,
-                        forceReload = true,
-                        clearCache = false
-                    )
+                val modelFile = OfflineAiModelStorage.modelFile(appContext, candidateModel)
+                val caps = if (loadedModelPath == modelFile.absolutePath && engine != null) {
+                    activeCapabilities
+                } else {
+                    inspectModelCapabilities(modelFile.absolutePath, candidateModel)
+                }
+                val fullLadder = buildExecutionLadder(candidateModel, _uiState.value.preferredBackend, caps)
+
+                // Ensure engine & conversation are loaded before first attempt
+                if (conversation == null || engine == null || !_uiState.value.isModelReady || loadedModelPath != modelFile.absolutePath) {
+                    val loaded = engineMutex.withLock {
+                        loadWithProfilesLocked(
+                            model = candidateModel,
+                            profiles = fullLadder,
+                            capabilities = caps,
+                            forceReload = true,
+                            clearCache = false,
+                            waitForGenerationToFinish = false
+                        )
+                    }
                     if (!loaded || conversation == null) {
                         finalError = IllegalStateException(
                             _uiState.value.errorMessage ?: "Model ${candidateModel.name} gagal dimuat."
@@ -418,32 +646,67 @@ class OfflineAiViewModel(application: Application) : AndroidViewModel(applicatio
                 }
 
                 if (finalError == null) {
-                    // Up to 2 automatic attempts:
-                    // Attempt 0: active conversation on current backend
-                    // Attempt 1 (if Attempt 0 threw before emitting visible text):
-                    //   - If GPU failed -> fall back to CPU cleanly and retry
-                    //   - If CPU failed -> reset conversation / reload engine cleanly and retry
-                    for (attempt in 0..1) {
-                        rawAccumulated = ""
+                    // Track profiles we've already tried during this turn so if invoke() fails
+                    // (e.g. "Failed to allocate tensors" / Status Code 13), we step cleanly down
+                    // to lower maxNumTokens, :nocache, or alternate backend (GPU <-> CPU) and retry!
+                    val triedProfiles = mutableSetOf<ExecutionProfile>()
+                    activeProfile?.let { triedProfiles.add(it) }
+
+                    var hasRetriedResetSameEngine = false
+                    var switchedFallbackProfile: ExecutionProfile? = null
+
+                    while (true) {
+                        rawBuffer.setLength(0)
+                        thoughtBuffer.setLength(0)
+                        var lastPublishedVisible = ""
+                        var lastUiPublishMs = 0L
                         try {
                             val activeConv = conversation
                                 ?: throw IllegalStateException("Sesi AI belum siap")
-                            val replies = activeConv.sendMessageAsync(text)
+                            // On Qwen3, appending /no_think guarantees instant direct replies even when
+                            // the .litertlm bundle lacks native ThinkingConfig channel metadata.
+                            val promptForModel = if (activeCapabilities.isQwen3 && !text.contains("/think") && !text.contains("/no_think")) {
+                                "$text\n/no_think"
+                            } else {
+                                text
+                            }
+                            val replies = if (activeCapabilities.isReasoningModel) {
+                                runCatching {
+                                    activeConv.sendMessageAsync(promptForModel, NO_THINK_EXTRA_CONTEXT)
+                                }.getOrElse {
+                                    activeConv.sendMessageAsync(promptForModel)
+                                }
+                            } else {
+                                activeConv.sendMessageAsync(promptForModel)
+                            }
                             replies.collect { chunk ->
                                 val chunkText = extractChunkText(chunk)
                                 if (chunkText.isNotEmpty()) {
-                                    rawAccumulated += chunkText
-                                    val visible = cleanModelOutput(rawAccumulated, isFinal = false)
-                                    _uiState.update { current ->
-                                        current.copy(
-                                            messages = current.messages.map { msg ->
-                                                if (msg.id == assistantMsgId) {
-                                                    msg.copy(content = visible, isStreaming = true)
-                                                } else {
-                                                    msg
-                                                }
+                                    rawBuffer.append(chunkText)
+                                    val nowMs = System.currentTimeMillis()
+                                    val shouldPublish = lastPublishedVisible.isEmpty() || (nowMs - lastUiPublishMs) >= STREAM_UI_THROTTLE_MS
+                                    if (shouldPublish) {
+                                        val visible = cleanModelOutput(rawBuffer.toString(), isFinal = false)
+                                        if (visible != lastPublishedVisible) {
+                                            lastPublishedVisible = visible
+                                            lastUiPublishMs = nowMs
+                                            _uiState.update { current ->
+                                                current.copy(
+                                                    messages = current.messages.map { msg ->
+                                                        if (msg.id == assistantMsgId) {
+                                                            msg.copy(content = visible, isStreaming = true)
+                                                        } else {
+                                                            msg
+                                                        }
+                                                    }
+                                                )
                                             }
-                                        )
+                                        }
+                                    }
+                                } else {
+                                    val channelText = extractChannelFallbackText(chunk)
+                                    if (channelText.isNotEmpty()) {
+                                        thoughtBuffer.append(channelText)
                                     }
                                 }
                             }
@@ -453,47 +716,83 @@ class OfflineAiViewModel(application: Application) : AndroidViewModel(applicatio
                             wasCancelled = true
                             throw e
                         } catch (t: Throwable) {
-                            Log.e(TAG, "Inference attempt $attempt failed on ${_uiState.value.activeBackend}: ${t.message}", t)
-                            val partialVisible = cleanModelOutput(rawAccumulated, isFinal = true)
+                            Log.e(
+                                TAG,
+                                "Inference failed on profile=${activeProfile?.label} (tokens=${activeProfile?.maxNumTokens}): ${t.message}",
+                                t
+                            )
+                            val partialVisible = cleanModelOutput(rawBuffer.toString(), isFinal = true)
                             if (partialVisible.isNotBlank()) {
-                                // Partial reply already streamed — keep it instead of throwing an error
                                 finalError = null
                                 break
                             }
                             finalError = t
 
-                            if (attempt == 0) {
-                                val currentBackend = _uiState.value.activeBackend
-                                if (currentBackend == OfflineAiBackendChoice.GPU) {
-                                    Log.w(TAG, "GPU inference failed; falling back to CPU and retrying automatically")
-                                    historyStore.setPreferredBackend(OfflineAiBackendChoice.CPU)
-                                    val cpuOk = loadModelLocked(
+                            val remainingProfiles = fullLadder.filterNot { it in triedProfiles }
+                            val shouldFallbackProfile = remainingProfiles.isNotEmpty() &&
+                                (isAllocationOrExecutorError(t) || activeProfile?.backend == OfflineAiBackendChoice.GPU)
+
+                            if (shouldFallbackProfile) {
+                                // Step to the next safer ExecutionProfile (lower maxNumTokens / :nocache / GPU<->CPU)
+                                val nextProfile = remainingProfiles.first()
+                                Log.w(
+                                    TAG,
+                                    "Executor/backend failure detected; switching to fallback profile ${nextProfile.label} (maxTokens=${nextProfile.maxNumTokens}, cache=${nextProfile.useCacheDir})"
+                                )
+                                val switched = engineMutex.withLock {
+                                    loadWithProfilesLocked(
                                         model = candidateModel,
-                                        backendChoice = OfflineAiBackendChoice.CPU,
+                                        profiles = remainingProfiles,
+                                        capabilities = caps,
                                         forceReload = true,
-                                        clearCache = true
+                                        clearCache = true,
+                                        silentNotice = "Menyesuaikan memori AI (${nextProfile.label})...",
+                                        waitForGenerationToFinish = false
                                     )
-                                    if (cpuOk) {
-                                        _uiState.update {
-                                            it.copy(
-                                                preferredBackend = OfflineAiBackendChoice.CPU,
-                                                infoNotice = "GPU gagal memproses chat — otomatis beralih ke mode CPU"
-                                            )
-                                        }
-                                        continue
-                                    } else {
-                                        break
-                                    }
-                                } else {
-                                    // Reset poisoned conversation or reload CPU engine with fresh cache
-                                    val recovered = recoverCpuConversationLocked(candidateModel)
-                                    if (recovered) {
-                                        continue
-                                    } else {
-                                        break
-                                    }
                                 }
+                                val chosen = activeProfile
+                                if (chosen != null) {
+                                    val chosenIdx = remainingProfiles.indexOf(chosen)
+                                    if (chosenIdx >= 0) {
+                                        triedProfiles.addAll(remainingProfiles.take(chosenIdx + 1))
+                                    } else {
+                                        triedProfiles.add(chosen)
+                                    }
+                                    switchedFallbackProfile = chosen
+                                } else {
+                                    triedProfiles.addAll(remainingProfiles)
+                                }
+                                if (switched && conversation != null) {
+                                    continue
+                                } else {
+                                    break
+                                }
+                            } else if (!hasRetriedResetSameEngine && engine != null) {
+                                // One clean conversation reset retry (handles context-full or stale conversation state)
+                                hasRetriedResetSameEngine = true
+                                val recreated = engineMutex.withLock {
+                                    val currentEngine = engine ?: return@withLock false
+                                    runCatching { conversation?.close() }
+                                    conversation = runCatching {
+                                        createFreshConversation(currentEngine, activeCapabilities)
+                                    }.getOrNull()
+                                    conversation != null
+                                }
+                                if (recreated) {
+                                    continue
+                                } else {
+                                    break
+                                }
+                            } else {
+                                break
                             }
+                        }
+                    }
+
+                    if (finalError == null && switchedFallbackProfile != null) {
+                        val label = switchedFallbackProfile.label
+                        _uiState.update {
+                            it.copy(infoNotice = "Berjalan di mode $label agar stabil di perangkat ini")
                         }
                     }
                 }
@@ -501,7 +800,13 @@ class OfflineAiViewModel(application: Application) : AndroidViewModel(applicatio
                 wasCancelled = true
                 throw e
             } finally {
-                val finalCleaned = cleanModelOutput(rawAccumulated, isFinal = true)
+                activeGenerationJob = null
+                val primaryCleaned = cleanModelOutput(rawBuffer.toString(), isFinal = true)
+                val finalCleaned = if (primaryCleaned.isNotBlank()) {
+                    primaryCleaned
+                } else {
+                    cleanModelOutput(thoughtBuffer.toString(), isFinal = true)
+                }
                 val resolvedError = when {
                     wasCancelled -> null
                     finalCleaned.isNotBlank() -> null
@@ -519,7 +824,7 @@ class OfflineAiViewModel(application: Application) : AndroidViewModel(applicatio
                     }
                     current.copy(
                         isGenerating = false,
-                        errorMessage = resolvedError ?: current.errorMessage,
+                        errorMessage = if (finalCleaned.isNotBlank() || wasCancelled) null else (resolvedError ?: current.errorMessage),
                         messages = updatedList
                     )
                 }
@@ -528,23 +833,22 @@ class OfflineAiViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    private suspend fun recoverCpuConversationLocked(model: OfflineAiModel): Boolean {
-        val currentEngine = engine
-        if (currentEngine != null) {
-            runCatching { conversation?.close() }
-            conversation = null
-            val fresh = runCatching { createFreshConversation(currentEngine) }.getOrNull()
-            if (fresh != null) {
-                conversation = fresh
-                return true
-            }
-        }
-        return loadModelLocked(
-            model = model,
-            backendChoice = OfflineAiBackendChoice.CPU,
-            forceReload = true,
-            clearCache = true
-        )
+    private fun isAllocationOrExecutorError(error: Throwable): Boolean {
+        val msg = error.message.orEmpty()
+        return error is OutOfMemoryError ||
+            msg.contains("allocate tensors", ignoreCase = true) ||
+            msg.contains("Failed to invoke", ignoreCase = true) ||
+            msg.contains("Status Code: 13", ignoreCase = true) ||
+            msg.contains("Status Code:", ignoreCase = true) ||
+            msg.contains("RESOURCE_EXHAUSTED", ignoreCase = true) ||
+            msg.contains("INTERNAL", ignoreCase = true) ||
+            msg.contains("FAILED_PRECONDITION", ignoreCase = true) ||
+            msg.contains("INVALID_ARGUMENT", ignoreCase = true) ||
+            msg.contains("OpenCL", ignoreCase = true) ||
+            msg.contains("Vulkan", ignoreCase = true) ||
+            msg.contains("delegate", ignoreCase = true) ||
+            msg.contains("GPU", ignoreCase = true) ||
+            msg.contains("compiled model", ignoreCase = true)
     }
 
     fun regenerateLastResponse() {
@@ -559,8 +863,9 @@ class OfflineAiViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun stopGenerating() {
-        engineScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             runCatching { conversation?.cancelProcess() }
+            activeGenerationJob?.cancel()
         }
     }
 
@@ -576,7 +881,7 @@ class OfflineAiViewModel(application: Application) : AndroidViewModel(applicatio
                     runCatching { conversation?.close() }
                     conversation = null
                     try {
-                        conversation = createFreshConversation(currentEngine)
+                        conversation = createFreshConversation(currentEngine, activeCapabilities)
                     } catch (e: Throwable) {
                         _uiState.update { it.copy(errorMessage = formatFriendlyError(e, it.activeModel?.name)) }
                     }
@@ -605,7 +910,7 @@ class OfflineAiViewModel(application: Application) : AndroidViewModel(applicatio
                     runCatching { conversation?.close() }
                     conversation = null
                     try {
-                        conversation = createFreshConversation(currentEngine)
+                        conversation = createFreshConversation(currentEngine, activeCapabilities)
                     } catch (e: Throwable) {
                         _uiState.update { it.copy(errorMessage = formatFriendlyError(e, it.activeModel?.name)) }
                     }
@@ -640,7 +945,9 @@ class OfflineAiViewModel(application: Application) : AndroidViewModel(applicatio
                 engineMutex.withLock {
                     val currentEngine = engine ?: return@withLock
                     runCatching { conversation?.close() }
-                    conversation = runCatching { createFreshConversation(currentEngine) }.getOrNull()
+                    conversation = runCatching {
+                        createFreshConversation(currentEngine, activeCapabilities)
+                    }.getOrNull()
                 }
             }
         }
@@ -689,45 +996,70 @@ class OfflineAiViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    private fun createFreshConversation(initializedEngine: Engine): Conversation {
+    private fun createFreshConversation(
+        initializedEngine: Engine,
+        caps: ModelCapabilities
+    ): Conversation {
+        val systemPrompt = Contents.of(
+            if (caps.isQwen3) {
+                "Reply concisely and directly in the user's language. /no_think"
+            } else {
+                "Reply concisely and directly in the user's language."
+            }
+        )
+        val fastSampler = SamplerConfig(
+            topK = 20,
+            topP = 0.85,
+            temperature = 0.4
+        )
         return try {
             initializedEngine.createConversation(
                 ConversationConfig(
-                    systemInstruction = Contents.of(
-                        "You are FiChat Assistance Offline, a concise, helpful on-device assistant running completely offline without internet. " +
-                            "Always respond clearly in the same language the user writes in."
-                    ),
-                    samplerConfig = SamplerConfig(
-                        topK = 40,
-                        topP = 0.95,
-                        temperature = 0.7
-                    )
+                    systemInstruction = systemPrompt,
+                    samplerConfig = fastSampler,
+                    extraContext = if (caps.isReasoningModel) NO_THINK_EXTRA_CONTEXT else emptyMap(),
+                    prefillPrefaceOnInit = false,
+                    maxOutputToken = MAX_OUTPUT_TOKENS,
+                    thinkingConfig = if (caps.supportsThinking) ThinkingConfig(false, 0) else null,
+                    enableSpeculativeDecoding = if (caps.supportsSpeculativeDecoding) true else null
                 )
             )
         } catch (t: Throwable) {
-            Log.w(TAG, "Custom ConversationConfig rejected (${t.message}); retrying with default ConversationConfig")
-            initializedEngine.createConversation(ConversationConfig())
+            Log.w(TAG, "Full ConversationConfig rejected (${t.message}); retrying with basic ConversationConfig")
+            try {
+                initializedEngine.createConversation(
+                    ConversationConfig(
+                        systemInstruction = systemPrompt,
+                        samplerConfig = fastSampler,
+                        extraContext = if (caps.isReasoningModel) NO_THINK_EXTRA_CONTEXT else emptyMap(),
+                        maxOutputToken = MAX_OUTPUT_TOKENS
+                    )
+                )
+            } catch (t2: Throwable) {
+                Log.w(TAG, "Basic ConversationConfig rejected (${t2.message}); retrying with default ConversationConfig")
+                initializedEngine.createConversation(ConversationConfig())
+            }
         }
     }
 
-    private fun extractChunkText(chunk: Any?): String {
+    private fun extractChunkText(chunk: Message?): String {
         if (chunk == null) return ""
-        val str = chunk.toString()
-        if (str.isBlank() && str != " " && str != "\n") return str
-        return str
+        return chunk.toString()
+    }
+
+    private fun extractChannelFallbackText(chunk: Message?): String {
+        if (chunk == null || chunk.channels.isEmpty()) return ""
+        return chunk.channels.values.joinToString("")
     }
 
     private fun cleanModelOutput(raw: String, isFinal: Boolean): String {
         if (raw.isEmpty()) return ""
-        // Strip completed Qwen3/DeepSeek <think>...</think> blocks
-        val withoutCompletedThink = raw.replace(Regex("<think>[\\s\\S]*?</think>\\s*"), "")
+        val withoutCompletedThink = THINK_BLOCK_REGEX.replace(raw, "")
         val cleaned = if (withoutCompletedThink.contains("<think>")) {
             val beforeThink = withoutCompletedThink.substringBefore("<think>").trim()
             if (beforeThink.isNotEmpty() || !isFinal) {
                 beforeThink
             } else {
-                // On completion, if the model spent the whole reply inside <think> without closing </think>,
-                // display the stripped text so the answer never vanishes.
                 withoutCompletedThink.replace("<think>", "").replace("</think>", "").trim()
             }
         } else {
@@ -741,7 +1073,7 @@ class OfflineAiViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     private fun modelCacheDir(modelId: String, backend: OfflineAiBackendChoice): File {
-        val safeId = modelId.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        val safeId = SAFE_CACHE_ID_REGEX.replace(modelId, "_")
         return File(appContext.cacheDir, "litertlm_cache/${safeId}_${backend.name.lowercase()}")
     }
 
@@ -749,8 +1081,10 @@ class OfflineAiViewModel(application: Application) : AndroidViewModel(applicatio
         val rawMsg = error?.message?.trim().orEmpty()
         val label = modelName ?: "model AI"
         return when {
+            rawMsg.contains("allocate tensors", ignoreCase = true) || rawMsg.contains("RESOURCE_EXHAUSTED", ignoreCase = true) ->
+                "Memori perangkat tidak cukup untuk alokasi tensor $label (atau file model rusak). Tutup aplikasi lain, atau hapus & unduh ulang $label di menu Pilih Model."
             error is OutOfMemoryError || rawMsg.contains("out of memory", ignoreCase = true) || rawMsg.contains("oom", ignoreCase = true) ->
-                "RAM tidak cukup untuk menjalankan $label. Coba tutup aplikasi lain atau pakai model Qwen3 0.6B."
+                "RAM tidak cukup untuk menjalankan $label. Tutup aplikasi lain atau pakai model Qwen3 0.6B."
             rawMsg.contains("OpenCL", ignoreCase = true) || rawMsg.contains("GPU", ignoreCase = true) ->
                 "GPU tidak mendukung $label. Tap Coba Lagi untuk beralih ke mode CPU."
             rawMsg.contains("corrupt", ignoreCase = true) || rawMsg.contains("invalid", ignoreCase = true) || rawMsg.contains("flatbuffer", ignoreCase = true) || rawMsg.contains("zip", ignoreCase = true) ->
@@ -762,17 +1096,20 @@ class OfflineAiViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    private suspend fun releaseLocked() {
+    private suspend fun releaseLocked(waitForGenerationToFinish: Boolean = true) {
         _uiState.update { it.copy(isModelReady = false, isModelLoading = false) }
-        while (_uiState.value.isGenerating) {
-            runCatching { conversation?.cancelProcess() }
-            delay(100)
+        if (waitForGenerationToFinish) {
+            while (_uiState.value.isGenerating) {
+                runCatching { conversation?.cancelProcess() }
+                delay(100)
+            }
         }
         runCatching { conversation?.close() }
         conversation = null
         runCatching { engine?.close() }
         engine = null
         loadedModelPath = null
+        activeProfile = null
         _uiState.update { it.copy(activeBackend = null, isModelReady = false) }
     }
 
@@ -786,5 +1123,10 @@ class OfflineAiViewModel(application: Application) : AndroidViewModel(applicatio
 
     companion object {
         private const val TAG = "OfflineAiViewModel"
+        private const val MAX_OUTPUT_TOKENS = 384
+        private const val STREAM_UI_THROTTLE_MS = 50L
+        private val NO_THINK_EXTRA_CONTEXT: Map<String, Any> = mapOf("enable_thinking" to false)
+        private val THINK_BLOCK_REGEX = Regex("<think>[\\s\\S]*?</think>\\s*")
+        private val SAFE_CACHE_ID_REGEX = Regex("[^a-zA-Z0-9._-]")
     }
 }

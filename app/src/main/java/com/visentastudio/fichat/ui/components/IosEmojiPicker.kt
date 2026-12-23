@@ -39,10 +39,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.visentastudio.fichat.ui.theme.FiBackground
 import com.visentastudio.fichat.ui.theme.FiBorder
 import com.visentastudio.fichat.ui.theme.FiPrimary
 import com.visentastudio.fichat.ui.theme.FiSecondaryText
 import com.visentastudio.fichat.ui.theme.FiSurface
+import com.visentastudio.fichat.ui.theme.FiSurfaceVariant
 import com.visentastudio.fichat.ui.theme.FiTypography
 
 data class EmojiCategory(
@@ -129,7 +131,7 @@ fun IosEmojiPicker(
             .fillMaxWidth()
             .height(290.dp)
             .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
-            .background(Color(0xFFF2F2F7)) // iOS standard background gray
+            .background(FiBackground)
     ) {
         // Drag Indicator Handle
         Box(
@@ -143,7 +145,7 @@ fun IosEmojiPicker(
                     .width(36.dp)
                     .height(4.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFFD1D1D6))
+                    .background(FiBorder)
             )
         }
 
@@ -164,7 +166,7 @@ fun IosEmojiPicker(
             )
         }
 
-        HorizontalDivider(color = Color(0xFFE5E5EA), thickness = 0.5.dp)
+        HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
 
         // Emoji Grid
         Box(
@@ -204,13 +206,13 @@ fun IosEmojiPicker(
             }
         }
 
-        HorizontalDivider(color = Color(0xFFE5E5EA), thickness = 0.5.dp)
+        HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
 
         // iOS Tab Bar + Backspace
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Color(0xFFF9F9FB))
+                .background(FiSurface)
                 .padding(horizontal = 10.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
@@ -227,7 +229,7 @@ fun IosEmojiPicker(
                         modifier = Modifier
                             .clip(CircleShape)
                             .background(
-                                if (isSelected) Color(0xFFE5E5EA) else Color.Transparent
+                                if (isSelected) FiSurfaceVariant else Color.Transparent
                             )
                             .clickable {
                                 selectedCategoryIndex = index
@@ -251,7 +253,7 @@ fun IosEmojiPicker(
                 modifier = Modifier
                     .size(36.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFFE5E5EA))
+                    .background(FiSurfaceVariant)
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Outlined.Backspace,

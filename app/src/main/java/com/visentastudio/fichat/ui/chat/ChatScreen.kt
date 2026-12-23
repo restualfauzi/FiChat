@@ -9,24 +9,44 @@ import android.content.Context
 import androidx.compose.ui.platform.LocalContext
 import com.visentastudio.fichat.data.local.entity.ContactEntity
 import com.visentastudio.fichat.data.security.CryptoManager
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import android.view.ViewGroup
+import android.view.WindowManager
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -37,18 +57,31 @@ import com.visentastudio.fichat.ui.components.formatDateHeader
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.automirrored.filled.Login
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.LockOpen
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import com.visentastudio.fichat.R
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -58,9 +91,11 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -83,6 +118,7 @@ import com.visentastudio.fichat.domain.model.MeshDevice
 import com.visentastudio.fichat.domain.model.MeshMessage
 import com.visentastudio.fichat.domain.model.MeshStatus
 import com.visentastudio.fichat.domain.model.MessageType
+import com.visentastudio.fichat.domain.model.formatDisplayUid
 import com.visentastudio.fichat.ui.components.bounceClick
 import com.visentastudio.fichat.ui.components.ChatInput
 import com.visentastudio.fichat.ui.components.UserAvatar
@@ -114,7 +150,12 @@ private data class DirectConversationItemData(
     val photoUrl: String? = null,
     val isPinned: Boolean = false,
     val hasUnread: Boolean = false,
-    val unreadCount: Int = 0
+    val unreadCount: Int = 0,
+    val lastMessageIsMine: Boolean = false,
+    val lastMessageSeen: Boolean = false,
+    val typingText: String? = null,
+    val hasE2eeKey: Boolean = false,
+    val isLastMessageEncrypted: Boolean = false
 )
 
 @Composable
@@ -127,18 +168,35 @@ fun ChatScreen(
     offlineAiReady: Boolean = false,
     offlineAiLanguage: String = "system",
     isPremium: Boolean = false,
-    onRequirePremium: (String?) -> Unit = {}
+    onRequirePremium: (String?) -> Unit = {},
+    onGoogleSignIn: () -> Unit = {}
 ) {
     val messages by viewModel.messages.collectAsState()
     val contacts by viewModel.contacts.collectAsState()
     val meshStatus by viewModel.meshStatus.collectAsState()
     val connectedDevices by viewModel.connectedDevices.collectAsState()
     val userProfile by viewModel.userProfile.collectAsState()
+    val cloudUsers by viewModel.cloudUsers.collectAsState()
+    val registeredUsers by viewModel.registeredUsers.collectAsState()
+    val cloudUserId by viewModel.cloudUserId.collectAsState()
+    val privateReadTimestamps by viewModel.privateReadTimestamps.collectAsState()
+    val publicTypingUsers by viewModel.publicTypingUsers.collectAsState()
+    val privateTypingUsers by viewModel.privateTypingUsers.collectAsState()
+    val isCloudSignedIn by viewModel.isCloudSignedIn.collectAsState()
+    val isCloudConnected by viewModel.isCloudConnected.collectAsState()
 
     var selectedTabIndex by remember { mutableIntStateOf(0) }
 
     val context = LocalContext.current
     val strings = LocalAppStrings.current
+    val cloudStrings = remember(offlineAiLanguage) {
+        cloudChatStringsFor(offlineAiLanguage)
+    }
+    val e2eeStrings = remember(offlineAiLanguage) {
+        com.visentastudio.fichat.ui.components.e2eeUiStringsFor(offlineAiLanguage)
+    }
+    val socialStrings = com.visentastudio.fichat.ui.localization.LocalSocialStrings.current
+    val socialExtraStrings = com.visentastudio.fichat.ui.localization.LocalSocialExtraStrings.current
     var myLocation by remember { mutableStateOf<android.location.Location?>(null) }
 
     LaunchedEffect(Unit) {
@@ -150,9 +208,119 @@ fun ChatScreen(
         } catch (_: SecurityException) {}
     }
 
-    val activeConnectedDevices = remember(connectedDevices) {
-        connectedDevices.filter { it.isConnected }
-            .sortedByDescending { it.lastSeen }
+    val activeConnectedDevices = remember(connectedDevices, cloudUsers, contacts, userProfile.id, cloudUserId) {
+        val currentUid = userProfile.id.trim()
+        val myCloudUid = cloudUserId.orEmpty().trim()
+        val currentShortUid = if (currentUid.isNotEmpty()) {
+            formatDisplayUid(currentUid).takeIf { it != "FC-00000000" }.orEmpty()
+        } else ""
+        val myCloudShortUid = if (myCloudUid.isNotEmpty()) {
+            formatDisplayUid(myCloudUid).takeIf { it != "FC-00000000" }.orEmpty()
+        } else ""
+        val currentPrefix = if (currentUid.length >= 8) currentUid.take(8) else ""
+        val myCloudPrefix = if (myCloudUid.length >= 8) myCloudUid.take(8) else ""
+        val genericNames = setOf("user", "fichat user", "cloud user", "google user", "unknown")
+
+        fun isMe(candidateId: String?): Boolean {
+            val clean = candidateId?.trim().orEmpty()
+            if (clean.isEmpty()) return false
+            if (currentUid.isNotEmpty() && clean == currentUid) return true
+            if (myCloudUid.isNotEmpty() && clean == myCloudUid) return true
+            val shortId = formatDisplayUid(clean)
+            if (shortId != "FC-00000000") {
+                if (currentShortUid.isNotEmpty() && shortId == currentShortUid) return true
+                if (myCloudShortUid.isNotEmpty() && shortId == myCloudShortUid) return true
+            }
+            if (clean.length >= 8) {
+                val cleanPrefix = clean.take(8)
+                if (currentPrefix.isNotEmpty() && cleanPrefix == currentPrefix) return true
+                if (myCloudPrefix.isNotEmpty() && cleanPrefix == myCloudPrefix) return true
+            }
+            return false
+        }
+
+        fun normalizeName(name: String): String = name.trim().lowercase(Locale.ROOT)
+
+        fun isSameUser(a: MeshDevice, b: MeshDevice): Boolean {
+            if (a.id.isNotBlank() && a.id == b.id) return true
+            val aShort = formatDisplayUid(a.id)
+            val bShort = formatDisplayUid(b.id)
+            if (aShort != "FC-00000000" && aShort == bShort) return true
+            if (a.id.length >= 8 && b.id.length >= 8 && a.id.take(8) == b.id.take(8)) return true
+            val aName = normalizeName(a.name)
+            val bName = normalizeName(b.name)
+            if (aName.length >= 3 && aName == bName && aName !in genericNames) return true
+            return false
+        }
+
+        fun findContactPhoto(device: MeshDevice): String? {
+            val shortId = formatDisplayUid(device.id)
+            return contacts.find { contact ->
+                contact.id == device.id ||
+                    (shortId != "FC-00000000" && formatDisplayUid(contact.id) == shortId) ||
+                    (contact.id.length >= 8 && device.id.length >= 8 && contact.id.take(8) == device.id.take(8))
+            }?.photoUrl?.takeIf { it.isNotBlank() }
+        }
+
+        val merged = mutableListOf<MeshDevice>()
+
+        // BLE Mesh connected peers first
+        connectedDevices
+            .filter { it.isConnected && !isMe(it.id) }
+            .forEach { meshDev ->
+                val resolvedPhoto = meshDev.photoUrl?.takeIf { it.isNotBlank() } ?: findContactPhoto(meshDev)
+                val normalized = meshDev.copy(
+                    isMesh = true,
+                    photoUrl = resolvedPhoto
+                )
+                val existingIdx = merged.indexOfFirst { isSameUser(it, normalized) }
+                if (existingIdx >= 0) {
+                    val existing = merged[existingIdx]
+                    merged[existingIdx] = existing.copy(
+                        isMesh = true,
+                        isCloud = existing.isCloud || normalized.isCloud,
+                        lastSeen = maxOf(existing.lastSeen, normalized.lastSeen),
+                        photoUrl = existing.photoUrl?.takeIf { it.isNotBlank() } ?: normalized.photoUrl,
+                        latitude = existing.latitude ?: normalized.latitude,
+                        longitude = existing.longitude ?: normalized.longitude
+                    )
+                } else {
+                    merged.add(normalized)
+                }
+            }
+
+        // Merge Cloud users
+        cloudUsers
+            .filter { it.isConnected && !isMe(it.id) }
+            .forEach { cloudDev ->
+                val resolvedPhoto = cloudDev.photoUrl?.takeIf { it.isNotBlank() } ?: findContactPhoto(cloudDev)
+                val normalized = cloudDev.copy(
+                    isCloud = true,
+                    photoUrl = resolvedPhoto
+                )
+                val existingIdx = merged.indexOfFirst { isSameUser(it, normalized) }
+                if (existingIdx >= 0) {
+                    val existing = merged[existingIdx]
+                    val existingNameIsGeneric = existing.name.isBlank() || normalizeName(existing.name) in genericNames
+                    val cloudNameIsBetter = normalized.name.isNotBlank() && normalizeName(normalized.name) !in genericNames
+                    merged[existingIdx] = existing.copy(
+                        name = if (existingNameIsGeneric && cloudNameIsBetter) normalized.name else existing.name,
+                        isMesh = existing.isMesh || normalized.isMesh,
+                        isCloud = true,
+                        lastSeen = maxOf(existing.lastSeen, normalized.lastSeen),
+                        photoUrl = existing.photoUrl?.takeIf { it.isNotBlank() } ?: normalized.photoUrl,
+                        latitude = existing.latitude ?: normalized.latitude,
+                        longitude = existing.longitude ?: normalized.longitude
+                    )
+                } else {
+                    merged.add(normalized)
+                }
+            }
+
+        merged.sortedWith(
+            compareByDescending<MeshDevice> { it.isConnected }
+                .thenByDescending { it.lastSeen }
+        )
     }
 
     val maxDisplayedActive = 10
@@ -209,25 +377,48 @@ fun ChatScreen(
     val cryptoManager = remember { CryptoManager() }
 
     // Derive Direct Conversations (Private Chats)
-    val directConversations = remember(messages, contacts, connectedDeviceIds, connectedDeviceMap, pinnedPartnerIds, userProfile.id, searchQuery, cryptoManager) {
-        val currentUid = userProfile.id
+    val directConversations = remember(messages, contacts, connectedDevices, connectedDeviceIds, connectedDeviceMap, cloudUsers, privateReadTimestamps, privateTypingUsers, pinnedPartnerIds, userProfile.id, cloudUserId, searchQuery, cryptoManager, socialStrings) {
+        val currentUid = userProfile.id.trim()
+        val myCloudUid = cloudUserId.orEmpty().trim()
+        val currentShortUid = if (currentUid.isNotEmpty()) formatDisplayUid(currentUid).takeIf { it != "FC-00000000" }.orEmpty() else ""
+        val myCloudShortUid = if (myCloudUid.isNotEmpty()) formatDisplayUid(myCloudUid).takeIf { it != "FC-00000000" }.orEmpty() else ""
+        val currentPrefix = if (currentUid.length >= 8) currentUid.take(8) else ""
+        val myCloudPrefix = if (myCloudUid.length >= 8) myCloudUid.take(8) else ""
+
+        fun idMatchesMe(candidateId: String?): Boolean {
+            val clean = candidateId?.trim().orEmpty()
+            if (clean.isEmpty()) return false
+            if (currentUid.isNotEmpty() && clean == currentUid) return true
+            if (myCloudUid.isNotEmpty() && clean == myCloudUid) return true
+            val shortId = formatDisplayUid(clean)
+            if (shortId != "FC-00000000") {
+                if (currentShortUid.isNotEmpty() && shortId == currentShortUid) return true
+                if (myCloudShortUid.isNotEmpty() && shortId == myCloudShortUid) return true
+            }
+            if (clean.length >= 8) {
+                val cleanPrefix = clean.take(8)
+                if (currentPrefix.isNotEmpty() && cleanPrefix == currentPrefix) return true
+                if (myCloudPrefix.isNotEmpty() && cleanPrefix == myCloudPrefix) return true
+            }
+            return false
+        }
 
         val privateMsgs = messages.filter { msg ->
             val isPrivate = !msg.recipientId.isNullOrBlank() || msg.type == MessageType.PRIVATE_ENCRYPTED
-            val isMine = currentUid.isNotBlank() && (msg.senderId == currentUid || msg.recipientId == currentUid)
+            val isMine = idMatchesMe(msg.senderId) || idMatchesMe(msg.recipientId)
             val isNotPtt = msg.type != MessageType.WALKIE_TALKIE && !msg.content.startsWith("PTT_FRAME:")
             isPrivate && isMine && isNotPtt
         }
 
         val groupedByPartner = privateMsgs.groupBy { msg ->
-            val senderIsMe = msg.senderId == currentUid
+            val senderIsMe = idMatchesMe(msg.senderId)
             if (senderIsMe) msg.recipientId ?: "" else msg.senderId
-        }.filterKeys { it.isNotBlank() && it != currentUid }
+        }.filterKeys { it.isNotBlank() && !idMatchesMe(it) }
 
         val allPartnerIds = (contacts.map { it.id } + groupedByPartner.keys).toSet()
 
         allPartnerIds.mapNotNull { partnerId ->
-            if (partnerId.isBlank() || (currentUid.isNotBlank() && partnerId == currentUid)) return@mapNotNull null
+            if (partnerId.isBlank() || idMatchesMe(partnerId)) return@mapNotNull null
             val contact = contacts.find { it.id == partnerId }
             val partnerMsgs = groupedByPartner[partnerId] ?: emptyList()
             val isPinned = pinnedPartnerIds.contains(partnerId)
@@ -236,7 +427,7 @@ fun ChatScreen(
             if (partnerMsgs.isEmpty() && !isPinned) return@mapNotNull null
 
             val rawLastMsg = partnerMsgs.lastOrNull()
-            val unreadMsgs = partnerMsgs.filter { it.senderId == partnerId && it.seenTimestamp == null }
+            val unreadMsgs = partnerMsgs.filter { !idMatchesMe(it.senderId) && it.seenTimestamp == null }
             val hasUnread = unreadMsgs.isNotEmpty()
             val unreadCount = unreadMsgs.size
 
@@ -260,7 +451,7 @@ fun ChatScreen(
                 ?.takeIf { it.isNotBlank() }
                 ?: partnerDevice?.name?.takeIf { it.isNotBlank() }
                 ?: msgFromPartner?.senderName?.takeIf { it.isNotBlank() }
-                ?: rawLastMsg?.takeIf { it.senderId != currentUid && it.senderName.isNotBlank() }?.senderName
+                ?: rawLastMsg?.takeIf { !idMatchesMe(it.senderId) && it.senderName.isNotBlank() }?.senderName
                 ?: "User ${partnerId.take(8)}"
             
             val partnerUsername = contact?.username?.takeIf { it.isNotBlank() } 
@@ -275,16 +466,41 @@ fun ChatScreen(
                 if (!matches) return@mapNotNull null
             }
 
+            val cloudPartner = cloudUsers.find { dev ->
+                isDeviceMatchingPartner(dev, partnerId, contact?.name ?: "", contact)
+            }
+            val resolvedPhotoUrl = contact?.photoUrl?.takeIf { it.isNotBlank() }
+                ?: partnerDevice?.photoUrl?.takeIf { it.isNotBlank() }
+                ?: cloudPartner?.photoUrl?.takeIf { it.isNotBlank() }
+                ?: partnerMsgs.firstOrNull { !it.senderPhotoUrl.isNullOrBlank() && !idMatchesMe(it.senderId) }?.senderPhotoUrl
+
+            val safePartnerId = partnerId.trim().replace(Regex("[.#$\\[\\]/]"), "_")
+            val partnerReadTs = privateReadTimestamps[safePartnerId] ?: privateReadTimestamps[partnerId] ?: 0L
+            val lastMessageIsMine = rawLastMsg != null && idMatchesMe(rawLastMsg.senderId)
+            val lastMessageSeen = lastMessageIsMine && (
+                rawLastMsg!!.seenTimestamp != null ||
+                    (partnerReadTs > 0L && rawLastMsg.timestamp <= partnerReadTs)
+                )
+
+            val typingName = privateTypingUsers[safePartnerId] ?: privateTypingUsers[partnerId]
+            val typingText = typingName?.takeIf { it.isNotBlank() }?.let { socialStrings.typingOne(partnerName) }
+
             DirectConversationItemData(
                 partnerId = partnerId,
                 partnerName = partnerName,
                 partnerUsername = partnerUsername,
                 lastMessage = lastMsg,
                 isConnected = isConnected,
-                photoUrl = contact?.photoUrl,
+                photoUrl = resolvedPhotoUrl,
                 isPinned = isPinned,
                 hasUnread = hasUnread,
-                unreadCount = unreadCount
+                unreadCount = unreadCount,
+                lastMessageIsMine = lastMessageIsMine,
+                lastMessageSeen = lastMessageSeen,
+                typingText = typingText,
+                hasE2eeKey = !contact?.publicKey.isNullOrBlank(),
+                isLastMessageEncrypted = rawLastMsg?.type == MessageType.PRIVATE_ENCRYPTED &&
+                    rawLastMsg.content.startsWith("E2E1:")
             )
         }.sortedWith(
             compareByDescending<DirectConversationItemData> { it.isPinned }
@@ -292,6 +508,27 @@ fun ChatScreen(
         )
     }
 
+    val filteredRegisteredUsers = remember(registeredUsers, searchQuery, userProfile.id, cloudUserId) {
+        if (searchQuery.isBlank()) {
+            emptyList()
+        } else {
+            val eligible = registeredUsers.filter { user ->
+                user.uid.isNotBlank() &&
+                    user.uid != userProfile.id &&
+                    (cloudUserId.isNullOrBlank() || user.uid != cloudUserId)
+            }
+            com.visentastudio.fichat.domain.model.filterAndRankRegisteredUsers(eligible, searchQuery)
+        }
+    }
+
+    val resolveUserAvatar: (String, String, String?) -> String? = remember(cloudUsers, contacts, connectedDevices) {
+        { uid, name, primary ->
+            primary?.takeIf { it.isNotBlank() }
+                ?: contacts.find { it.id == uid }?.photoUrl?.takeIf { it.isNotBlank() }
+                ?: cloudUsers.find { it.id == uid || (name.isNotBlank() && it.name.equals(name, ignoreCase = true)) }?.photoUrl?.takeIf { it.isNotBlank() }
+                ?: connectedDevices.find { it.id == uid }?.photoUrl?.takeIf { it.isNotBlank() }
+        }
+    }
 
     var isRefreshing by remember { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
@@ -363,10 +600,10 @@ fun ChatScreen(
                     modifier = Modifier.testTag("open_contact_list_button")
                 ) {
                     Icon(
-                        painter = painterResource(id = R.drawable.message),
+                        painter = painterResource(id = R.drawable.ic_new_chat),
                         contentDescription = strings.dmAndContactsTitle,
                         tint = FiPrimary,
-                        modifier = Modifier.size(24.dp)
+                        modifier = Modifier.size(23.dp)
                     )
                 }
             }
@@ -383,8 +620,17 @@ fun ChatScreen(
                 onValueChange = { searchQuery = it },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp),
-                placeholder = { Text(strings.searchContactsHint, fontSize = 13.sp, color = FiSecondaryText) },
+                    .height(50.dp)
+                    .testTag("chats_search_input"),
+                placeholder = {
+                    Text(
+                        socialExtraStrings.searchUsersHint,
+                        fontSize = 13.sp,
+                        color = FiSecondaryText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
                 leadingIcon = {
                     Icon(
                         imageVector = Icons.Default.Search,
@@ -393,6 +639,21 @@ fun ChatScreen(
                         modifier = Modifier.size(20.dp)
                     )
                 },
+                trailingIcon = if (searchQuery.isNotEmpty()) {
+                    {
+                        IconButton(
+                            onClick = { searchQuery = "" },
+                            modifier = Modifier.testTag("clear_chats_search_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = socialExtraStrings.clearSearchDesc,
+                                tint = FiSecondaryText,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                } else null,
                 shape = RoundedCornerShape(12.dp),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedContainerColor = FiSurface,
@@ -484,8 +745,13 @@ fun ChatScreen(
 
             // 1. PINNED HERO CARD: GLOBAL CHAT BAR (Conditional on tab)
             item {
+                val isCloudTab = selectedTabIndex == 1
+                val cloudEmerald = Color(0xFF10B981)
+                val cloudAmber = Color(0xFFF59E0B)
+                val latestTabMessage = if (isCloudTab) latestCloudMessage else latestOfflineMessage
+
                 Text(
-                    text = if (selectedTabIndex == 0) strings.publicMeshTab.uppercase() else strings.cloudGlobalTab.uppercase(),
+                    text = if (!isCloudTab) strings.publicMeshTab.uppercase() else strings.cloudGlobalTab.uppercase(),
                     style = FiTypography.labelSmall,
                     fontWeight = FontWeight.Bold,
                     color = FiSecondaryText,
@@ -497,36 +763,78 @@ fun ChatScreen(
                         .fillMaxWidth()
                         .shadow(2.dp, RoundedCornerShape(20.dp))
                         .clip(RoundedCornerShape(20.dp))
-                        .clickable { 
-                            if (selectedTabIndex == 0) showGlobalChatRoom = true else showGlobalCloudChatRoom = true 
-                        },
+                        .clickable {
+                            if (!isCloudTab) {
+                                showGlobalChatRoom = true
+                            } else if (isPremium) {
+                                showGlobalCloudChatRoom = true
+                            } else {
+                                onRequirePremium(socialStrings.cloudProOnlyDesc)
+                            }
+                        }
+                        .testTag(if (isCloudTab) "cloud_global_chat_card" else "mesh_global_chat_card"),
                     color = FiSurface
                 ) {
                     Row(
-                        modifier = Modifier.padding(16.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // Global Chat Icon
-                        Icon(
-                            painter = painterResource(id = R.drawable.messages),
-                            contentDescription = strings.chatsTitle,
-                            tint = if (selectedTabIndex == 0) FiPrimary else Color(0xFF34C759),
-                            modifier = Modifier.size(28.dp)
-                        )
+                        // Clean Icon without background box
+                        Box(
+                            modifier = Modifier.size(34.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            val iconTint = when {
+                                !isCloudTab -> IosSystemBlue
+                                !isCloudSignedIn -> cloudAmber
+                                else -> cloudEmerald
+                            }
+                            if (!isCloudTab) {
+                                Icon(
+                                    painter = painterResource(id = R.drawable.messages),
+                                    contentDescription = strings.publicMeshTab,
+                                    tint = IosSystemBlue,
+                                    modifier = Modifier.size(28.dp)
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = if (isCloudSignedIn) Icons.Default.Public else Icons.Default.CloudOff,
+                                    contentDescription = strings.cloudGlobalTab,
+                                    tint = iconTint,
+                                    modifier = Modifier.size(28.dp)
+                                )
+                            }
+                            if (isCloudTab && isCloudSignedIn) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .align(Alignment.BottomEnd)
+                                        .clip(CircleShape)
+                                        .background(if (isCloudConnected) cloudEmerald else cloudAmber)
+                                        .border(1.5.dp, FiSurface, CircleShape)
+                                )
+                            }
+                        }
 
-                        Spacer(modifier = Modifier.width(14.dp))
+                        Spacer(modifier = Modifier.width(12.dp))
 
                         Column(modifier = Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
                                 Text(
-                                    text = if (selectedTabIndex == 0) strings.publicMeshTab else strings.cloudGlobalTab,
+                                    text = if (!isCloudTab) strings.publicMeshTab else strings.cloudGlobalTab,
                                     style = FiTypography.titleMedium,
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 16.sp,
-                                    color = FiPrimary
+                                    fontSize = 15.sp,
+                                    color = FiPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
                                 )
-                                if (selectedTabIndex == 0) {
-                                    Spacer(modifier = Modifier.width(6.dp))
+
+                                if (!isCloudTab) {
                                     Box(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(6.dp))
@@ -537,7 +845,43 @@ fun ChatScreen(
                                             text = "$activeMeshCount ${strings.active}",
                                             fontSize = 10.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = IosSystemBlue
+                                            color = IosSystemBlue,
+                                            maxLines = 1
+                                        )
+                                    }
+                                    com.visentastudio.fichat.ui.components.OfflineMeshBadge(
+                                        label = e2eeStrings.badgeLocalNoCloud,
+                                        tint = com.visentastudio.fichat.ui.theme.MeshCobalt
+                                    )
+                                } else if (!isPremium) {
+                                    com.visentastudio.fichat.ui.subscription.PremiumLockBadge(
+                                        label = "PRO",
+                                        compact = true
+                                    )
+                                } else {
+                                    val pillColor = when {
+                                        !isCloudSignedIn -> cloudAmber
+                                        isCloudConnected -> cloudEmerald
+                                        else -> FiSecondaryText
+                                    }
+                                    val pillText = when {
+                                        !isCloudSignedIn -> cloudStrings.loginRequired
+                                        isCloudConnected && cloudUsers.isNotEmpty() -> cloudStrings.onlineWithCount(cloudUsers.size)
+                                        isCloudConnected -> cloudStrings.onlineLabel
+                                        else -> cloudStrings.connectingShort
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(pillColor.copy(alpha = 0.13f))
+                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    ) {
+                                        Text(
+                                            text = pillText,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = pillColor,
+                                            maxLines = 1
                                         )
                                     }
                                 }
@@ -545,22 +889,24 @@ fun ChatScreen(
 
                             Spacer(modifier = Modifier.height(3.dp))
 
+                            val cloudCardTyping = isCloudTab && isCloudSignedIn && publicTypingUsers.isNotEmpty()
                             Text(
-                                text = if (selectedTabIndex == 0) {
-                                    if (latestOfflineMessage != null) {
-                                        "${latestOfflineMessage.senderName}: ${formatConversationPreview(latestOfflineMessage)}"
-                                    } else {
+                                text = when {
+                                    isCloudTab && !isPremium ->
+                                        socialStrings.cloudProOnlyTitle
+                                    isCloudTab && !isCloudSignedIn ->
+                                        cloudStrings.cardSignInSubtitle
+                                    cloudCardTyping ->
+                                        if (publicTypingUsers.size == 1) socialStrings.typingOne(publicTypingUsers.first())
+                                        else socialStrings.typingMultiple(publicTypingUsers.size)
+                                    latestTabMessage != null ->
+                                        "${latestTabMessage.senderName}: ${formatConversationPreview(latestTabMessage, com.visentastudio.fichat.ui.localization.LocalToolsStrings.current)}"
+                                    else ->
                                         strings.noMessagesSubtitle
-                                    }
-                                } else {
-                                    if (latestCloudMessage != null) {
-                                        "${latestCloudMessage.senderName}: ${formatConversationPreview(latestCloudMessage)}"
-                                    } else {
-                                        strings.noMessagesSubtitle
-                                    }
                                 },
                                 style = FiTypography.bodySmall,
-                                color = FiSecondaryText,
+                                color = if (cloudCardTyping) IosSystemBlue else FiSecondaryText,
+                                fontWeight = if (cloudCardTyping) FontWeight.SemiBold else FontWeight.Normal,
                                 fontSize = 12.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -569,12 +915,28 @@ fun ChatScreen(
 
                         Spacer(modifier = Modifier.width(8.dp))
 
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
-                            contentDescription = strings.openChat,
-                            tint = FiSecondaryText.copy(alpha = 0.5f),
-                            modifier = Modifier.size(16.dp)
-                        )
+                        Column(
+                            horizontalAlignment = Alignment.End,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            if (latestTabMessage != null && latestTabMessage.timestamp > 0L) {
+                                val formattedTime = remember(latestTabMessage.timestamp) {
+                                    SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(latestTabMessage.timestamp))
+                                }
+                                Text(
+                                    text = formattedTime,
+                                    fontSize = 10.sp,
+                                    color = FiSecondaryText.copy(alpha = 0.75f),
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
+                                contentDescription = strings.openChat,
+                                tint = FiSecondaryText.copy(alpha = 0.5f),
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -708,7 +1070,7 @@ fun ChatScreen(
                                     Spacer(modifier = Modifier.height(6.dp))
 
                                     Text(
-                                        text = "View All",
+                                        text = com.visentastudio.fichat.ui.localization.LocalToolsStrings.current.viewAll,
                                         style = FiTypography.bodySmall,
                                         fontWeight = FontWeight.SemiBold,
                                         fontSize = 11.sp,
@@ -720,6 +1082,26 @@ fun ChatScreen(
                             }
                         }
                     }
+                }
+            }
+
+            // 3.5. REGISTERED ACCOUNTS SEARCH RESULTS (while searching on Chats tab)
+            if (searchQuery.isNotBlank()) {
+                item(key = "chats_registered_user_search") {
+                    com.visentastudio.fichat.ui.components.RegisteredAccountsSection(
+                        users = filteredRegisteredUsers,
+                        isCloudSignedIn = isCloudSignedIn,
+                        searchQuery = searchQuery,
+                        resolveAvatar = resolveUserAvatar,
+                        onStartChat = { user ->
+                            viewModel.ensureContactSaved(user) { uid, name ->
+                                onNavigateToPrivateChat(uid, name)
+                            }
+                        },
+                        onSignInClick = onGoogleSignIn,
+                        onAddByIdClick = onNavigateToContactList,
+                        maxVisible = 15
+                    )
                 }
             }
 
@@ -852,7 +1234,7 @@ fun ChatScreen(
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Lock,
-                        contentDescription = "End-to-End Encrypted",
+                        contentDescription = com.visentastudio.fichat.ui.localization.LocalE2eeStrings.current.bannerVerifiedTitle,
                         tint = FiSecondaryText.copy(alpha = 0.65f),
                         modifier = Modifier.size(13.dp)
                     )
@@ -880,7 +1262,11 @@ fun ChatScreen(
             onDismissRequest = { showGlobalChatRoom = false },
             onNavigateToPrivateChat = onNavigateToPrivateChat,
             isPremium = isPremium,
-            onRequirePremium = onRequirePremium
+            onRequirePremium = onRequirePremium,
+            onGoogleSignIn = onGoogleSignIn,
+            myLocation = myLocation,
+            cloudStrings = cloudStrings,
+            e2eeStrings = e2eeStrings
         )
     }
 
@@ -890,12 +1276,15 @@ fun ChatScreen(
             viewModel = viewModel,
             publicMessages = filteredCloudMessages,
             userProfileId = userProfile.id,
-            connectedCount = -1,
+            connectedCount = cloudUsers.size,
             onDismissRequest = { showGlobalCloudChatRoom = false },
             isCloud = true,
             onNavigateToPrivateChat = onNavigateToPrivateChat,
             isPremium = isPremium,
-            onRequirePremium = onRequirePremium
+            onRequirePremium = onRequirePremium,
+            onGoogleSignIn = onGoogleSignIn,
+            myLocation = myLocation,
+            cloudStrings = cloudStrings
         )
     }
 
@@ -979,6 +1368,13 @@ private fun ActiveMeshNodeItem(
         if (device.name.isNotBlank()) device.name else "User_${device.id.takeLast(4)}"
     }
 
+    val isCloudOnly = device.isCloud && !device.isMesh
+    val statusDotColor = when {
+        !device.isConnected -> Color(0xFF8E8E93)
+        isCloudOnly -> IosSystemBlue
+        else -> Color(0xFF34C759)
+    }
+
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
@@ -993,7 +1389,7 @@ private fun ActiveMeshNodeItem(
                 modifier = Modifier.size(52.dp),
                 fontSize = 18.sp
             )
-            // Realtime Status Dot: Green if active connected, Grey if offline
+            // Realtime Status Dot: Green for BLE Mesh, Blue for Cloud-only, Grey if offline
             Box(
                 modifier = Modifier
                     .size(14.dp)
@@ -1001,7 +1397,7 @@ private fun ActiveMeshNodeItem(
                     .background(FiSurface)
                     .padding(2.dp)
                     .clip(CircleShape)
-                    .background(if (device.isConnected) Color(0xFF34C759) else Color(0xFF8E8E93))
+                    .background(statusDotColor)
                     .align(Alignment.BottomEnd)
             )
         }
@@ -1020,12 +1416,13 @@ private fun ActiveMeshNodeItem(
             textAlign = androidx.compose.ui.text.style.TextAlign.Center
         )
 
+        val tsNode = com.visentastudio.fichat.ui.localization.LocalToolsStrings.current
         // Fast Distance / Status Label
-        val distText = remember(device.distanceKm, device.isConnected, device.isCloud) {
+        val distText = remember(device.distanceKm, device.isConnected, isCloudOnly, tsNode) {
             if (!device.isConnected) {
-                "Offline"
-            } else if (device.isCloud) {
-                "Cloud"
+                tsNode.offlineLabel
+            } else if (isCloudOnly) {
+                tsNode.cloudLabel
             } else if (device.distanceKm > 0) {
                 val meters = (device.distanceKm * 1000.0).toInt()
                 if (meters < 100) "<100m"
@@ -1039,7 +1436,13 @@ private fun ActiveMeshNodeItem(
         Text(
             text = distText,
             fontSize = 10.sp,
-            color = if (device.isConnected) FiSecondaryText else Color(0xFF8E8E93)
+            fontWeight = if (device.isConnected && isCloudOnly) FontWeight.Medium else FontWeight.Normal,
+            maxLines = 1,
+            color = when {
+                !device.isConnected -> Color(0xFF8E8E93)
+                isCloudOnly -> IosSystemBlue
+                else -> FiSecondaryText
+            }
         )
     }
 }
@@ -1051,6 +1454,8 @@ private fun PrivateConversationRowItem(
     onTogglePin: () -> Unit,
     onDeleteChat: () -> Unit
 ) {
+    val ts = com.visentastudio.fichat.ui.localization.LocalToolsStrings.current
+    val e2eeStrings = com.visentastudio.fichat.ui.localization.LocalE2eeStrings.current
     var showMenu by remember { mutableStateOf(false) }
     val lastMsg = conversation.lastMessage
     val timeString = remember(lastMsg?.timestamp) {
@@ -1101,7 +1506,7 @@ private fun PrivateConversationRowItem(
                         if (conversation.isPinned) {
                             Icon(
                                 imageVector = Icons.Default.PushPin,
-                                contentDescription = "Sematkan",
+                                contentDescription = ts.pinnedDesc,
                                 tint = IosSystemBlue,
                                 modifier = Modifier
                                     .size(14.dp)
@@ -1116,8 +1521,37 @@ private fun PrivateConversationRowItem(
                             fontSize = 15.sp,
                             color = FiPrimary,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
+
+                        if (conversation.hasE2eeKey) {
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Icon(
+                                imageVector = Icons.Rounded.Lock,
+                                contentDescription = e2eeStrings.bannerVerifiedTitle,
+                                tint = com.visentastudio.fichat.ui.theme.FiMeshConnected,
+                                modifier = Modifier
+                                    .size(13.dp)
+                                    .testTag("conversation_e2ee_badge")
+                            )
+                        } else if (conversation.lastMessage?.type == MessageType.PRIVATE_ENCRYPTED) {
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Icon(
+                                imageVector = Icons.Outlined.LockOpen,
+                                contentDescription = e2eeStrings.dialogNoKeyTitle,
+                                tint = com.visentastudio.fichat.ui.theme.MeshAmber,
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
+
+                        if (conversation.isConnected) {
+                            Spacer(modifier = Modifier.width(6.dp))
+                            com.visentastudio.fichat.ui.components.OfflineMeshBadge(
+                                label = "MESH",
+                                tint = com.visentastudio.fichat.ui.theme.FiMeshConnected
+                            )
+                        }
                     }
 
                     if (timeString.isNotEmpty()) {
@@ -1138,15 +1572,40 @@ private fun PrivateConversationRowItem(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val isTypingPreview = !conversation.typingText.isNullOrBlank()
+                    if (!isTypingPreview && conversation.lastMessageIsMine && lastMsg != null) {
+                        Icon(
+                            imageVector = if (conversation.lastMessageSeen || lastMsg.isCloud) {
+                                androidx.compose.material.icons.Icons.Default.DoneAll
+                            } else {
+                                androidx.compose.material.icons.Icons.Default.Check
+                            },
+                            contentDescription = when {
+                                conversation.lastMessageSeen -> ts.seenDesc
+                                lastMsg.isCloud -> ts.deliveredDesc
+                                else -> ts.sentDesc
+                            },
+                            tint = if (conversation.lastMessageSeen) IosSystemBlue else FiSecondaryText,
+                            modifier = Modifier
+                                .size(14.dp)
+                                .padding(end = 1.dp)
+                        )
+                        Spacer(modifier = Modifier.width(3.dp))
+                    }
                     Text(
-                        text = if (lastMsg != null) {
-                            formatConversationPreview(lastMsg)
-                        } else {
-                            conversation.partnerUsername
+                        text = when {
+                            isTypingPreview -> conversation.typingText.orEmpty()
+                            lastMsg != null -> formatConversationPreview(lastMsg, ts)
+                            else -> conversation.partnerUsername
                         },
                         style = FiTypography.bodySmall,
-                        color = if (conversation.hasUnread) FiPrimary else (if (lastMsg != null) FiPrimary.copy(alpha = 0.8f) else FiSecondaryText),
-                        fontWeight = if (conversation.hasUnread) FontWeight.SemiBold else FontWeight.Normal,
+                        color = when {
+                            isTypingPreview -> IosSystemBlue
+                            conversation.hasUnread -> FiPrimary
+                            lastMsg != null -> FiPrimary.copy(alpha = 0.8f)
+                            else -> FiSecondaryText
+                        },
+                        fontWeight = if (isTypingPreview || conversation.hasUnread) FontWeight.SemiBold else FontWeight.Normal,
                         fontSize = 12.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -1173,7 +1632,7 @@ private fun PrivateConversationRowItem(
             ) {
                 Icon(
                     imageVector = Icons.Default.MoreVert,
-                    contentDescription = "Chat Options",
+                    contentDescription = ts.chatOptions,
                     tint = FiSecondaryText.copy(alpha = 0.6f),
                     modifier = Modifier.size(18.dp)
                 )
@@ -1187,7 +1646,7 @@ private fun PrivateConversationRowItem(
             DropdownMenuItem(
                 text = {
                     Text(
-                        text = if (conversation.isPinned) "Unpin Chat" else "Pin Chat",
+                        text = if (conversation.isPinned) ts.unpinChat else ts.pinChat,
                         fontSize = 13.sp,
                         color = FiPrimary
                     )
@@ -1209,7 +1668,7 @@ private fun PrivateConversationRowItem(
             DropdownMenuItem(
                 text = {
                     Text(
-                        text = "Delete Chat",
+                        text = ts.deleteChat,
                         fontSize = 13.sp,
                         color = IosSystemRed
                     )
@@ -1242,10 +1701,49 @@ private fun GlobalMeshChatRoomDialog(
     isCloud: Boolean = false,
     onNavigateToPrivateChat: (String, String) -> Unit = { _, _ -> },
     isPremium: Boolean = false,
-    onRequirePremium: (String?) -> Unit = {}
+    onRequirePremium: (String?) -> Unit = {},
+    onGoogleSignIn: () -> Unit = {},
+    myLocation: android.location.Location? = null,
+    cloudStrings: CloudChatStrings = cloudChatStringsFor("SYSTEM"),
+    e2eeStrings: com.visentastudio.fichat.ui.components.E2eeUiStrings = com.visentastudio.fichat.ui.components.e2eeUiStringsFor("SYSTEM")
 ) {
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = LocalContext.current
     val strings = LocalAppStrings.current
+    val coroutineScope = rememberCoroutineScope()
+
+    val isCloudSignedIn by viewModel.isCloudSignedIn.collectAsState()
+    val cloudUserId by viewModel.cloudUserId.collectAsState()
+    val isCloudConnected by viewModel.isCloudConnected.collectAsState()
+    val cloudErrorState by viewModel.cloudErrorMessage.collectAsState()
+    val publicTypingUsers by viewModel.publicTypingUsers.collectAsState()
+    val publicReadTimestamps by viewModel.publicReadTimestamps.collectAsState()
+    val cloudUsers by viewModel.cloudUsers.collectAsState()
+    val contacts by viewModel.contacts.collectAsState()
+    val connectedDevices by viewModel.connectedDevices.collectAsState()
+    val myUserProfile by viewModel.userProfile.collectAsState()
+    val avatarLookup = remember(cloudUsers, contacts, connectedDevices, myUserProfile, cloudUserId) {
+        val map = mutableMapOf<String, String>()
+        connectedDevices.forEach { d ->
+            val u = d.photoUrl?.takeIf { it.isNotBlank() }
+            if (u != null && d.id.isNotBlank()) map[d.id] = u
+        }
+        contacts.forEach { c ->
+            val u = c.photoUrl?.takeIf { it.isNotBlank() }
+            if (u != null && c.id.isNotBlank()) map[c.id] = u
+        }
+        cloudUsers.forEach { d ->
+            val u = d.photoUrl?.takeIf { it.isNotBlank() }
+            if (u != null && d.id.isNotBlank()) map[d.id] = u
+        }
+        val myPhoto = myUserProfile.photoUrl?.takeIf { it.isNotBlank() }
+            ?: runCatching { com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.photoUrl?.toString() }.getOrNull()?.takeIf { it.isNotBlank() }
+        if (myPhoto != null) {
+            if (myUserProfile.id.isNotBlank()) map[myUserProfile.id] = myPhoto
+            if (!cloudUserId.isNullOrBlank()) map[cloudUserId!!] = myPhoto
+        }
+        map
+    }
+    val socialStrings = com.visentastudio.fichat.ui.localization.LocalSocialStrings.current
 
     val audioPermissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
@@ -1259,9 +1757,17 @@ private fun GlobalMeshChatRoomDialog(
 
     var replyingToMessage by remember { mutableStateOf<MeshMessage?>(null) }
     var showClearConfirmDialog by remember { mutableStateOf(false) }
+    var showRoomMenu by remember { mutableStateOf(false) }
     val isRecordingVoiceNote by viewModel.isRecordingVoiceNote.collectAsState()
     val playingVoiceNoteId by viewModel.playingVoiceNoteId.collectAsState()
     val listState = rememberLazyListState()
+
+    val showScrollToBottom by remember {
+        derivedStateOf { listState.canScrollForward }
+    }
+
+    val cloudEmerald = Color(0xFF10B981)
+    val cloudAmber = Color(0xFFF59E0B)
 
     if (showClearConfirmDialog) {
         com.visentastudio.fichat.ui.components.IosDeleteConfirmationDialog(
@@ -1274,92 +1780,365 @@ private fun GlobalMeshChatRoomDialog(
         )
     }
 
-    LaunchedEffect(publicMessages.size) {
+    androidx.compose.runtime.DisposableEffect(isCloud) {
+        onDispose {
+            if (isCloud) {
+                viewModel.onCloudTypingChanged("")
+            }
+        }
+    }
+
+    LaunchedEffect(publicMessages.size, isCloud, isCloudSignedIn) {
         if (publicMessages.isNotEmpty()) {
             listState.animateScrollToItem(publicMessages.size - 1)
+            if (isCloud && isCloudSignedIn) {
+                val latestTs = publicMessages.maxOfOrNull { it.timestamp } ?: 0L
+                if (latestTs > 0L) {
+                    viewModel.markPublicChatRead(latestTs)
+                }
+            }
         }
     }
 
     Dialog(
         onDismissRequest = onDismissRequest,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
     ) {
+        // Ensure Dialog's separate Android Window properly resizes for the soft keyboard (IME)
+        // and spans full screen across all OEMs and Android versions.
+        val dialogView = LocalView.current
+        val dialogWindow = (dialogView.parent as? DialogWindowProvider)?.window
+        val isLightSurface = FiBackground.luminance() > 0.5f
+        SideEffect {
+            dialogWindow?.let { window ->
+                WindowCompat.setDecorFitsSystemWindows(window, false)
+                @Suppress("DEPRECATION")
+                window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+                window.setLayout(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+                @Suppress("DEPRECATION")
+                window.statusBarColor = android.graphics.Color.TRANSPARENT
+                @Suppress("DEPRECATION")
+                window.navigationBarColor = android.graphics.Color.TRANSPARENT
+                val controller = WindowCompat.getInsetsController(window, dialogView)
+                controller.isAppearanceLightStatusBars = isLightSurface
+                controller.isAppearanceLightNavigationBars = isLightSurface
+            }
+        }
+
         Surface(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(FiBackground)
+            modifier = Modifier.fillMaxSize(),
+            color = FiBackground
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(FiBackground)
-                    .statusBarsPadding()
-                    .navigationBarsPadding()
-                    .imePadding()
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
             ) {
-                // Top App Bar
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(FiSurface)
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                // Seamless Edge-to-Edge Top App Bar
+                Surface(
+                    color = FiSurface,
+                    shadowElevation = 0.dp,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
+                    Column(modifier = Modifier.statusBarsPadding()) {
+                        Row(
                             modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(IosSystemBlue),
-                            contentAlignment = Alignment.Center
+                                .fillMaxWidth()
+                                .padding(start = 4.dp, end = 6.dp, top = 6.dp, bottom = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconButton(
+                                onClick = onDismissRequest,
+                                modifier = Modifier.testTag("cloud_chat_back_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = strings.back,
+                                    tint = FiPrimary
+                                )
+                            }
+
+                            // Clean Room Icon without background box
+                            Box(
+                                modifier = Modifier.size(32.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                val badgeColor = when {
+                                    !isCloud -> IosSystemBlue
+                                    !isCloudSignedIn -> cloudAmber
+                                    else -> cloudEmerald
+                                }
+                                Icon(
+                                    imageVector = when {
+                                        !isCloud -> Icons.Default.Forum
+                                        isCloudSignedIn -> Icons.Default.Public
+                                        else -> Icons.Default.CloudOff
+                                    },
+                                    contentDescription = null,
+                                    tint = badgeColor,
+                                    modifier = Modifier.size(26.dp)
+                                )
+                                if (isCloud) {
+                                    val dotColor = when {
+                                        !isCloudSignedIn -> cloudAmber
+                                        isCloudConnected -> cloudEmerald
+                                        else -> cloudAmber
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(9.dp)
+                                            .align(Alignment.BottomEnd)
+                                            .clip(CircleShape)
+                                            .background(dotColor)
+                                            .border(1.5.dp, FiSurface, CircleShape)
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.width(10.dp))
+
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = title,
+                                    style = FiTypography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 16.sp,
+                                    color = FiPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(modifier = Modifier.height(1.dp))
+                                val subtitleText = when {
+                                    !isCloud -> "$connectedCount ${strings.activeNodes}"
+                                    !isCloudSignedIn -> cloudStrings.notSignedInGoogle
+                                    isCloudConnected && connectedCount > 0 -> cloudStrings.connectedWithCount(connectedCount)
+                                    isCloudConnected -> cloudStrings.connectedRealtime
+                                    else -> cloudStrings.connectingServer
+                                }
+                                val subtitleColor = when {
+                                    !isCloud -> FiSecondaryText
+                                    !isCloudSignedIn -> cloudAmber
+                                    isCloudConnected -> cloudEmerald
+                                    else -> FiSecondaryText
+                                }
+                                Text(
+                                    text = subtitleText,
+                                    style = FiTypography.bodySmall,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (isCloud && isCloudConnected) FontWeight.Medium else FontWeight.Normal,
+                                    color = subtitleColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            Box {
+                                IconButton(
+                                    onClick = { showRoomMenu = true },
+                                    modifier = Modifier.testTag("cloud_chat_menu_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.MoreVert,
+                                        contentDescription = cloudStrings.menuDesc,
+                                        tint = FiSecondaryText
+                                    )
+                                }
+
+                                DropdownMenu(
+                                    expanded = showRoomMenu,
+                                    onDismissRequest = { showRoomMenu = false },
+                                    containerColor = FiSurface
+                                ) {
+                                    if (isCloud) {
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    text = cloudStrings.refreshConnection,
+                                                    color = FiPrimary,
+                                                    fontSize = 14.sp
+                                                )
+                                            },
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = Icons.Default.Refresh,
+                                                    contentDescription = null,
+                                                    tint = cloudEmerald,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            },
+                                            onClick = {
+                                                showRoomMenu = false
+                                                viewModel.refreshCloudConnection()
+                                            }
+                                        )
+                                        if (!isCloudSignedIn) {
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        text = cloudStrings.signInWithGoogle,
+                                                        color = IosSystemBlue,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        fontSize = 14.sp
+                                                    )
+                                                },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        imageVector = Icons.AutoMirrored.Filled.Login,
+                                                        contentDescription = null,
+                                                        tint = IosSystemBlue,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                },
+                                                onClick = {
+                                                    showRoomMenu = false
+                                                    onGoogleSignIn()
+                                                }
+                                            )
+                                        }
+                                    } else {
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    text = strings.delete,
+                                                    color = IosSystemRed,
+                                                    fontSize = 14.sp
+                                                )
+                                            },
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = Icons.Default.Delete,
+                                                    contentDescription = null,
+                                                    tint = IosSystemRed,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            },
+                                            onClick = {
+                                                showRoomMenu = false
+                                                showClearConfirmDialog = true
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        HorizontalDivider(color = FiBorder.copy(alpha = 0.65f), thickness = 0.5.dp)
+                    }
+                }
+
+                // Offline Mesh Info Banner (clarifies local no-Firebase broadcast vs private E2EE)
+                if (!isCloud) {
+                    com.visentastudio.fichat.ui.components.PublicOfflineMeshBanner(
+                        strings = e2eeStrings
+                    )
+                }
+
+                // Sign-In Banner for Cloud Chat when logged out
+                AnimatedVisibility(visible = isCloud && !isCloudSignedIn) {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        color = cloudAmber.copy(alpha = 0.11f),
+                        border = BorderStroke(1.dp, cloudAmber.copy(alpha = 0.30f))
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Forum,
+                                imageVector = Icons.Default.CloudOff,
                                 contentDescription = null,
-                                tint = FiBackground,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column {
-                            Text(
-                                text = title,
-                                style = FiTypography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 16.sp,
-                                color = FiPrimary
-                            )
-                            Text(
-                                text = if (connectedCount >= 0) "$connectedCount ${strings.activeNodes}" else strings.cloudGlobalTab,
-                                style = FiTypography.bodySmall,
-                                fontSize = 11.sp,
-                                color = FiSecondaryText
-                            )
-                        }
-                    }
-
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = { showClearConfirmDialog = true }) {
-                            Icon(
-                                imageVector = Icons.Default.Delete,
-                                contentDescription = strings.delete,
-                                tint = IosSystemRed,
+                                tint = cloudAmber,
                                 modifier = Modifier.size(20.dp)
                             )
-                        }
-
-                        IconButton(onClick = onDismissRequest) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = strings.close,
-                                tint = FiSecondaryText
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = cloudStrings.signInBannerDesc,
+                                style = FiTypography.bodySmall,
+                                color = FiPrimary,
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp,
+                                modifier = Modifier.weight(1f)
                             )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Button(
+                                onClick = onGoogleSignIn,
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = IosSystemBlue,
+                                    contentColor = Color.White
+                                ),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .heightIn(min = 36.dp)
+                                    .testTag("cloud_chat_signin_button")
+                            ) {
+                                Text(
+                                    text = cloudStrings.signInButton,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     }
                 }
 
-                HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
+                // Dismissible Error Banner for Cloud RTDB failures
+                AnimatedVisibility(visible = isCloud && cloudErrorState != null) {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        color = IosSystemRed.copy(alpha = 0.10f),
+                        border = BorderStroke(1.dp, IosSystemRed.copy(alpha = 0.30f))
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ErrorOutline,
+                                contentDescription = null,
+                                tint = IosSystemRed,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = cloudErrorState?.let { cloudStrings.formatError(it) }.orEmpty(),
+                                style = FiTypography.bodySmall,
+                                color = FiPrimary,
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(
+                                onClick = { viewModel.clearCloudError() },
+                                modifier = Modifier.testTag("cloud_error_dismiss_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = strings.close,
+                                    tint = FiSecondaryText,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
 
                 // Message List Area
                 Box(
@@ -1368,24 +2147,87 @@ private fun GlobalMeshChatRoomDialog(
                         .fillMaxWidth()
                 ) {
                     if (publicMessages.isEmpty()) {
-                        Box(
+                        Column(
                             modifier = Modifier
-                                .fillMaxSize()
-                                .padding(24.dp),
-                            contentAlignment = Alignment.Center
+                                .align(Alignment.Center)
+                                .widthIn(max = 320.dp)
+                                .padding(28.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
                         ) {
+                            val accent = when {
+                                !isCloud -> IosSystemBlue
+                                !isCloudSignedIn -> cloudAmber
+                                else -> cloudEmerald
+                            }
+                            Icon(
+                                imageVector = when {
+                                    !isCloud -> Icons.Default.Forum
+                                    isCloudSignedIn -> Icons.Default.Public
+                                    else -> Icons.Default.CloudOff
+                                },
+                                contentDescription = null,
+                                tint = accent,
+                                modifier = Modifier.size(48.dp)
+                            )
+                            Spacer(modifier = Modifier.height(14.dp))
                             Text(
-                                text = "${strings.noMessagesTitle}\n${strings.noMessagesSubtitle}",
-                                style = FiTypography.bodyMedium,
-                                color = FiSecondaryText,
+                                text = if (isCloud && !isCloudSignedIn) cloudStrings.emptySignInTitle else strings.noMessagesTitle,
+                                style = FiTypography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 17.sp,
+                                color = FiPrimary,
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
                             )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = when {
+                                    isCloud && !isCloudSignedIn ->
+                                        cloudStrings.emptySignInSubtitle
+                                    isCloud ->
+                                        cloudStrings.emptyCloudSubtitle
+                                    else ->
+                                        strings.noMessagesSubtitle
+                                },
+                                style = FiTypography.bodySmall,
+                                color = FiSecondaryText,
+                                fontSize = 13.sp,
+                                lineHeight = 19.sp,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            )
+                            if (isCloud && !isCloudSignedIn) {
+                                Spacer(modifier = Modifier.height(18.dp))
+                                Button(
+                                    onClick = onGoogleSignIn,
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = IosSystemBlue,
+                                        contentColor = Color.White
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("cloud_empty_signin_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.Login,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = cloudStrings.signInWithGoogle,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.sp
+                                    )
+                                }
+                            }
                         }
                     } else {
                         LazyColumn(
                             state = listState,
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 8.dp)
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             itemsIndexed(
                                 items = publicMessages,
@@ -1396,9 +2238,34 @@ private fun GlobalMeshChatRoomDialog(
                                 if (showDateHeader) {
                                     ChatDateHeaderItem(dateText = formatDateHeader(message.timestamp))
                                 }
+                                val enrichedMessage = remember(message, avatarLookup) {
+                                    if (!message.senderPhotoUrl.isNullOrBlank()) {
+                                        message
+                                    } else {
+                                        val fallbackUrl = avatarLookup[message.senderId]
+                                            ?: avatarLookup.entries.firstOrNull { (k, _) ->
+                                                com.visentastudio.fichat.domain.model.formatDisplayUid(k) ==
+                                                    com.visentastudio.fichat.domain.model.formatDisplayUid(message.senderId)
+                                            }?.value
+                                        if (fallbackUrl != null) message.copy(senderPhotoUrl = fallbackUrl) else message
+                                    }
+                                }
+                                val groupReadCount = remember(isCloud, publicReadTimestamps, message.timestamp, message.senderId, cloudUserId, userProfileId) {
+                                    if (!isCloud || publicReadTimestamps.isEmpty()) {
+                                        0
+                                    } else {
+                                        publicReadTimestamps.count { (readerUid, readTs) ->
+                                            readerUid != cloudUserId &&
+                                                readerUid != userProfileId &&
+                                                readerUid != message.senderId &&
+                                                readTs >= message.timestamp
+                                        }
+                                    }
+                                }
                                 PublicChatMessageItem(
-                                    message = message,
-                                    currentUserId = userProfileId,
+                                    message = enrichedMessage,
+                                    currentUserId = if (isCloud) (cloudUserId ?: userProfileId) else userProfileId,
+                                    secondaryUserId = userProfileId,
                                     playingMessageId = playingVoiceNoteId,
                                     onPlayVoiceNote = { msgId, base64Audio -> viewModel.playVoiceNote(msgId, base64Audio) },
                                     onStopVoiceNote = { viewModel.stopPlayingVoiceNote() },
@@ -1408,65 +2275,179 @@ private fun GlobalMeshChatRoomDialog(
                                     onPrivateMessage = { senderId, senderName ->
                                         onDismissRequest()
                                         onNavigateToPrivateChat(senderId, senderName)
-                                    }
+                                    },
+                                    readByCount = groupReadCount,
+                                    isGroupChat = isCloud,
+                                    showMeshIndicator = !isCloud
                                 )
+                            }
+                        }
+
+                        // Floating Scroll-to-Bottom Button
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = showScrollToBottom,
+                            enter = fadeIn(),
+                            exit = fadeOut(),
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(end = 14.dp, bottom = 12.dp)
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = FiSurface,
+                                shadowElevation = 4.dp,
+                                border = BorderStroke(0.5.dp, FiBorder)
+                            ) {
+                                IconButton(
+                                    onClick = {
+                                        coroutineScope.launch {
+                                            if (publicMessages.isNotEmpty()) {
+                                                listState.animateScrollToItem(publicMessages.size - 1)
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("cloud_chat_scroll_bottom_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.KeyboardArrowDown,
+                                        contentDescription = cloudStrings.scrollToBottom,
+                                        tint = FiPrimary
+                                    )
+                                }
                             }
                         }
                     }
                 }
 
-                ChatInput(
-                    replyingToMessage = replyingToMessage,
-                    onCancelReply = { replyingToMessage = null },
-                    isRecordingVoiceNote = isRecordingVoiceNote,
-                    isCloud = isCloud,
-                    isPremium = isPremium,
-                    onRequirePremium = { onRequirePremium(null) },
-                    onStartVoiceNote = {
-                        if (androidx.core.content.ContextCompat.checkSelfPermission(
-                                context,
-                                android.Manifest.permission.RECORD_AUDIO
-                            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-                        ) {
-                            viewModel.startRecordingVoiceNote()
-                        } else {
-                            audioPermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+                // Bottom Chat Input wrapped in FiSurface with union(navigationBars, ime) so it always
+                // stays visible above both soft keyboard and 3-button/gesture navigation bars on all phones
+                Surface(
+                    color = FiSurface,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
+                    ) {
+                        AnimatedVisibility(visible = isCloud && publicTypingUsers.isNotEmpty()) {
+                            val label = if (publicTypingUsers.size == 1) {
+                                socialStrings.typingOne(publicTypingUsers.first())
+                            } else {
+                                socialStrings.typingMultiple(publicTypingUsers.size)
+                            }
+                            com.visentastudio.fichat.ui.components.TypingIndicatorBubble(label = label)
                         }
-                    },
-                    onStopVoiceNote = { viewModel.stopRecordingAndSendVoiceNote(replyingToMessage); replyingToMessage = null },
-                    onDiscardVoiceNote = { viewModel.discardVoiceNote() },
-                    onSendMessage = { text, isSelfDestruct ->
-                        if (isCloud) {
-                            viewModel.sendCloudMessage(
-                                content = text,
-                                replyToMessage = replyingToMessage
-                            )
-                        } else {
-                            viewModel.sendMessage(
-                                content = text,
-                                replyToMessage = replyingToMessage,
-                                isSelfDestruct = isSelfDestruct
-                            )
-                        }
-                        replyingToMessage = null
-                    },
-                    onSendLocation = {
-                        if (!isCloud) viewModel.sendLocationMessage()
-                    },
-                    onSendImage = { base64Image ->
-                        if (isCloud) {
-                            viewModel.sendCloudMessage(
-                                content = base64Image,
-                                type = MessageType.IMAGE_FILE
-                            )
-                        } else {
-                            viewModel.sendMessage(
-                                content = base64Image,
-                                type = MessageType.IMAGE_FILE
-                            )
-                        }
+
+                        ChatInput(
+                            replyingToMessage = replyingToMessage,
+                            onCancelReply = { replyingToMessage = null },
+                            isRecordingVoiceNote = isRecordingVoiceNote,
+                            isCloud = isCloud,
+                            isPremium = isPremium,
+                            onRequirePremium = { onRequirePremium(socialStrings.cloudProOnlyDesc) },
+                            onTextChanged = { if (isCloud) viewModel.onCloudTypingChanged(it) },
+                            onStartVoiceNote = {
+                                if (isCloud && !isCloudSignedIn) {
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        cloudStrings.voiceNoteSignInToast,
+                                        android.widget.Toast.LENGTH_SHORT
+                                    ).show()
+                                    onGoogleSignIn()
+                                    return@ChatInput
+                                }
+                                if (androidx.core.content.ContextCompat.checkSelfPermission(
+                                        context,
+                                        android.Manifest.permission.RECORD_AUDIO
+                                    ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                                ) {
+                                    viewModel.startRecordingVoiceNote()
+                                } else {
+                                    audioPermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+                                }
+                            },
+                            onStopVoiceNote = {
+                                viewModel.stopRecordingAndSendVoiceNote(replyingToMessage, isCloud = isCloud)
+                                replyingToMessage = null
+                            },
+                            onDiscardVoiceNote = { viewModel.discardVoiceNote() },
+                            onSendMessage = { text, isSelfDestruct ->
+                                if (isCloud) {
+                                    if (!isCloudSignedIn) {
+                                        viewModel.sendCloudMessage(
+                                            content = text,
+                                            replyToMessage = replyingToMessage
+                                        )
+                                        onGoogleSignIn()
+                                    } else {
+                                        viewModel.sendCloudMessage(
+                                            content = text,
+                                            replyToMessage = replyingToMessage
+                                        )
+                                    }
+                                } else {
+                                    viewModel.sendMessage(
+                                        content = text,
+                                        replyToMessage = replyingToMessage,
+                                        isSelfDestruct = isSelfDestruct
+                                    )
+                                }
+                                replyingToMessage = null
+                            },
+                            onSendLocation = {
+                                if (!isCloud) {
+                                    viewModel.sendLocationMessage()
+                                } else {
+                                    if (!isCloudSignedIn) {
+                                        onGoogleSignIn()
+                                        return@ChatInput
+                                    }
+                                    val resolvedLoc = myLocation ?: run {
+                                        try {
+                                            val lm = context.getSystemService(Context.LOCATION_SERVICE) as? android.location.LocationManager
+                                            val gps = lm?.getLastKnownLocation(android.location.LocationManager.GPS_PROVIDER)
+                                            val net = lm?.getLastKnownLocation(android.location.LocationManager.NETWORK_PROVIDER)
+                                            listOfNotNull(gps, net).maxByOrNull { it.time }
+                                        } catch (_: SecurityException) {
+                                            null
+                                        }
+                                    }
+                                    if (resolvedLoc != null) {
+                                        viewModel.sendCloudLocationMessage(resolvedLoc.latitude, resolvedLoc.longitude)
+                                    } else {
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            cloudStrings.locationUnavailableToast,
+                                            android.widget.Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                }
+                            },
+                            onSendImage = { base64Image ->
+                                if (isCloud) {
+                                    if (!isCloudSignedIn) {
+                                        viewModel.sendCloudMessage(
+                                            content = base64Image,
+                                            type = MessageType.IMAGE_FILE
+                                        )
+                                        onGoogleSignIn()
+                                    } else {
+                                        viewModel.sendCloudMessage(
+                                            content = base64Image,
+                                            type = MessageType.IMAGE_FILE
+                                        )
+                                    }
+                                } else {
+                                    viewModel.sendMessage(
+                                        content = base64Image,
+                                        type = MessageType.IMAGE_FILE
+                                    )
+                                }
+                            }
+                        )
                     }
-                )
+                }
             }
         }
     }
@@ -1500,23 +2481,26 @@ private fun isDeviceMatchingPartner(
     return false
 }
 
-private fun formatConversationPreview(lastMsg: MeshMessage?): String {
+private fun formatConversationPreview(
+    lastMsg: MeshMessage?,
+    ts: com.visentastudio.fichat.ui.localization.ToolsStrings
+): String {
     if (lastMsg == null) return ""
     return when (lastMsg.type) {
-        MessageType.AUDIO_VOICE_NOTE -> "🎤 Voice Note"
-        MessageType.IMAGE_FILE -> "📷 Photo"
-        MessageType.LOCATION -> "📍 Location Share"
-        MessageType.FILE_ATTACHMENT -> "📄 File Document"
-        MessageType.SOS_BEACON -> "🚨 Emergency SOS Signal"
-        MessageType.WALKIE_TALKIE -> "🎙️ Radio Intercom"
+        MessageType.AUDIO_VOICE_NOTE -> "🎤 ${ts.voiceNoteLabel}"
+        MessageType.IMAGE_FILE -> ts.photoLabel
+        MessageType.LOCATION -> ts.locationShareLabel
+        MessageType.FILE_ATTACHMENT -> ts.fileDocumentLabel
+        MessageType.SOS_BEACON -> ts.sosSignalLabel
+        MessageType.WALKIE_TALKIE -> ts.radioIntercomLabel
         else -> {
             val content = lastMsg.content.trim()
             if (content.startsWith("PTT_FRAME:")) {
-                "🎙️ Radio Intercom"
+                ts.radioIntercomLabel
             } else if (lastMsg.type == MessageType.PRIVATE_ENCRYPTED) {
-                if (isRawBase64Payload(content)) "🔒 Encrypted Message" else content
+                if (isRawBase64Payload(content)) ts.encryptedMessageLabel else content
             } else if (isRawBase64Payload(content)) {
-                "📷 Photo Attachment"
+                ts.photoAttachmentLabel
             } else {
                 content
             }

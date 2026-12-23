@@ -28,15 +28,16 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.visentastudio.fichat.ui.theme.FiBorder
 import com.visentastudio.fichat.ui.theme.FiSurfaceVariant
 
 @Composable
 fun shimmerBrush(showShimmer: Boolean = true, targetValue: Float = 1000f): Brush {
     return if (showShimmer) {
         val shimmerColors = listOf(
-            Color.LightGray.copy(alpha = 0.3f),
-            Color.LightGray.copy(alpha = 0.7f),
-            Color.LightGray.copy(alpha = 0.3f)
+            FiSurfaceVariant.copy(alpha = 0.55f),
+            FiBorder.copy(alpha = 0.85f),
+            FiSurfaceVariant.copy(alpha = 0.55f)
         )
 
         val transition = rememberInfiniteTransition(label = "shimmerTransition")

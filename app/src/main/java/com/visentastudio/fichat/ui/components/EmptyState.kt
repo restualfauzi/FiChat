@@ -31,6 +31,7 @@ import com.visentastudio.fichat.R
 import com.visentastudio.fichat.ui.localization.LocalAppStrings
 import com.visentastudio.fichat.ui.theme.FiPrimary
 import com.visentastudio.fichat.ui.theme.FiSecondaryText
+import com.visentastudio.fichat.ui.theme.FiSurfaceVariant
 import com.visentastudio.fichat.ui.theme.FiTextOnPrimary
 import com.visentastudio.fichat.ui.theme.FiTypography
 import com.visentastudio.fichat.ui.theme.IosSystemBlue
@@ -56,7 +57,7 @@ fun EmptyState(
             modifier = Modifier
                 .size(72.dp)
                 .clip(CircleShape)
-                .background(Color(0xFFE5E5EA)),
+                .background(FiSurfaceVariant),
             contentAlignment = Alignment.Center
         ) {
             if (iconResId != null) {

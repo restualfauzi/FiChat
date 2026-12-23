@@ -33,6 +33,18 @@ import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Sensors
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.WifiTethering
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Backpack
+import androidx.compose.material.icons.rounded.Calculate
+import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.FileUpload
+import androidx.compose.material.icons.rounded.FlashlightOn
+import androidx.compose.material.icons.rounded.HistoryEdu
+import androidx.compose.material.icons.rounded.MedicalServices
+import androidx.compose.material.icons.rounded.MonitorHeart
+import androidx.compose.material.icons.rounded.Nightlight
+import androidx.compose.material.icons.rounded.SignalCellularAlt
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -67,6 +79,7 @@ import androidx.compose.ui.window.Dialog
 import com.visentastudio.fichat.data.sensor.OutdoorSensorManager
 import com.visentastudio.fichat.data.sensor.SensorData
 import com.visentastudio.fichat.ui.localization.LocalAppStrings
+import com.visentastudio.fichat.ui.localization.LocalHikingStrings
 import com.visentastudio.fichat.ui.theme.FiBackground
 import com.visentastudio.fichat.ui.theme.FiBorder
 import com.visentastudio.fichat.ui.theme.FiPrimary
@@ -75,8 +88,12 @@ import com.visentastudio.fichat.ui.theme.FiSurface
 import com.visentastudio.fichat.ui.theme.FiSurfaceVariant
 import com.visentastudio.fichat.ui.theme.FiSurface
 import com.visentastudio.fichat.ui.theme.FiTypography
+import com.visentastudio.fichat.ui.theme.FiMeshConnected
 import com.visentastudio.fichat.ui.theme.IosSystemBlue
 import com.visentastudio.fichat.ui.theme.IosSystemRed
+import com.visentastudio.fichat.ui.theme.MeshAmber
+import com.visentastudio.fichat.ui.theme.MeshCobalt
+import com.visentastudio.fichat.ui.theme.SosCrimson
 
 @Composable
 fun ToolsScreen(
@@ -91,6 +108,7 @@ fun ToolsScreen(
 ) {
     val context = LocalContext.current
     val strings = LocalAppStrings.current
+    val ts = com.visentastudio.fichat.ui.localization.LocalToolsStrings.current
 
     val connectedDevices by viewModel.connectedDevices.collectAsState()
     val isPinging by viewModel.isPinging.collectAsState()
@@ -127,6 +145,67 @@ fun ToolsScreen(
 
     var showPresetDialog by remember { mutableStateOf(false) }
     var showChannelDialog by remember { mutableStateOf(false) }
+    var showSignalDialog by remember { mutableStateOf(false) }
+    var showMorseDialog by remember { mutableStateOf(false) }
+    var showFieldNavDialog by remember { mutableStateOf(false) }
+    var showOfflineDropDialog by remember { mutableStateOf(false) }
+    var showDiagnosticsDialog by remember { mutableStateOf(false) }
+    var showSurvivalGuideDialog by remember { mutableStateOf(false) }
+
+    val hs = LocalHikingStrings.current
+    val hikingStore = remember(context) { HikingDataStore(context) }
+    var showWhistleDialog by remember { mutableStateOf(false) }
+    var showPackingDialog by remember { mutableStateOf(false) }
+    var showCheckInDialog by remember { mutableStateOf(false) }
+    var showHikePlannerDialog by remember { mutableStateOf(false) }
+    var showNightVisionDialog by remember { mutableStateOf(false) }
+    var showHikeLogDialog by remember { mutableStateOf(false) }
+
+    var hikeLogCount by remember { mutableStateOf(hikingStore.loadHikeLogs().size) }
+    var checkInTargetMs by remember { mutableStateOf(hikingStore.loadCheckInTargetEpochMs()) }
+    var checkInIntervalMin by remember { mutableStateOf(hikingStore.loadCheckInIntervalMinutes()) }
+    var checkInAutoSos by remember { mutableStateOf(hikingStore.loadCheckInAutoSos()) }
+    var checkInRemainingMs by remember { mutableStateOf((checkInTargetMs - System.currentTimeMillis()).coerceAtLeast(0L)) }
+    var checkInExpired by remember { mutableStateOf(false) }
+
+    androidx.compose.runtime.LaunchedEffect(checkInTargetMs, checkInAutoSos) {
+        if (checkInTargetMs <= 0L) {
+            checkInRemainingMs = 0L
+            checkInExpired = false
+            return@LaunchedEffect
+        }
+        while (checkInTargetMs > 0L) {
+            val rem = checkInTargetMs - System.currentTimeMillis()
+            if (rem <= 0L) {
+                checkInRemainingMs = 0L
+                if (!checkInExpired) {
+                    checkInExpired = true
+                    if (checkInAutoSos) {
+                        val (lat, lon) = getBestLastKnownLocation(context)
+                        val batt = getBatteryLevel(context)
+                        viewModel.broadcastSosBeacon(batt, lat, lon, true)
+                    }
+                    if (!isEmergencySirenActive) {
+                        viewModel.toggleEmergencySiren()
+                    }
+                    android.widget.Toast.makeText(
+                        context,
+                        hs.checkInAlertSentToast,
+                        android.widget.Toast.LENGTH_LONG
+                    ).show()
+                }
+                break
+            }
+            checkInRemainingMs = rem
+            kotlinx.coroutines.delay(1000L)
+        }
+    }
+
+    val meshStatus by viewModel.meshStatus.collectAsState()
+    val transferProgress by viewModel.transferProgress.collectAsState()
+    val networkHardwareStatus by viewModel.networkHardwareStatus.collectAsState()
+    val recentOfflineMessages by viewModel.recentOfflineMessages.collectAsState()
+    val bleMeshCount = remember(connectedDevices) { connectedDevices.count { !it.isCloud && it.isConnected } }
 
     val audioPermissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
@@ -787,7 +866,7 @@ fun ToolsScreen(
                         )
                     }
                     Spacer(modifier = Modifier.height(8.dp))
-                    Text("${sensorData.altitudeMeters} m (ASL)", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = FiPrimary)
+                    Text(ts.altitudeAslFormat(sensorData.altitudeMeters), fontWeight = FontWeight.Bold, fontSize = 16.sp, color = FiPrimary)
                     Text(
                         text = "${sensorData.pressureHpa.toInt()} hPa",
                         fontSize = 11.sp,
@@ -871,6 +950,163 @@ fun ToolsScreen(
                         colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = Color(0xFFFF3B30))
                     )
                 }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(18.dp))
+
+        // TOOL GROUP A: Field Utilities & Signal
+        IosToolSectionTitle(title = ts.sectionFieldUtilities)
+
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .shadow(1.dp, RoundedCornerShape(18.dp))
+                .clip(RoundedCornerShape(18.dp)),
+            color = FiSurface
+        ) {
+            Column {
+                ToolLauncherRow(
+                    icon = Icons.Rounded.SignalCellularAlt,
+                    iconTint = MeshCobalt,
+                    title = ts.toolSignalTitle,
+                    subtitle = if (bleMeshCount > 0) ts.toolSignalSubtitleActive(bleMeshCount) else ts.toolSignalSubtitleIdle,
+                    testTag = "tool_signal_meter_row",
+                    onClick = { showSignalDialog = true }
+                )
+                HorizontalDivider(color = FiBorder, thickness = 0.5.dp, modifier = Modifier.padding(start = 58.dp))
+                ToolLauncherRow(
+                    icon = Icons.Rounded.FlashlightOn,
+                    iconTint = MeshAmber,
+                    title = ts.toolMorseTitle,
+                    subtitle = ts.toolMorseSubtitle,
+                    testTag = "tool_morse_row",
+                    onClick = { showMorseDialog = true }
+                )
+                HorizontalDivider(color = FiBorder, thickness = 0.5.dp, modifier = Modifier.padding(start = 58.dp))
+                ToolLauncherRow(
+                    icon = Icons.Rounded.Explore,
+                    iconTint = FiMeshConnected,
+                    title = ts.toolFieldNavTitle,
+                    subtitle = ts.toolFieldNavSubtitle,
+                    testTag = "tool_field_nav_row",
+                    onClick = { showFieldNavDialog = true }
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(18.dp))
+
+        // TOOL GROUP B: Offline Mesh Ops & Survival Guide
+        IosToolSectionTitle(title = ts.sectionMeshAndSurvival)
+
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .shadow(1.dp, RoundedCornerShape(18.dp))
+                .clip(RoundedCornerShape(18.dp)),
+            color = FiSurface
+        ) {
+            Column {
+                ToolLauncherRow(
+                    icon = Icons.Rounded.FileUpload,
+                    iconTint = MeshCobalt,
+                    title = ts.toolOfflineDropTitle,
+                    subtitle = ts.toolOfflineDropSubtitle,
+                    testTag = "tool_offline_drop_row",
+                    onClick = { showOfflineDropDialog = true }
+                )
+                HorizontalDivider(color = FiBorder, thickness = 0.5.dp, modifier = Modifier.padding(start = 58.dp))
+                ToolLauncherRow(
+                    icon = Icons.Rounded.MonitorHeart,
+                    iconTint = FiMeshConnected,
+                    title = ts.toolDiagnosticsTitle,
+                    subtitle = ts.toolDiagnosticsSubtitle(meshStatus.name, recentOfflineMessages.size),
+                    testTag = "tool_diagnostics_row",
+                    onClick = { showDiagnosticsDialog = true }
+                )
+                HorizontalDivider(color = FiBorder, thickness = 0.5.dp, modifier = Modifier.padding(start = 58.dp))
+                ToolLauncherRow(
+                    icon = Icons.Rounded.MedicalServices,
+                    iconTint = SosCrimson,
+                    title = ts.toolSurvivalTitle,
+                    subtitle = ts.toolSurvivalSubtitle,
+                    testTag = "tool_survival_guide_row",
+                    onClick = { showSurvivalGuideDialog = true }
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(18.dp))
+
+        // TOOL GROUP C: Hiking & Expedition
+        IosToolSectionTitle(title = hs.sectionHiking)
+
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .shadow(1.dp, RoundedCornerShape(18.dp))
+                .clip(RoundedCornerShape(18.dp)),
+            color = FiSurface
+        ) {
+            Column {
+                ToolLauncherRow(
+                    icon = Icons.AutoMirrored.Rounded.VolumeUp,
+                    iconTint = SosCrimson,
+                    title = hs.toolWhistleTitle,
+                    subtitle = hs.toolWhistleSubtitle,
+                    testTag = "tool_whistle_row",
+                    onClick = { showWhistleDialog = true }
+                )
+                HorizontalDivider(color = FiBorder, thickness = 0.5.dp, modifier = Modifier.padding(start = 58.dp))
+                ToolLauncherRow(
+                    icon = Icons.Rounded.Backpack,
+                    iconTint = FiMeshConnected,
+                    title = hs.toolPackingTitle,
+                    subtitle = hs.toolPackingSubtitle,
+                    testTag = "tool_packing_list_row",
+                    onClick = { showPackingDialog = true }
+                )
+                HorizontalDivider(color = FiBorder, thickness = 0.5.dp, modifier = Modifier.padding(start = 58.dp))
+                ToolLauncherRow(
+                    icon = Icons.Rounded.Timer,
+                    iconTint = if (checkInExpired) SosCrimson else if (checkInTargetMs > 0L) FiMeshConnected else IosSystemBlue,
+                    title = hs.toolCheckInTitle,
+                    subtitle = when {
+                        checkInExpired -> hs.checkInExpiredTitle
+                        checkInTargetMs > 0L -> hs.toolCheckInSubtitleActive(formatCountdownMs(checkInRemainingMs))
+                        else -> hs.toolCheckInSubtitleIdle
+                    },
+                    testTag = "tool_checkin_timer_row",
+                    onClick = { showCheckInDialog = true }
+                )
+                HorizontalDivider(color = FiBorder, thickness = 0.5.dp, modifier = Modifier.padding(start = 58.dp))
+                ToolLauncherRow(
+                    icon = Icons.Rounded.Calculate,
+                    iconTint = MeshCobalt,
+                    title = hs.toolPlannerTitle,
+                    subtitle = hs.toolPlannerSubtitle,
+                    testTag = "tool_hike_planner_row",
+                    onClick = { showHikePlannerDialog = true }
+                )
+                HorizontalDivider(color = FiBorder, thickness = 0.5.dp, modifier = Modifier.padding(start = 58.dp))
+                ToolLauncherRow(
+                    icon = Icons.Rounded.Nightlight,
+                    iconTint = IosSystemRed,
+                    title = hs.toolNightVisionTitle,
+                    subtitle = hs.toolNightVisionSubtitle,
+                    testTag = "tool_night_vision_row",
+                    onClick = { showNightVisionDialog = true }
+                )
+                HorizontalDivider(color = FiBorder, thickness = 0.5.dp, modifier = Modifier.padding(start = 58.dp))
+                ToolLauncherRow(
+                    icon = Icons.Rounded.HistoryEdu,
+                    iconTint = MeshAmber,
+                    title = hs.toolHikeLogTitle,
+                    subtitle = hs.toolHikeLogSubtitle(hikeLogCount),
+                    testTag = "tool_hike_log_row",
+                    onClick = { showHikeLogDialog = true }
+                )
             }
         }
 
@@ -966,6 +1202,125 @@ fun ToolsScreen(
         Spacer(modifier = Modifier.height(24.dp))
     }
 
+    if (showSignalDialog) {
+        SignalRangeToolDialog(
+            connectedDevices = connectedDevices,
+            onRescan = { viewModel.rescanMesh() },
+            onDismiss = { showSignalDialog = false }
+        )
+    }
+
+    if (showMorseDialog) {
+        MorseToolDialog(onDismiss = { showMorseDialog = false })
+    }
+
+    if (showFieldNavDialog) {
+        FieldNavToolsDialog(onDismiss = { showFieldNavDialog = false })
+    }
+
+    if (showOfflineDropDialog) {
+        OfflineDropDialog(
+            connectedDevices = connectedDevices,
+            transferProgress = transferProgress,
+            onBroadcastPayload = { payload, type -> viewModel.broadcastOfflineDrop(payload, type) },
+            onDismiss = { showOfflineDropDialog = false }
+        )
+    }
+
+    if (showDiagnosticsDialog) {
+        MeshDiagnosticsDialog(
+            meshStatus = meshStatus,
+            hardwareStatus = networkHardwareStatus,
+            connectedDevices = connectedDevices,
+            transferProgress = transferProgress,
+            recentOfflineMessages = recentOfflineMessages,
+            onResendMessage = { msg -> viewModel.resendOfflineMessage(msg) },
+            onDismiss = { showDiagnosticsDialog = false }
+        )
+    }
+
+    if (showSurvivalGuideDialog) {
+        SurvivalGuideDialog(
+            languageCode = offlineAiLanguage,
+            onDismiss = { showSurvivalGuideDialog = false }
+        )
+    }
+
+    if (showWhistleDialog) {
+        EmergencyWhistleDialog(
+            onDismiss = { showWhistleDialog = false }
+        )
+    }
+
+    if (showPackingDialog) {
+        PackingListDialog(
+            store = hikingStore,
+            onDismiss = { showPackingDialog = false }
+        )
+    }
+
+    if (showCheckInDialog) {
+        SafetyCheckInDialog(
+            targetEpochMs = checkInTargetMs,
+            remainingMs = checkInRemainingMs,
+            intervalMinutes = checkInIntervalMin,
+            autoSos = checkInAutoSos,
+            isExpired = checkInExpired,
+            onSelectInterval = { min ->
+                checkInIntervalMin = min
+                hikingStore.saveCheckInState(checkInTargetMs, min, checkInAutoSos)
+            },
+            onToggleAutoSos = { enabled ->
+                checkInAutoSos = enabled
+                hikingStore.saveCheckInState(checkInTargetMs, checkInIntervalMin, enabled)
+            },
+            onStart = {
+                val target = System.currentTimeMillis() + (checkInIntervalMin * 60_000L)
+                checkInTargetMs = target
+                checkInRemainingMs = checkInIntervalMin * 60_000L
+                checkInExpired = false
+                hikingStore.saveCheckInState(target, checkInIntervalMin, checkInAutoSos)
+            },
+            onCheckInSafe = {
+                val target = System.currentTimeMillis() + (checkInIntervalMin * 60_000L)
+                checkInTargetMs = target
+                checkInRemainingMs = checkInIntervalMin * 60_000L
+                checkInExpired = false
+                if (isEmergencySirenActive) viewModel.toggleEmergencySiren()
+                hikingStore.saveCheckInState(target, checkInIntervalMin, checkInAutoSos)
+                android.widget.Toast.makeText(context, hs.checkInSafeToast, android.widget.Toast.LENGTH_SHORT).show()
+            },
+            onStop = {
+                checkInTargetMs = 0L
+                checkInRemainingMs = 0L
+                checkInExpired = false
+                if (isEmergencySirenActive) viewModel.toggleEmergencySiren()
+                hikingStore.saveCheckInState(0L, checkInIntervalMin, checkInAutoSos)
+            },
+            onDismiss = { showCheckInDialog = false }
+        )
+    }
+
+    if (showHikePlannerDialog) {
+        HikePlannerDialog(
+            onDismiss = { showHikePlannerDialog = false }
+        )
+    }
+
+    if (showNightVisionDialog) {
+        NightVisionDialog(
+            onDismiss = { showNightVisionDialog = false }
+        )
+    }
+
+    if (showHikeLogDialog) {
+        HikeLogDialog(
+            store = hikingStore,
+            onLogCountChanged = { count -> hikeLogCount = count },
+            onDismiss = { showHikeLogDialog = false }
+        )
+    }
+
     // Preset Modem Selection Dialog
     if (showPresetDialog) {
         Dialog(onDismissRequest = { showPresetDialog = false }) {
@@ -974,7 +1329,7 @@ fun ToolsScreen(
                     .width(300.dp)
                     .shadow(24.dp, RoundedCornerShape(20.dp))
                     .clip(RoundedCornerShape(20.dp)),
-                color = Color(0xFFF2F2F7)
+                color = FiSurface
             ) {
                 Column(
                     modifier = Modifier.padding(20.dp),
@@ -990,10 +1345,10 @@ fun ToolsScreen(
                     Spacer(modifier = Modifier.height(12.dp))
 
                     val presets = listOf(
-                        "Long Range / Fast" to "Long Range & High Speed (${strings.recommended})",
-                        "Long Range / Slow" to "Very Long Range / Dense Environment",
-                        "Medium Range / Fast" to "Medium Range & Max Speed",
-                        "Short Range / Fast" to "Short Range for Battery Saving"
+                        "Long Range / Fast" to "${ts.loraPresetLongFast} (${strings.recommended})",
+                        "Long Range / Slow" to ts.loraPresetLongSlow,
+                        "Medium Range / Fast" to ts.loraPresetMediumFast,
+                        "Short Range / Fast" to ts.loraPresetShortFast
                     )
 
                     presets.forEach { (preset, label) ->
@@ -1101,6 +1456,64 @@ private fun getHeadingDirection(heading: Float): String {
         in 247.5f..292.5f -> "W"
         in 292.5f..337.5f -> "NW"
         else -> "N"
+    }
+}
+
+@Composable
+private fun ToolLauncherRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    iconTint: Color,
+    title: String,
+    subtitle: String,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .testTag(testTag)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier.size(28.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = title,
+                tint = iconTint,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = FiTypography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 14.sp,
+                color = FiPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                style = FiTypography.bodySmall,
+                color = FiSecondaryText,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
+            contentDescription = null,
+            tint = FiSecondaryText.copy(alpha = 0.55f),
+            modifier = Modifier.size(14.dp)
+        )
     }
 }
 

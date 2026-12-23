@@ -57,6 +57,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.visentastudio.fichat.domain.model.MeshMessage
 import com.visentastudio.fichat.ui.localization.LocalAppStrings
+import com.visentastudio.fichat.ui.theme.FiBorder
+import com.visentastudio.fichat.ui.theme.FiPrimary
+import com.visentastudio.fichat.ui.theme.FiSecondaryText
+import com.visentastudio.fichat.ui.theme.FiSurfaceVariant
 import com.visentastudio.fichat.ui.theme.FiTypography
 import com.visentastudio.fichat.ui.theme.IosSystemBlue
 import com.visentastudio.fichat.ui.theme.IosSystemRed
@@ -181,14 +185,14 @@ fun SosEmergencyOverlay(
                     text = "${strings.sosSenderPrefix} ${message.senderName}",
                     style = FiTypography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = Color.Black,
+                    color = FiPrimary,
                     fontSize = 16.sp
                 )
 
                 Text(
                     text = "${strings.sosReceivedAt} $timeString",
                     style = FiTypography.bodySmall,
-                    color = Color.Gray,
+                    color = FiSecondaryText,
                     fontSize = 11.sp
                 )
 
@@ -199,7 +203,7 @@ fun SosEmergencyOverlay(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp)),
-                    color = Color(0xFFF2F2F7)
+                    color = FiSurfaceVariant
                 ) {
                     Column(
                         modifier = Modifier.padding(14.dp),
@@ -228,8 +232,8 @@ fun SosEmergencyOverlay(
                                 }
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Column {
-                                    Text(strings.sosGpsCoords, fontSize = 10.sp, color = Color.Gray)
-                                    Text("$lat, $lon", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.Black)
+                                    Text(strings.sosGpsCoords, fontSize = 10.sp, color = FiSecondaryText)
+                                    Text("$lat, $lon", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = FiPrimary)
                                 }
                             }
 
@@ -252,7 +256,7 @@ fun SosEmergencyOverlay(
                             }
                         }
 
-                        HorizontalDivider(color = Color(0xFFE5E5EA), thickness = 0.5.dp)
+                        HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
 
                         // Battery & Altitude Row
                         Row(
@@ -276,8 +280,8 @@ fun SosEmergencyOverlay(
                                 }
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Column {
-                                    Text(strings.sosBatteryRemaining, fontSize = 10.sp, color = Color.Gray)
-                                    Text("$battery%", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.Black)
+                                    Text(strings.sosBatteryRemaining, fontSize = 10.sp, color = FiSecondaryText)
+                                    Text("$battery%", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = FiPrimary)
                                 }
                             }
 
@@ -298,8 +302,8 @@ fun SosEmergencyOverlay(
                                 }
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Column {
-                                    Text(strings.sosAltitude, fontSize = 10.sp, color = Color.Gray)
-                                    Text("$alt m (ASL)", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.Black)
+                                    Text(strings.sosAltitude, fontSize = 10.sp, color = FiSecondaryText)
+                                    Text("$alt m (ASL)", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = FiPrimary)
                                 }
                             }
                         }
