@@ -46,6 +46,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -137,29 +138,47 @@ fun MorseToolDialog(onDismiss: () -> Unit) {
     val ts = com.visentastudio.fichat.ui.localization.LocalToolsStrings.current
     val scope = rememberCoroutineScope()
     val cameraManager = remember(context) { context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager }
-    val torchId = remember(cameraManager) { findTorchCameraId(cameraManager) }
+    var torchId by remember(cameraManager) { mutableStateOf<String?>(null) }
     val vibrator = remember(context) { getDeviceVibrator(context) }
     val toneGenerator = remember { runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, 80) }.getOrNull() }
 
     var selectedTab by remember { mutableIntStateOf(0) } // 0 = Kirim, 1 = Terjemah & Tabel
     var textInput by remember { mutableStateOf("SOS") }
     var morseInput by remember { mutableStateOf("... --- ...") }
-    var useTorch by remember { mutableStateOf(torchId != null) }
+    var useTorch by remember { mutableStateOf(false) }
     var useSound by remember { mutableStateOf(true) }
     var useVibrate by remember { mutableStateOf(true) }
     var isPlaying by remember { mutableStateOf(false) }
     var isPulseOn by remember { mutableStateOf(false) }
     var playbackJob by remember { mutableStateOf<Job?>(null) }
 
+    LaunchedEffect(cameraManager) {
+        val found = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            findTorchCameraId(cameraManager)
+        }
+        torchId = found
+        if (found != null) {
+            useTorch = true
+        }
+    }
+
     val encoded = remember(textInput) { encodeToMorse(textInput) }
     val decoded = remember(morseInput) { decodeFromMorse(morseInput) }
+
+    fun setTorchAsync(id: String?, enabled: Boolean) {
+        if (id == null) return
+        val mgr = cameraManager ?: return
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            runCatching { mgr.setTorchMode(id, enabled) }
+        }
+    }
 
     fun stopOutput() {
         playbackJob?.cancel()
         playbackJob = null
         isPlaying = false
         isPulseOn = false
-        if (torchId != null) runCatching { cameraManager?.setTorchMode(torchId, false) }
+        setTorchAsync(torchId, false)
         runCatching { toneGenerator?.stopTone() }
         runCatching { vibrator?.cancel() }
     }
@@ -176,6 +195,7 @@ fun MorseToolDialog(onDismiss: () -> Unit) {
         stopOutput()
         isPlaying = true
         val unitMs = 150L
+        val activeTorchId = torchId
         playbackJob = scope.launch {
             try {
                 for (ch in encoded) {
@@ -183,7 +203,11 @@ fun MorseToolDialog(onDismiss: () -> Unit) {
                         '.', '-' -> {
                             val dur = if (ch == '.') unitMs else unitMs * 3
                             isPulseOn = true
-                            if (useTorch && torchId != null) runCatching { cameraManager?.setTorchMode(torchId, true) }
+                            if (useTorch && activeTorchId != null) {
+                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                    runCatching { cameraManager?.setTorchMode(activeTorchId, true) }
+                                }
+                            }
                             if (useSound) runCatching { toneGenerator?.startTone(ToneGenerator.TONE_PROP_BEEP, dur.toInt()) }
                             if (useVibrate) {
                                 runCatching {
@@ -197,7 +221,11 @@ fun MorseToolDialog(onDismiss: () -> Unit) {
                             }
                             delay(dur)
                             isPulseOn = false
-                            if (useTorch && torchId != null) runCatching { cameraManager?.setTorchMode(torchId, false) }
+                            if (useTorch && activeTorchId != null) {
+                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                    runCatching { cameraManager?.setTorchMode(activeTorchId, false) }
+                                }
+                            }
                             delay(unitMs)
                         }
                         ' ' -> delay(unitMs * 2)

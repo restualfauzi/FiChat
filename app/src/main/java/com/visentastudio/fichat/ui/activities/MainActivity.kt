@@ -62,6 +62,14 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 class MainActivity : FragmentActivity() {
 
     private var onPermissionsResultCallback: (() -> Unit)? = null
+    private var playInAppUpdateManager: com.visentastudio.fichat.data.update.PlayInAppUpdateManager? = null
+    private var lastUpdateWasImmediate: Boolean = false
+
+    private val inAppUpdateLauncher = registerForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        playInAppUpdateManager?.onUpdateFlowResult(result.resultCode, lastUpdateWasImmediate)
+    }
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -158,7 +166,7 @@ class MainActivity : FragmentActivity() {
         val contactListViewModel: ContactListViewModel by viewModels { factory }
         val communityViewModel: CommunityViewModel by viewModels { factory }
 
-        com.visentastudio.fichat.service.MeshService.startService(applicationContext)
+        playInAppUpdateManager = com.visentastudio.fichat.data.update.PlayInAppUpdateManager(applicationContext)
 
         setContent {
             val darkModePref by profileViewModel.darkModePref.collectAsState()
@@ -288,7 +296,37 @@ class MainActivity : FragmentActivity() {
                                 communityViewModel = communityViewModel,
                                 repository = repository,
                                 cloudRepository = cloudRepository,
-                                onGoogleSignIn = { launchGoogleSignIn() }
+                                onGoogleSignIn = { launchGoogleSignIn() },
+                                playInAppUpdateManager = playInAppUpdateManager,
+                                onStartPlayUpdate = { preferImmediate ->
+                                    lastUpdateWasImmediate = preferImmediate
+                                    val launched = playInAppUpdateManager?.startUpdate(
+                                        launcher = inAppUpdateLauncher,
+                                        preferImmediate = preferImmediate
+                                    ) ?: false
+                                    if (!launched) {
+                                        val strings = com.visentastudio.fichat.ui.localization.inAppUpdateStringsFor(currentLanguageCode)
+                                        Toast.makeText(this@MainActivity, strings.unavailableToast, Toast.LENGTH_SHORT).show()
+                                    }
+                                },
+                                onCheckPlayUpdate = {
+                                    val strings = com.visentastudio.fichat.ui.localization.inAppUpdateStringsFor(currentLanguageCode)
+                                    Toast.makeText(this@MainActivity, strings.checkingToast, Toast.LENGTH_SHORT).show()
+                                    playInAppUpdateManager?.checkForUpdate(
+                                        isManual = true,
+                                        onManualResult = { resultState ->
+                                            when (resultState) {
+                                                is com.visentastudio.fichat.data.update.PlayUpdateState.UpToDate -> {
+                                                    Toast.makeText(this@MainActivity, strings.upToDateToast, Toast.LENGTH_SHORT).show()
+                                                }
+                                                is com.visentastudio.fichat.data.update.PlayUpdateState.Unavailable -> {
+                                                    Toast.makeText(this@MainActivity, strings.unavailableToast, Toast.LENGTH_LONG).show()
+                                                }
+                                                else -> Unit
+                                            }
+                                        }
+                                    )
+                                }
                             )
                         }
                     }
@@ -301,12 +339,25 @@ class MainActivity : FragmentActivity() {
 
     override fun onResume() {
         super.onResume()
-        _mainViewModel?.startMeshService()
+        // Start MeshService only after the Activity is actively resumed so cold-start
+        // work cannot trip Android's 5-second startForeground() deadline.
+        window.decorView.post {
+            if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+                com.visentastudio.fichat.service.MeshService.startService(applicationContext)
+                _mainViewModel?.startMeshService()
+            }
+        }
+        playInAppUpdateManager?.resumeIfNeeded(inAppUpdateLauncher)
     }
 
     override fun onStop() {
         super.onStop()
         _isUnlockedState?.value = false
+    }
+
+    override fun onDestroy() {
+        playInAppUpdateManager?.release()
+        super.onDestroy()
     }
 
     fun requestRequiredPermissions(onResult: (() -> Unit)? = null) {

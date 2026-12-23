@@ -78,6 +78,26 @@ class BluetoothScanner(private val context: Context) {
         }
     }
 
+    fun startUnfilteredBleScan(scanCallback: ScanCallback): Boolean {
+        if (!hasRequiredPermissions() || bluetoothAdapter?.isEnabled != true) {
+            Log.w("BluetoothScanner", "Cannot start fallback scan: permissions missing or Bluetooth disabled")
+            return false
+        }
+        return try {
+            val settings = ScanSettings.Builder()
+                .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
+                .build()
+            bleScanner?.startScan(null, settings, scanCallback)
+            true
+        } catch (e: SecurityException) {
+            Log.e("BluetoothScanner", "SecurityException starting fallback BLE scan", e)
+            false
+        } catch (e: Exception) {
+            Log.e("BluetoothScanner", "Error starting fallback BLE scan", e)
+            false
+        }
+    }
+
     fun stopBleScan(scanCallback: ScanCallback) {
         if (!hasRequiredPermissions() || bluetoothAdapter?.isEnabled != true) return
         try {

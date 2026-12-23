@@ -2,6 +2,7 @@ package com.visentastudio.fichat.service
 
 import android.Manifest
 import android.app.ForegroundServiceStartNotAllowedException
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -23,30 +24,52 @@ class MeshService : Service() {
 
     private var wakeLock: PowerManager.WakeLock? = null
     private var isForegroundStarted = false
+    private var activeServiceType = 0
 
     override fun onCreate() {
         super.onCreate()
+        isRunning = true
+        // Satisfy Android's 5-second startForeground() deadline immediately in onCreate()
+        // before acquiring locks or waiting for onStartCommand().
+        val initialType = computeAllowedServiceType(bootOnlyConnectedDevice = true)
+        if (initialType != 0 || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            isForegroundStarted = promoteToForeground(initialType, allowDataSyncFallback = false)
+        }
         acquireWakeLock()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val bootOnlyConnectedDevice = intent?.getBooleanExtra(EXTRA_BOOT_ONLY_CONNECTED_DEVICE, false) == true
-        if (!isForegroundStarted) {
-            val started = startForegroundServiceWithNotification(bootOnlyConnectedDevice)
-            if (!started) {
-                Log.w("MeshService", "Foreground promotion skipped/disallowed; stopping MeshService cleanly")
-                stopSelf()
+        val desiredType = computeAllowedServiceType(bootOnlyConnectedDevice = bootOnlyConnectedDevice)
+
+        if (!isForegroundStarted || (!bootOnlyConnectedDevice && desiredType != activeServiceType && desiredType != 0)) {
+            val promoted = promoteToForeground(
+                serviceType = desiredType,
+                allowDataSyncFallback = !bootOnlyConnectedDevice
+            )
+            if (!promoted && !isForegroundStarted) {
+                Log.w(TAG, "Foreground promotion skipped/disallowed; stopping MeshService cleanly")
+                stopSelf(startId)
                 return START_NOT_STICKY
             }
-            isForegroundStarted = true
+            if (promoted) {
+                isForegroundStarted = true
+            }
         }
-        Log.d("MeshService", "MeshService started in background (bootOnly=$bootOnlyConnectedDevice)")
+        Log.d(TAG, "MeshService running in foreground (bootOnly=$bootOnlyConnectedDevice, type=$activeServiceType)")
         return START_STICKY
     }
 
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        Log.w(TAG, "Foreground service timeout reached for type=$fgsType; stopping cleanly")
+        stopSelf(startId)
+    }
+
     override fun onDestroy() {
-        releaseWakeLock()
+        isRunning = false
         isForegroundStarted = false
+        activeServiceType = 0
+        releaseWakeLock()
         super.onDestroy()
     }
 
@@ -62,7 +85,7 @@ class MeshService : Service() {
                 acquire(10 * 60 * 1000L /* 10 minutes timeout */)
             }
         } catch (e: Exception) {
-            Log.e("MeshService", "Error acquiring WakeLock", e)
+            Log.e(TAG, "Error acquiring WakeLock", e)
         }
     }
 
@@ -72,11 +95,11 @@ class MeshService : Service() {
                 wakeLock?.release()
             }
         } catch (e: Exception) {
-            Log.e("MeshService", "Error releasing WakeLock", e)
+            Log.e(TAG, "Error releasing WakeLock", e)
         }
     }
 
-    private fun startForegroundServiceWithNotification(bootOnlyConnectedDevice: Boolean): Boolean {
+    private fun buildNotification(): Notification {
         val channelId = "mesh_service_channel"
         val notificationManager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
 
@@ -98,7 +121,7 @@ class MeshService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
-        val notification = NotificationCompat.Builder(this, channelId)
+        return NotificationCompat.Builder(this, channelId)
             .setContentTitle("FiChat Mesh Network Active")
             .setContentText("Scanning & connecting nearby devices automatically in background.")
             .setSmallIcon(R.drawable.ic_stat_fichat)
@@ -107,106 +130,160 @@ class MeshService : Service() {
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setOngoing(true)
             .build()
+    }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            var serviceType = 0
-            val hasBluetoothConnect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    private fun computeAllowedServiceType(bootOnlyConnectedDevice: Boolean): Int {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return 0
+
+        var serviceType = 0
+        if (hasConnectedDevicePermission(this)) {
+            serviceType = serviceType or ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+        }
+
+        if (!bootOnlyConnectedDevice) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && hasLocationPermission(this)) {
+                serviceType = serviceType or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+            }
+            if (serviceType == 0) {
+                serviceType = ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            }
+        }
+        return serviceType
+    }
+
+    private fun promoteToForeground(serviceType: Int, allowDataSyncFallback: Boolean): Boolean {
+        val notification = try {
+            buildNotification()
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to build foreground notification", e)
+            return false
+        }
+
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return try {
+                startForeground(NOTIFICATION_ID, notification)
+                activeServiceType = 0
+                true
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to start foreground service", e)
+                false
+            }
+        }
+
+        if (serviceType == 0) {
+            if (!allowDataSyncFallback) return false
+            return tryDataSyncForeground(notification)
+        }
+
+        return try {
+            startForeground(NOTIFICATION_ID, notification, serviceType)
+            activeServiceType = serviceType
+            true
+        } catch (e: Exception) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && e is ForegroundServiceStartNotAllowedException) {
+                Log.w(TAG, "startForeground not allowed in current app state", e)
+                return false
+            }
+            if (!allowDataSyncFallback) {
+                Log.w(TAG, "Foreground start with type=$serviceType failed", e)
+                return false
+            }
+            Log.e(TAG, "Failed to start foreground with type=$serviceType, falling back to dataSync", e)
+            tryDataSyncForeground(notification)
+        }
+    }
+
+    private fun tryDataSyncForeground(notification: Notification): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
+        return try {
+            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+            activeServiceType = ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Fallback dataSync startForeground failed", e)
+            false
+        }
+    }
+
+    companion object {
+        private const val TAG = "MeshService"
+        private const val NOTIFICATION_ID = 1001
+        private const val EXTRA_BOOT_ONLY_CONNECTED_DEVICE = "extra_boot_only_connected_device"
+
+        @Volatile
+        private var isRunning = false
+
+        private fun hasConnectedDevicePermission(context: Context): Boolean {
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 ContextCompat.checkSelfPermission(
-                    this,
+                    context,
                     Manifest.permission.BLUETOOTH_CONNECT
                 ) == PackageManager.PERMISSION_GRANTED
             } else {
                 true
             }
-            val hasLocation = ContextCompat.checkSelfPermission(
-                this,
+        }
+
+        private fun hasLocationPermission(context: Context): Boolean {
+            return ContextCompat.checkSelfPermission(
+                context,
                 Manifest.permission.ACCESS_FINE_LOCATION
             ) == PackageManager.PERMISSION_GRANTED ||
                 ContextCompat.checkSelfPermission(
-                    this,
+                    context,
                     Manifest.permission.ACCESS_COARSE_LOCATION
                 ) == PackageManager.PERMISSION_GRANTED
-
-            if (hasBluetoothConnect) {
-                serviceType = serviceType or ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
-            }
-
-            if (bootOnlyConnectedDevice) {
-                // Play Store / Android 14-16 compliance: never start location or dataSync FGS from boot.
-                if (serviceType == 0) {
-                    return false
-                }
-            } else {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && hasLocation) {
-                    serviceType = serviceType or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
-                }
-                if (serviceType == 0) {
-                    serviceType = ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-                }
-            }
-
-            return try {
-                startForeground(NOTIFICATION_ID, notification, serviceType)
-                true
-            } catch (e: Exception) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && e is ForegroundServiceStartNotAllowedException) {
-                    Log.w("MeshService", "startForeground not allowed in current app state", e)
-                    return false
-                }
-                if (bootOnlyConnectedDevice) {
-                    Log.w("MeshService", "Boot connectedDevice foreground start failed", e)
-                    return false
-                }
-                Log.e("MeshService", "Failed to start foreground with types, falling back to dataSync", e)
-                try {
-                    startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-                    true
-                } catch (e2: Exception) {
-                    Log.e("MeshService", "Failed to start foreground service", e2)
-                    false
-                }
-            }
-        } else {
-            return try {
-                startForeground(NOTIFICATION_ID, notification)
-                true
-            } catch (e: Exception) {
-                Log.e("MeshService", "Failed to start foreground service", e)
-                false
-            }
         }
-    }
 
-    companion object {
-        private const val NOTIFICATION_ID = 1001
-        private const val EXTRA_BOOT_ONLY_CONNECTED_DEVICE = "extra_boot_only_connected_device"
+        fun canStartInForeground(context: Context): Boolean {
+            return hasConnectedDevicePermission(context) || hasLocationPermission(context)
+        }
 
         fun startService(context: Context) {
-            val intent = Intent(context, MeshService::class.java)
+            val appContext = context.applicationContext
+            if (isRunning) return
+            // Avoid calling startForegroundService() before any FGS runtime permission is granted;
+            // prevents ForegroundServiceDidNotStartInTimeException during cold launch/onboarding.
+            if (!canStartInForeground(appContext)) {
+                Log.d(TAG, "Skipping MeshService start until Bluetooth/location permission is granted")
+                return
+            }
+            val intent = Intent(appContext, MeshService::class.java)
             try {
-                context.startForegroundService(intent)
+                appContext.startForegroundService(intent)
             } catch (e: Exception) {
-                Log.e("MeshService", "Unable to start MeshService", e)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && e is ForegroundServiceStartNotAllowedException) {
+                    Log.w(TAG, "MeshService start deferred: not allowed from current app state", e)
+                } else {
+                    Log.e(TAG, "Unable to start MeshService", e)
+                }
             }
         }
 
         fun startServiceFromBoot(context: Context) {
-            val intent = Intent(context, MeshService::class.java).apply {
+            val appContext = context.applicationContext
+            if (isRunning) return
+            if (!hasConnectedDevicePermission(appContext)) {
+                Log.d(TAG, "Skipping boot MeshService start: BLUETOOTH_CONNECT not granted")
+                return
+            }
+            val intent = Intent(appContext, MeshService::class.java).apply {
                 putExtra(EXTRA_BOOT_ONLY_CONNECTED_DEVICE, true)
             }
             try {
-                context.startForegroundService(intent)
+                appContext.startForegroundService(intent)
             } catch (e: Exception) {
-                Log.w("MeshService", "Unable to start MeshService from boot", e)
+                Log.w(TAG, "Unable to start MeshService from boot", e)
             }
         }
 
         fun stopService(context: Context) {
-            val intent = Intent(context, MeshService::class.java)
+            val appContext = context.applicationContext
+            val intent = Intent(appContext, MeshService::class.java)
             try {
-                context.stopService(intent)
+                appContext.stopService(intent)
             } catch (e: Exception) {
-                Log.e("MeshService", "Unable to stop MeshService", e)
+                Log.e(TAG, "Unable to stop MeshService", e)
             }
         }
     }

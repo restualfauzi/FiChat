@@ -118,6 +118,7 @@ import com.visentastudio.fichat.ui.theme.IosSystemBlue
 import com.visentastudio.fichat.ui.theme.IosSystemRed
 
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.SystemUpdate
 
 @Composable
 fun ProfileScreen(
@@ -126,6 +127,7 @@ fun ProfileScreen(
     isPremium: Boolean = false,
     activePlanId: String? = null,
     onOpenPaywall: (String?) -> Unit = {},
+    onCheckForUpdate: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -1082,6 +1084,18 @@ fun ProfileScreen(
                         openWebUrl(context, "https://circlemesh.site/fichatterms")
                     }
                 )
+                if (onCheckForUpdate != null) {
+                    HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
+                    val updateStrings = remember(appLanguageForSub) {
+                        com.visentastudio.fichat.ui.localization.inAppUpdateStringsFor(appLanguageForSub)
+                    }
+                    IosProfileMenuItem(
+                        icon = Icons.Default.SystemUpdate,
+                        title = updateStrings.checkForUpdatesLabel,
+                        value = "Google Play",
+                        onClick = onCheckForUpdate
+                    )
+                }
             }
         }
 

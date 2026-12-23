@@ -69,7 +69,10 @@ fun MainScreen(
     communityViewModel: CommunityViewModel,
     repository: com.visentastudio.fichat.domain.repository.MeshRepository? = null,
     cloudRepository: com.visentastudio.fichat.data.repository.CloudRepository = remember { com.visentastudio.fichat.data.repository.CloudRepository() },
-    onGoogleSignIn: () -> Unit = {}
+    onGoogleSignIn: () -> Unit = {},
+    playInAppUpdateManager: com.visentastudio.fichat.data.update.PlayInAppUpdateManager? = null,
+    onStartPlayUpdate: (preferImmediate: Boolean) -> Unit = {},
+    onCheckPlayUpdate: (() -> Unit)? = null
 ) {
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
@@ -82,6 +85,18 @@ fun MainScreen(
         androidx.lifecycle.viewmodel.compose.viewModel()
     val offlineAiUiState by offlineAiViewModel.uiState.collectAsState()
     var dismissUpdateDialog by remember { mutableStateOf(false) }
+    val playUpdateStateFlow = remember(playInAppUpdateManager) { playInAppUpdateManager?.state }
+    val playUpdateState = playUpdateStateFlow?.collectAsStateWithLifecycle()?.value
+        ?: com.visentastudio.fichat.data.update.PlayUpdateState.Idle
+    val playUpdateDismissedFlow = remember(playInAppUpdateManager) { playInAppUpdateManager?.dismissedInSession }
+    val playUpdateDismissed = playUpdateDismissedFlow?.collectAsStateWithLifecycle()?.value ?: false
+    val inAppUpdateStrings = remember(appLanguage) {
+        com.visentastudio.fichat.ui.localization.inAppUpdateStringsFor(appLanguage)
+    }
+
+    androidx.compose.runtime.LaunchedEffect(playInAppUpdateManager) {
+        playInAppUpdateManager?.checkForUpdate(isManual = false)
+    }
 
     val appContext = LocalContext.current.applicationContext
     val billingManager = remember(appContext) {
@@ -169,7 +184,11 @@ fun MainScreen(
         }
     }
 
-    if (appUpdateInfo != null && !dismissUpdateDialog) {
+    val hasActivePlayUpdate = playUpdateState is com.visentastudio.fichat.data.update.PlayUpdateState.UpdateAvailable ||
+        playUpdateState is com.visentastudio.fichat.data.update.PlayUpdateState.Downloading ||
+        playUpdateState is com.visentastudio.fichat.data.update.PlayUpdateState.Downloaded
+
+    if (appUpdateInfo != null && !dismissUpdateDialog && !hasActivePlayUpdate) {
         com.visentastudio.fichat.ui.components.IosAppUpdateDialog(
             updateInfo = appUpdateInfo!!,
             onDismissRequest = { dismissUpdateDialog = true }
@@ -361,7 +380,8 @@ fun MainScreen(
                                     onGoogleSignIn = onGoogleSignIn,
                                     isPremium = billingState.isPremium,
                                     activePlanId = billingState.activePlanId,
-                                    onOpenPaywall = openPaywall
+                                    onOpenPaywall = openPaywall,
+                                    onCheckForUpdate = onCheckPlayUpdate
                                 )
                             }
                         }
@@ -528,6 +548,18 @@ fun MainScreen(
                             }
                         )
                     }
+                )
+            }
+
+            if (showBottomBar) {
+                com.visentastudio.fichat.ui.components.PlayInAppUpdateBanner(
+                    state = playUpdateState,
+                    dismissed = playUpdateDismissed,
+                    strings = inAppUpdateStrings,
+                    onStartUpdate = onStartPlayUpdate,
+                    onDismiss = { playInAppUpdateManager?.dismissCurrentPrompt() },
+                    onCompleteUpdate = { playInAppUpdateManager?.completeFlexibleUpdate() },
+                    modifier = Modifier.align(Alignment.TopCenter)
                 )
             }
         }

@@ -50,6 +50,10 @@ class BluetoothMeshManager(private val context: Context) {
     )
 
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+    // Serialize BLE/GATT start/stop IPC on a background thread so openGattServer() and
+    // Bluetooth binder waits never freeze the UI thread or race each other.
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val bleControlScope = CoroutineScope(Dispatchers.IO.limitedParallelism(1) + SupervisorJob())
     private val scanner = BluetoothScanner(context)
     private val advertiser = BluetoothAdvertiser(context)
     private val gattClientManager = BleGattClientManager(context)
@@ -161,7 +165,9 @@ class BluetoothMeshManager(private val context: Context) {
                     rssi = -50,
                     distanceKm = 0.01
                 )
-                gattClientManager.connectToDevice(remoteDevice)
+                bleControlScope.launch {
+                    gattClientManager.connectToDevice(remoteDevice)
+                }
             }
         }
     }
@@ -270,7 +276,13 @@ class BluetoothMeshManager(private val context: Context) {
 
     // Keyed by Unique Node ID / Name to prevent MAC address cloning
     private val discoveredDevicesMap = ConcurrentHashMap<String, MeshDevice>()
+    @Volatile
+    private var isMeshActive = false
+    @Volatile
     private var isScanning = false
+    @Volatile
+    private var hasTriedUnfilteredScan = false
+    private var scanRetryJob: Job? = null
     private var activeAdvertiseJob: Job? = null
     private var stalePrunerJob: Job? = null
 
@@ -353,8 +365,10 @@ class BluetoothMeshManager(private val context: Context) {
                     distanceKm = distanceKm
                 )
 
-                // Connect GATT Client to device for full packet data transport
-                gattClientManager.connectToDevice(device)
+                // Connect GATT Client off the main thread for full packet data transport
+                bleControlScope.launch {
+                    gattClientManager.connectToDevice(device)
+                }
             }
         }
 
@@ -366,14 +380,33 @@ class BluetoothMeshManager(private val context: Context) {
 
         override fun onScanFailed(errorCode: Int) {
             Log.e("BluetoothMeshManager", "BLE Scan failed with error code: $errorCode")
-            // Attempt fallback scan without strict filter if hardware filter failed
-            try {
-                scanner.stopBleScan(this)
-                val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
-                (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter?.bluetoothLeScanner?.startScan(null, settings, this)
-            } catch (_: Exception) {}
             if (discoveredDevicesMap.isEmpty()) {
                 _meshStatus.value = MeshStatus.SEARCHING
+            }
+            // Scanner is already registered; avoid stopping/restarting and causing an ANR or slot exhaustion.
+            if (errorCode == ScanCallback.SCAN_FAILED_ALREADY_STARTED) {
+                isScanning = true
+                return
+            }
+            isScanning = false
+            // Never call stopScan/startScan synchronously on the main thread callback; retry once with backoff on IO.
+            if (!isMeshActive || hasTriedUnfilteredScan || scanRetryJob?.isActive == true) {
+                return
+            }
+            val failedCallback = this
+            scanRetryJob = bleControlScope.launch {
+                delay(1500L)
+                if (!isMeshActive || hasTriedUnfilteredScan) return@launch
+                if (!hasPermissions() || !isBluetoothEnabled()) {
+                    _meshStatus.value = MeshStatus.DISCONNECTED
+                    return@launch
+                }
+                hasTriedUnfilteredScan = true
+                scanner.stopBleScan(failedCallback)
+                isScanning = scanner.startUnfilteredBleScan(failedCallback)
+                if (!isScanning && discoveredDevicesMap.isEmpty()) {
+                    _meshStatus.value = MeshStatus.DISCONNECTED
+                }
             }
         }
     }
@@ -388,56 +421,68 @@ class BluetoothMeshManager(private val context: Context) {
     }
 
     fun startMeshService() {
-        if (!hasPermissions() || !isBluetoothEnabled()) {
-            _meshStatus.value = MeshStatus.DISCONNECTED
-            _connectedDevices.value = emptyList()
-            return
+        isMeshActive = true
+        bleControlScope.launch {
+            if (!isMeshActive) return@launch
+            if (!hasPermissions() || !isBluetoothEnabled()) {
+                isMeshActive = false
+                _meshStatus.value = MeshStatus.DISCONNECTED
+                _connectedDevices.value = emptyList()
+                return@launch
+            }
+
+            scanRetryJob?.cancel()
+            scanRetryJob = null
+            hasTriedUnfilteredScan = false
+
+            if (isScanning) {
+                stopScanInternal()
+            }
+
+            // Start (or reuse existing) GATT Server off the main thread
+            gattServerManager.startServer()
+
+            _meshStatus.value = MeshStatus.SEARCHING
+            val scanSuccess = scanner.startBleScan(scanCallback, batteryMode)
+            if (scanSuccess) {
+                isScanning = true
+            } else {
+                _meshStatus.value = MeshStatus.DISCONNECTED
+            }
+
+            // Start BLE Advertising
+            val identityPayload = currentSelfIdentityPayload ?: byteArrayOf(0x01)
+            advertiser.startAdvertising(identityPayload, batteryMode)
+
+            // Start periodic stale device pruner & NACK retry sweep
+            startStalePrunerJob()
+            startNackSweepJob()
+
+            // Start Google Nearby Connections (Wi-Fi Direct / LAN fast-path for media/files)
+            p2pTransferManager.start(localUserName.ifBlank { localDeviceId.take(8).ifBlank { "FiChat" } })
         }
-
-        if (isScanning) {
-            stopScanInternal()
-        }
-
-        // Start GATT Server
-        gattServerManager.startServer()
-
-        _meshStatus.value = MeshStatus.SEARCHING
-        val scanSuccess = scanner.startBleScan(scanCallback, batteryMode)
-        if (scanSuccess) {
-            isScanning = true
-        } else {
-            _meshStatus.value = MeshStatus.DISCONNECTED
-        }
-
-        // Start BLE Advertising
-        if (currentSelfIdentityPayload != null) {
-            advertiser.startAdvertising(currentSelfIdentityPayload!!, batteryMode)
-        } else {
-            advertiser.startAdvertising(byteArrayOf(0x01), batteryMode)
-        }
-
-        // Start periodic stale device pruner & NACK retry sweep
-        startStalePrunerJob()
-        startNackSweepJob()
-
-        // Start Google Nearby Connections (Wi-Fi Direct / LAN fast-path for media/files)
-        p2pTransferManager.start(localUserName.ifBlank { localDeviceId.take(8).ifBlank { "FiChat" } })
     }
 
     fun stopMeshService() {
-        stopScanInternal()
-        gattServerManager.stopServer()
-        gattClientManager.disconnectAll()
-        p2pTransferManager.stopAll()
-        advertiser.stopAdvertising()
-        activeAdvertiseJob?.cancel()
-        stalePrunerJob?.cancel()
-        nackSweepJob?.cancel()
-        binaryReassemblyMap.clear()
-        _incomingTransferProgress.value = null
-        _meshStatus.value = MeshStatus.DISCONNECTED
-        _connectedDevices.value = emptyList()
-        discoveredDevicesMap.clear()
+        isMeshActive = false
+        scanRetryJob?.cancel()
+        scanRetryJob = null
+        hasTriedUnfilteredScan = false
+        bleControlScope.launch {
+            stopScanInternal()
+            gattServerManager.stopServer()
+            gattClientManager.disconnectAll()
+            p2pTransferManager.stopAll()
+            advertiser.stopAdvertising()
+            activeAdvertiseJob?.cancel()
+            stalePrunerJob?.cancel()
+            nackSweepJob?.cancel()
+            binaryReassemblyMap.clear()
+            _incomingTransferProgress.value = null
+            _meshStatus.value = MeshStatus.DISCONNECTED
+            _connectedDevices.value = emptyList()
+            discoveredDevicesMap.clear()
+        }
     }
 
     private fun registerOrUpdateDiscoveredDevice(
@@ -569,9 +614,12 @@ class BluetoothMeshManager(private val context: Context) {
         val shortId = userId.take(8)
         val shortName = cleanName.take(10)
         val payloadStr = "ID|$shortId|$shortName"
-        currentSelfIdentityPayload = payloadStr.toByteArray(Charsets.UTF_8)
+        val identityPayload = payloadStr.toByteArray(Charsets.UTF_8)
+        currentSelfIdentityPayload = identityPayload
 
-        advertiser.startAdvertising(currentSelfIdentityPayload!!, batteryMode)
+        bleControlScope.launch {
+            advertiser.startAdvertising(identityPayload, batteryMode)
+        }
 
         // Broadcast full NAME_UPDATE message over BLE Mesh so all connected nodes get the new name immediately
         val nameUpdateMsg = MeshMessage(
@@ -643,12 +691,13 @@ class BluetoothMeshManager(private val context: Context) {
             try {
                 val payload = serializeMessage(message)
                 val beaconData = payload.take(24).toByteArray()
-                advertiser.startAdvertising(beaconData, batteryMode)
+                bleControlScope.launch {
+                    advertiser.startAdvertising(beaconData, batteryMode)
+                }
                 delay(3000)
-                if (currentSelfIdentityPayload != null) {
-                    advertiser.startAdvertising(currentSelfIdentityPayload!!, batteryMode)
-                } else {
-                    advertiser.startAdvertising(byteArrayOf(0x01), batteryMode)
+                val restorePayload = currentSelfIdentityPayload ?: byteArrayOf(0x01)
+                bleControlScope.launch {
+                    advertiser.startAdvertising(restorePayload, batteryMode)
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e

@@ -33,6 +33,11 @@
 -keep class com.android.billingclient.api.** { *; }
 -dontwarn com.android.billingclient.**
 
+# Google Play In-App Updates
+-keep class com.google.android.play.core.appupdate.** { *; }
+-keep class com.google.android.play.core.install.** { *; }
+-dontwarn com.google.android.play.core.**
+
 # LiteRT-LM (On-device AI JNI)
 -keep class com.google.ai.edge.litertlm.** { *; }
 -keepclasseswithmembernames class com.google.ai.edge.litertlm.** {

@@ -23,6 +23,8 @@ class BleGattServerManager(
     }
 
     private val bluetoothManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+    private val serverLock = Any()
+    @Volatile
     private var gattServer: BluetoothGattServer? = null
 
     private val gattServerCallback = object : BluetoothGattServerCallback() {
@@ -64,37 +66,48 @@ class BleGattServerManager(
     }
 
     fun startServer(): Boolean {
-        if (bluetoothManager == null) return false
-        try {
-            gattServer = bluetoothManager.openGattServer(context, gattServerCallback)
-            val service = BluetoothGattService(FICHAT_SERVICE_UUID, BluetoothGattService.SERVICE_TYPE_PRIMARY)
-            val characteristic = BluetoothGattCharacteristic(
-                FICHAT_CHARACTERISTIC_UUID,
-                BluetoothGattCharacteristic.PROPERTY_READ or
+        val manager = bluetoothManager ?: return false
+        synchronized(serverLock) {
+            // Reuse existing active GATT server to avoid leaking handles and stalling BT IPC.
+            if (gattServer != null) {
+                return true
+            }
+            return try {
+                val server = manager.openGattServer(context, gattServerCallback) ?: return false
+                val service = BluetoothGattService(FICHAT_SERVICE_UUID, BluetoothGattService.SERVICE_TYPE_PRIMARY)
+                val characteristic = BluetoothGattCharacteristic(
+                    FICHAT_CHARACTERISTIC_UUID,
+                    BluetoothGattCharacteristic.PROPERTY_READ or
                         BluetoothGattCharacteristic.PROPERTY_WRITE or
                         BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE or
                         BluetoothGattCharacteristic.PROPERTY_NOTIFY,
-                BluetoothGattCharacteristic.PERMISSION_READ or BluetoothGattCharacteristic.PERMISSION_WRITE
-            )
-            service.addCharacteristic(characteristic)
-            gattServer?.addService(service)
-            Log.i("BleGattServerManager", "GATT Server started successfully")
-            return true
-        } catch (e: SecurityException) {
-            Log.e("BleGattServerManager", "SecurityException starting GATT server", e)
-            return false
-        } catch (e: Exception) {
-            Log.e("BleGattServerManager", "Error starting GATT server", e)
-            return false
+                    BluetoothGattCharacteristic.PERMISSION_READ or BluetoothGattCharacteristic.PERMISSION_WRITE
+                )
+                service.addCharacteristic(characteristic)
+                server.addService(service)
+                gattServer = server
+                Log.i("BleGattServerManager", "GATT Server started successfully")
+                true
+            } catch (e: SecurityException) {
+                Log.e("BleGattServerManager", "SecurityException starting GATT server", e)
+                false
+            } catch (e: Exception) {
+                Log.e("BleGattServerManager", "Error starting GATT server", e)
+                false
+            }
         }
     }
 
     fun stopServer() {
+        val toClose: BluetoothGattServer?
+        synchronized(serverLock) {
+            toClose = gattServer
+            gattServer = null
+        }
         try {
-            gattServer?.close()
+            toClose?.close()
         } catch (e: Exception) {
             Log.e("BleGattServerManager", "Error stopping GATT server", e)
         }
-        gattServer = null
     }
 }

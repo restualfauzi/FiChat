@@ -100,6 +100,7 @@ dependencies {
     implementation(libs.litertlm.android)
     implementation(libs.billing.ktx)
     implementation(libs.play.services.ads)
+    implementation(libs.play.app.update.ktx)
     implementation(libs.zxing.core)
     implementation(libs.zxing.android.embedded)
 }
