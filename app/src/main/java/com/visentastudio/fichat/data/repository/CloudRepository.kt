@@ -1743,7 +1743,171 @@ class CloudRepository {
             override fun onCancelled(error: DatabaseError) {}
         })
     }
+
+    /**
+     * Deletes all Firebase Realtime Database records belonging to [uid] while the user is still
+     * authenticated. Core profile nodes (`active_users/{uid}` and `registered_users/{uid}`) are
+     * required to succeed; secondary/cross-user nodes are purged on a best-effort basis so strict
+     * database rules on other users' keys never block account deletion.
+     */
+    suspend fun purgeUserCloudData(uid: String): CloudPurgeResult {
+        val cleanUid = uid.trim()
+        if (cleanUid.isBlank()) return CloudPurgeResult(success = true, deletedNodes = 0)
+        val safeUid = cleanUid.replace(Regex("[.#$\\[\\]/]"), "_")
+        var deletedCount = 0
+        var coreFailedMessage: String? = null
+        var isNetworkFailure = false
+
+        suspend fun removeNode(
+            ref: com.google.firebase.database.DatabaseReference,
+            required: Boolean = false
+        ): Boolean {
+            val result = kotlinx.coroutines.withTimeoutOrNull(10_000L) {
+                kotlinx.coroutines.suspendCancellableCoroutine<Result<Unit>> { cont ->
+                    ref.removeValue()
+                        .addOnSuccessListener {
+                            if (cont.isActive) cont.resumeWith(Result.success(Result.success(Unit)))
+                        }
+                        .addOnFailureListener { e ->
+                            if (cont.isActive) cont.resumeWith(Result.success(Result.failure(e)))
+                        }
+                }
+            }
+            if (result == null) {
+                if (required) {
+                    isNetworkFailure = true
+                    coreFailedMessage = "Request timed out"
+                }
+                return false
+            }
+            return result.fold(
+                onSuccess = {
+                    deletedCount++
+                    true
+                },
+                onFailure = { e ->
+                    Log.w("CloudRepository", "Failed removing RTDB path ${ref.path}: ${e.message}")
+                    if (required) {
+                        val classified = classifyDatabaseError(e.message)
+                        if (classified.type == CloudErrorType.NETWORK) isNetworkFailure = true
+                        coreFailedMessage = e.message ?: "Failed to remove user cloud data"
+                    }
+                    false
+                }
+            )
+        }
+
+        suspend fun readSnapshot(query: com.google.firebase.database.Query): DataSnapshot? {
+            return kotlinx.coroutines.withTimeoutOrNull(10_000L) {
+                kotlinx.coroutines.suspendCancellableCoroutine<DataSnapshot?> { cont ->
+                    query.addListenerForSingleValueEvent(object : ValueEventListener {
+                        override fun onDataChange(snapshot: DataSnapshot) {
+                            if (cont.isActive) cont.resumeWith(Result.success(snapshot))
+                        }
+
+                        override fun onCancelled(error: DatabaseError) {
+                            Log.w("CloudRepository", "Snapshot read cancelled for purge: ${error.message}")
+                            if (cont.isActive) cont.resumeWith(Result.success(null))
+                        }
+                    })
+                }
+            }
+        }
+
+        // 1. Core user profile/presence nodes
+        val removedActive = removeNode(database.getReference(USERS_PATH).child(cleanUid), required = true)
+        val removedRegistered = removeNode(database.getReference(REGISTERED_USERS_PATH).child(cleanUid), required = true)
+        if (!removedActive && !removedRegistered && isNetworkFailure) {
+            return CloudPurgeResult(
+                success = false,
+                deletedNodes = deletedCount,
+                networkError = true,
+                errorMessage = coreFailedMessage
+            )
+        }
+
+        // 2. Typing indicators & public read receipt
+        removeNode(database.getReference(TYPING_PUBLIC_PATH).child(safeUid))
+        removeNode(database.getReference(READ_RECEIPTS_PATH).child(PUBLIC_READ_RECEIPTS_KEY).child(safeUid))
+
+        // 3. Incoming friend requests node + best-effort cleanup of outgoing requests
+        removeNode(database.getReference(FRIEND_REQUESTS_PATH).child(cleanUid))
+        readSnapshot(database.getReference(FRIEND_REQUESTS_PATH))?.children?.forEach { targetNode ->
+            val targetKey = targetNode.key ?: return@forEach
+            if (targetNode.hasChild(cleanUid)) {
+                removeNode(database.getReference(FRIEND_REQUESTS_PATH).child(targetKey).child(cleanUid))
+            }
+        }
+
+        // 4. Public cloud messages sent by this user
+        val pubRef = database.getReference(MESSAGES_PATH)
+        val pubSnapshot = readSnapshot(pubRef.orderByChild("senderId").equalTo(cleanUid))
+            ?: readSnapshot(pubRef)
+        pubSnapshot?.children?.forEach { child ->
+            val key = child.key ?: return@forEach
+            val sender = child.child("senderId").getValue(String::class.java) ?: ""
+            if (sender == cleanUid) {
+                removeNode(pubRef.child(key))
+            }
+        }
+
+        // 5. Private cloud messages sent by or addressed to this user
+        val privRef = database.getReference(PRIVATE_MESSAGES_PATH)
+        val privKeysToDelete = mutableSetOf<String>()
+        val bySender = readSnapshot(privRef.orderByChild("senderId").equalTo(cleanUid))
+        val byRecipient = readSnapshot(privRef.orderByChild("recipientId").equalTo(cleanUid))
+        if (bySender != null || byRecipient != null) {
+            bySender?.children?.forEach { child -> child.key?.let { privKeysToDelete.add(it) } }
+            byRecipient?.children?.forEach { child -> child.key?.let { privKeysToDelete.add(it) } }
+        } else {
+            readSnapshot(privRef)?.children?.forEach { child ->
+                val sender = child.child("senderId").getValue(String::class.java) ?: ""
+                val recipient = child.child("recipientId").getValue(String::class.java) ?: ""
+                if (sender == cleanUid || recipient == cleanUid) {
+                    child.key?.let { privKeysToDelete.add(it) }
+                }
+            }
+        }
+        privKeysToDelete.forEach { msgKey ->
+            removeNode(privRef.child(msgKey))
+        }
+
+        // 6. Private typing indicators & read receipts involving this user
+        readSnapshot(database.getReference(TYPING_PRIVATE_PATH))?.children?.forEach { roomNode ->
+            val roomKey = roomNode.key ?: return@forEach
+            if (roomNode.hasChild(safeUid)) {
+                removeNode(database.getReference(TYPING_PRIVATE_PATH).child(roomKey).child(safeUid))
+            }
+        }
+        readSnapshot(database.getReference(READ_RECEIPTS_PATH))?.children?.forEach { roomNode ->
+            val roomKey = roomNode.key ?: return@forEach
+            if (roomKey == PUBLIC_READ_RECEIPTS_KEY) return@forEach
+            if (roomKey.split("_").contains(safeUid) || roomNode.hasChild(safeUid)) {
+                removeNode(database.getReference(READ_RECEIPTS_PATH).child(roomKey).child(safeUid))
+            }
+        }
+
+        // Reset in-memory trackers
+        lastSentPrivateRead.clear()
+        lastSentPublicRead = 0L
+        clearCloudError()
+
+        val coreOk = removedActive || removedRegistered
+        return CloudPurgeResult(
+            success = coreOk,
+            deletedNodes = deletedCount,
+            networkError = isNetworkFailure,
+            errorMessage = if (coreOk) null else coreFailedMessage
+        )
+    }
 }
+
+data class CloudPurgeResult(
+    val success: Boolean,
+    val deletedNodes: Int = 0,
+    val networkError: Boolean = false,
+    val errorMessage: String? = null
+)
 
 data class CloudFriendRequest(
     val senderId: String,

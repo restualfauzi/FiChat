@@ -171,6 +171,13 @@ class ProFeaturesStore(context: Context) {
         prefs.edit().putString(KEY_GPX_ROUTES, arr.toString()).apply()
     }
 
+    fun clearAll() {
+        prefs.edit().clear().apply()
+        _lockedChatIdsFlow.value = emptySet()
+        _proBadgeVisibleFlow.value = true
+        _repeaterConfigFlow.value = RepeaterConfig()
+    }
+
     companion object {
         private const val PREFS_NAME = "fichat_pro_features"
         private const val KEY_BLOOD_TYPE = "med_blood_type"

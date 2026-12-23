@@ -41,6 +41,9 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.FiChat">
+        <meta-data
+            android:name="com.google.android.gms.ads.APPLICATION_ID"
+            android:value="ca-app-pub-2314567164260959~3875785883" />
         <uses-native-library
             android:name="libvndksupport.so"
             android:required="false" />

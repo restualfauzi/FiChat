@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.visentastudio.fichat.R
 import com.visentastudio.fichat.ui.components.ProminentDisclosureDialog
+import com.visentastudio.fichat.ui.localization.CountryFlagIcon
 import com.visentastudio.fichat.ui.localization.LanguageManager
 import com.visentastudio.fichat.ui.localization.LanguagePickerDialog
 import com.visentastudio.fichat.ui.localization.LocalAppStrings
@@ -246,13 +247,12 @@ fun OnboardingScreen(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Language,
-                            contentDescription = strings.appLanguage,
-                            tint = FiPrimary,
-                            modifier = Modifier.size(16.dp)
+                        CountryFlagIcon(
+                            languageCode = activeLanguage.code,
+                            size = 18.dp,
+                            contentDescriptionText = strings.appLanguage
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = activeLanguage.nativeName,
                             style = FiTypography.labelSmall,

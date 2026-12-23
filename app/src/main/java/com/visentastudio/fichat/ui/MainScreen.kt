@@ -94,6 +94,13 @@ fun MainScreen(
         onDispose { billingManager.release() }
     }
     val billingState by billingManager.uiState.collectAsStateWithLifecycle()
+    val rewardedAdManager = remember(appContext) {
+        com.visentastudio.fichat.data.ads.FiChatRewardedAdManager(appContext)
+    }
+    val rewardedAdState by rewardedAdManager.state.collectAsStateWithLifecycle()
+    val rewardedStrings = remember(appLanguage) {
+        com.visentastudio.fichat.ui.localization.rewardedAdStringsFor(appLanguage)
+    }
     val subStrings = remember(appLanguage) {
         com.visentastudio.fichat.ui.subscription.subscriptionStringsFor(appLanguage)
     }
@@ -102,6 +109,9 @@ fun MainScreen(
     val openPaywall: (String?) -> Unit = { notice ->
         billingManager.clearStatusMessage()
         billingManager.connectAndSync()
+        if (billingState.canWatchRewardedAd) {
+            rewardedAdManager.initializeAndPreload()
+        }
         paywallHighlightNotice = notice
         showPaywall = true
     }
@@ -477,6 +487,45 @@ fun MainScreen(
                         billingManager.restorePurchases(
                             restoredMessage = subStrings.restoreSuccess,
                             noActiveMessage = subStrings.restoreNoneFound
+                        )
+                    },
+                    rewardedAdState = rewardedAdState,
+                    onWatchRewardedAd = { activity ->
+                        if (!billingState.canWatchRewardedAd) {
+                            android.widget.Toast.makeText(
+                                appContext,
+                                rewardedStrings.dailyLimitToast,
+                                android.widget.Toast.LENGTH_LONG
+                            ).show()
+                            return@FiChatPaywallDialog
+                        }
+                        rewardedAdManager.showRewardedAd(
+                            activity = activity,
+                            onRewardEarned = {
+                                billingManager.grantRewardedProPass(
+                                    com.visentastudio.fichat.data.ads.FiChatRewardedAdManager.PRO_PASS_DURATION_MS
+                                )
+                                android.widget.Toast.makeText(
+                                    appContext,
+                                    rewardedStrings.rewardEarnedToast,
+                                    android.widget.Toast.LENGTH_LONG
+                                ).show()
+                                showPaywall = false
+                            },
+                            onUnavailable = {
+                                android.widget.Toast.makeText(
+                                    appContext,
+                                    rewardedStrings.adUnavailableToast,
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
+                            },
+                            onFailedToShow = {
+                                android.widget.Toast.makeText(
+                                    appContext,
+                                    rewardedStrings.adFailedToast,
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
+                            }
                         )
                     }
                 )

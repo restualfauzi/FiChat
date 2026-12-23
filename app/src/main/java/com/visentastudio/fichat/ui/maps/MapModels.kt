@@ -163,6 +163,10 @@ class MapOfflineStore(context: Context) {
         prefs.edit().putBoolean(KEY_RECORDING_TRACK, recording).apply()
     }
 
+    fun clearAll() {
+        prefs.edit().clear().apply()
+    }
+
     private companion object {
         const val PREFS_NAME = "fichat_map_offline"
         const val KEY_WAYPOINTS = "waypoints_json"

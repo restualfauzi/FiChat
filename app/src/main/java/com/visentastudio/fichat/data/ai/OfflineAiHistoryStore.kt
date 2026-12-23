@@ -190,6 +190,12 @@ class OfflineAiHistoryStore(private val context: Context) {
         }
     }
 
+    fun clearAll() {
+        prefs.edit().clear().apply()
+        runCatching { if (legacyHistoryFile.exists()) legacyHistoryFile.delete() }
+        runCatching { if (sessionsFile.exists()) sessionsFile.delete() }
+    }
+
     companion object {
         private const val PREFS_NAME = "offline_ai_prefs"
         private const val KEY_LAST_MODEL_ID = "last_model_id"

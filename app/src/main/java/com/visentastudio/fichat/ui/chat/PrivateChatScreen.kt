@@ -44,6 +44,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -108,7 +109,21 @@ fun PrivateChatScreen(
     val userProfile by viewModel.userProfile.collectAsState()
     val connectedDevices by viewModel.connectedDevices.collectAsState()
     val isRecordingVoiceNote by viewModel.isRecordingVoiceNote.collectAsState()
+    val recordingDurationMs by viewModel.recordingDurationMs.collectAsState()
+    val recordingAmplitudes by viewModel.recordingAmplitudes.collectAsState()
     val playingVoiceNoteId by viewModel.playingVoiceNoteId.collectAsState()
+    val playbackProgress by viewModel.playbackProgress.collectAsState()
+    val playbackPositionMs by viewModel.playbackPositionMs.collectAsState()
+    val playbackDurationMs by viewModel.playbackDurationMs.collectAsState()
+    val vnFeedback = remember(languageCode) {
+        com.visentastudio.fichat.ui.localization.voiceNoteFeedbackFor(languageCode)
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            viewModel.stopPlayingVoiceNote()
+            viewModel.discardVoiceNote()
+        }
+    }
     val transferProgress by viewModel.transferProgress.collectAsState()
     val cloudErrorState by viewModel.cloudErrorMessage.collectAsState()
     val cloudUserId by viewModel.cloudUserId.collectAsState()
@@ -475,8 +490,13 @@ fun PrivateChatScreen(
                             currentUserId = userProfile.id,
                             secondaryUserId = cloudUserId,
                             playingMessageId = playingVoiceNoteId,
+                            playbackProgress = playbackProgress,
+                            playbackPositionMs = playbackPositionMs,
+                            playbackDurationMs = playbackDurationMs,
                             onPlayVoiceNote = { msgId, base64Audio -> viewModel.playVoiceNote(msgId, base64Audio) },
                             onStopVoiceNote = { viewModel.stopPlayingVoiceNote() },
+                            onSeekVoiceNote = { msgId, progress -> viewModel.seekVoiceNote(msgId, progress) },
+                            resolveVoiceNoteDurationMs = { msgId, base64Audio -> viewModel.resolveVoiceNoteDurationMs(msgId, base64Audio) },
                             onReply = { msg -> replyingToMessage = msg },
                             onDeleteForMe = { messageId -> viewModel.deleteMessageForMe(messageId) },
                             onDeleteForEveryone = { messageId -> viewModel.deleteMessageForEveryone(messageId) },
@@ -552,8 +572,11 @@ fun PrivateChatScreen(
             replyingToMessage = replyingToMessage,
             onCancelReply = { replyingToMessage = null },
             isRecordingVoiceNote = isRecordingVoiceNote,
+            recordingDurationMs = recordingDurationMs,
+            recordingAmplitudes = recordingAmplitudes,
             isCloud = false,
             isPremium = isPremium,
+            languageCode = languageCode,
             lockMediaForPro = !isConnected,
             onRequirePremium = { onRequirePremium(socialStrings.cloudProOnlyDesc) },
             onTextChanged = { viewModel.onTypingChanged(it) },
@@ -563,12 +586,44 @@ fun PrivateChatScreen(
                         android.Manifest.permission.RECORD_AUDIO
                     ) == android.content.pm.PackageManager.PERMISSION_GRANTED
                 ) {
-                    viewModel.startRecordingVoiceNote()
+                    if (!viewModel.startRecordingVoiceNote()) {
+                        android.widget.Toast.makeText(
+                            context,
+                            vnFeedback.recordFailedToast,
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    }
                 } else {
                     audioPermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
                 }
             },
-            onStopVoiceNote = { viewModel.stopRecordingAndSendVoiceNote(replyingToMessage); replyingToMessage = null },
+            onStopVoiceNote = {
+                when (viewModel.stopRecordingAndSendVoiceNote(replyingToMessage)) {
+                    is com.visentastudio.fichat.data.media.VoiceNoteStopResult.TooShort -> {
+                        android.widget.Toast.makeText(
+                            context,
+                            vnFeedback.tooShortToast,
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                    is com.visentastudio.fichat.data.media.VoiceNoteStopResult.Failed -> {
+                        android.widget.Toast.makeText(
+                            context,
+                            vnFeedback.recordFailedToast,
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                    else -> Unit
+                }
+                replyingToMessage = null
+            },
+            onMaxVoiceNoteReached = {
+                android.widget.Toast.makeText(
+                    context,
+                    vnFeedback.maxDurationToast,
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+            },
             onDiscardVoiceNote = { viewModel.discardVoiceNote() }
         )
     }

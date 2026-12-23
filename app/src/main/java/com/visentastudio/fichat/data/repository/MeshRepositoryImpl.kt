@@ -1007,17 +1007,83 @@ class MeshRepositoryImpl(
         db.messageDao().deleteAllMessages()
     }
 
-    override suspend fun panicWipeData() {
-        // Clear all messages
+    private suspend fun wipeAllLocalStores(preserveUserId: Boolean) {
+        // Clear all Room tables
         db.messageDao().deleteAllMessages()
-        // Clear all contacts
         db.contactDao().deleteAllContacts()
-        // Clear all cached mesh devices
+        db.meshDeviceDao().clearAll()
+        db.userDao().deleteAllUsers()
+
+        // Clear DataStore preferences
+        preferencesRepository.clearAllPreferences(preserveUserId = preserveUserId)
+
+        // Clear auxiliary SharedPreferences and local history files
+        runCatching { com.visentastudio.fichat.data.pro.ProFeaturesStore(context).clearAll() }
+        runCatching { com.visentastudio.fichat.ui.tools.HikingDataStore(context).clearAll() }
+        runCatching { com.visentastudio.fichat.ui.maps.MapOfflineStore(context).clearAll() }
+        runCatching { com.visentastudio.fichat.data.ai.OfflineAiHistoryStore(context).clearAll() }
+
+        // Clear in-memory delete trackers
+        deletedConversationsMap.clear()
+        deletedMessageIdsSet.clear()
+
+        // Wipe cached media and exported GPX files
+        runCatching {
+            com.visentastudio.fichat.data.security.SecureCacheEraser.wipeTempMediaCache(context, maxAgeMillis = 0L)
+        }
+        runCatching { java.io.File(context.cacheDir, "gpx").deleteRecursively() }
+    }
+
+    override suspend fun panicWipeData() {
         meshManager.stopMeshService()
-        // Reset preferences (Settings)
-        preferencesRepository.clearAllPreferences()
-        // Restart the mesh service to get a fresh identity
+        wipeAllLocalStores(preserveUserId = true)
         meshManager.startMeshService()
+    }
+
+    override suspend fun deleteAccountAndData(): com.visentastudio.fichat.domain.repository.DeleteAccountResult {
+        val currentUser = runCatching { com.google.firebase.auth.FirebaseAuth.getInstance().currentUser }.getOrNull()
+        if (currentUser != null) {
+            val cloudResult = cloudRepository?.purgeUserCloudData(currentUser.uid)
+            if (cloudResult != null && !cloudResult.success && cloudResult.networkError) {
+                return com.visentastudio.fichat.domain.repository.DeleteAccountResult.NetworkError
+            }
+
+            val deleteOutcome = kotlinx.coroutines.withTimeoutOrNull(15_000L) {
+                kotlinx.coroutines.suspendCancellableCoroutine<Result<Unit>> { cont ->
+                    currentUser.delete()
+                        .addOnSuccessListener {
+                            if (cont.isActive) cont.resumeWith(Result.success(Result.success(Unit)))
+                        }
+                        .addOnFailureListener { e ->
+                            if (cont.isActive) cont.resumeWith(Result.success(Result.failure(e)))
+                        }
+                }
+            }
+
+            if (deleteOutcome == null) {
+                return com.visentastudio.fichat.domain.repository.DeleteAccountResult.NetworkError
+            }
+
+            val authError = deleteOutcome.exceptionOrNull()
+            if (authError != null) {
+                return when (authError) {
+                    is com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException ->
+                        com.visentastudio.fichat.domain.repository.DeleteAccountResult.RequiresRecentLogin
+                    is com.google.firebase.FirebaseNetworkException ->
+                        com.visentastudio.fichat.domain.repository.DeleteAccountResult.NetworkError
+                    else ->
+                        com.visentastudio.fichat.domain.repository.DeleteAccountResult.Failed(authError.localizedMessage)
+                }
+            }
+
+            runCatching { com.google.firebase.auth.FirebaseAuth.getInstance().signOut() }
+        }
+
+        meshManager.stopMeshService()
+        wipeAllLocalStores(preserveUserId = false)
+        preferencesRepository.setOnboardingCompleted(false)
+        meshManager.startMeshService()
+        return com.visentastudio.fichat.domain.repository.DeleteAccountResult.Success
     }
 
     override suspend fun updateUserProfile(name: String, username: String, photoUrl: String?, userId: String?) {

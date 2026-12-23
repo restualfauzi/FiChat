@@ -191,27 +191,36 @@ class ChatViewModel(
     )
 
     val isRecordingVoiceNote: StateFlow<Boolean> = voiceNoteManager.isRecording
+    val recordingDurationMs: StateFlow<Long> = voiceNoteManager.recordingDurationMs
+    val recordingAmplitudes: StateFlow<List<Float>> = voiceNoteManager.recordingAmplitudes
     val playingVoiceNoteId: StateFlow<String?> = voiceNotePlayer.playingMessageId
+    val playbackProgress: StateFlow<Float> = voiceNotePlayer.playbackProgress
+    val playbackPositionMs: StateFlow<Long> = voiceNotePlayer.playbackPositionMs
+    val playbackDurationMs: StateFlow<Long> = voiceNotePlayer.playbackDurationMs
 
-    fun startRecordingVoiceNote() {
-        voiceNoteManager.startRecording()
+    fun startRecordingVoiceNote(): Boolean {
+        return voiceNoteManager.startRecording()
     }
 
-    fun stopRecordingAndSendVoiceNote(replyToMessage: MeshMessage? = null, isCloud: Boolean = false) {
-        val base64Audio = voiceNoteManager.stopRecordingAndGetBase64()
-        if (base64Audio != null) {
+    fun stopRecordingAndSendVoiceNote(
+        replyToMessage: MeshMessage? = null,
+        isCloud: Boolean = false
+    ): com.visentastudio.fichat.data.media.VoiceNoteStopResult {
+        val result = voiceNoteManager.stopRecording()
+        if (result is com.visentastudio.fichat.data.media.VoiceNoteStopResult.Success) {
             if (isCloud) {
                 sendCloudMessage(
-                    content = base64Audio,
+                    content = result.base64Audio,
                     replyToMessage = replyToMessage,
                     type = MessageType.AUDIO_VOICE_NOTE
                 )
             } else {
                 viewModelScope.launch(errorHandler) {
-                    repository.sendVoiceNote(base64Audio, replyToMessage)
+                    repository.sendVoiceNote(result.base64Audio, replyToMessage)
                 }
             }
         }
+        return result
     }
 
     fun discardVoiceNote() {
@@ -220,6 +229,14 @@ class ChatViewModel(
 
     fun playVoiceNote(messageId: String, base64Audio: String) {
         voiceNotePlayer.playVoiceNote(messageId, base64Audio)
+    }
+
+    fun seekVoiceNote(messageId: String, progress: Float) {
+        voiceNotePlayer.seekTo(messageId, progress)
+    }
+
+    fun resolveVoiceNoteDurationMs(messageId: String, base64Audio: String): Long {
+        return voiceNotePlayer.resolveCachedDurationMs(messageId, base64Audio)
     }
 
     fun stopPlayingVoiceNote() {

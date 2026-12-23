@@ -38,7 +38,12 @@ class PrivateChatViewModel(
     )
 
     val isRecordingVoiceNote: StateFlow<Boolean> = voiceNoteManager?.isRecording ?: kotlinx.coroutines.flow.MutableStateFlow(false)
+    val recordingDurationMs: StateFlow<Long> = voiceNoteManager?.recordingDurationMs ?: kotlinx.coroutines.flow.MutableStateFlow(0L)
+    val recordingAmplitudes: StateFlow<List<Float>> = voiceNoteManager?.recordingAmplitudes ?: kotlinx.coroutines.flow.MutableStateFlow(emptyList())
     val playingVoiceNoteId: StateFlow<String?> = voiceNotePlayer?.playingMessageId ?: kotlinx.coroutines.flow.MutableStateFlow(null)
+    val playbackProgress: StateFlow<Float> = voiceNotePlayer?.playbackProgress ?: kotlinx.coroutines.flow.MutableStateFlow(0f)
+    val playbackPositionMs: StateFlow<Long> = voiceNotePlayer?.playbackPositionMs ?: kotlinx.coroutines.flow.MutableStateFlow(0L)
+    val playbackDurationMs: StateFlow<Long> = voiceNotePlayer?.playbackDurationMs ?: kotlinx.coroutines.flow.MutableStateFlow(0L)
     val transferProgress: StateFlow<com.visentastudio.fichat.domain.model.MeshTransferProgress?> = repository.transferProgress
 
     val cloudErrorMessage: StateFlow<com.visentastudio.fichat.data.repository.CloudErrorState?> = cloudRepository.cloudError
@@ -144,13 +149,17 @@ class PrivateChatViewModel(
         cloudRepository.clearCloudError()
     }
 
-    fun startRecordingVoiceNote() {
-        voiceNoteManager?.startRecording()
+    fun startRecordingVoiceNote(): Boolean {
+        return voiceNoteManager?.startRecording() ?: false
     }
 
-    fun stopRecordingAndSendVoiceNote(replyToMessage: MeshMessage? = null) {
-        val base64Audio = voiceNoteManager?.stopRecordingAndGetBase64()
-        if (base64Audio != null) {
+    fun stopRecordingAndSendVoiceNote(
+        replyToMessage: MeshMessage? = null
+    ): com.visentastudio.fichat.data.media.VoiceNoteStopResult {
+        val result = voiceNoteManager?.stopRecording()
+            ?: return com.visentastudio.fichat.data.media.VoiceNoteStopResult.Failed
+        if (result is com.visentastudio.fichat.data.media.VoiceNoteStopResult.Success) {
+            val base64Audio = result.base64Audio
             viewModelScope.launch {
                 val sentMsg = repository.sendVoiceNote(base64Audio, replyToMessage, recipientId = contactId)
 
@@ -179,6 +188,7 @@ class PrivateChatViewModel(
                 }
             }
         }
+        return result
     }
 
     fun discardVoiceNote() {
@@ -187,6 +197,14 @@ class PrivateChatViewModel(
 
     fun playVoiceNote(messageId: String, base64Audio: String) {
         voiceNotePlayer?.playVoiceNote(messageId, base64Audio)
+    }
+
+    fun seekVoiceNote(messageId: String, progress: Float) {
+        voiceNotePlayer?.seekTo(messageId, progress)
+    }
+
+    fun resolveVoiceNoteDurationMs(messageId: String, base64Audio: String): Long {
+        return voiceNotePlayer?.resolveCachedDurationMs(messageId, base64Audio) ?: 0L
     }
 
     fun stopPlayingVoiceNote() {

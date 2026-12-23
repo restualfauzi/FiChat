@@ -12,6 +12,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,6 +47,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.unit.sp
@@ -99,8 +101,13 @@ fun PublicChatMessageItem(
     onDeleteForEveryone: (String) -> Unit = {},
     onPrivateMessage: (String, String) -> Unit = { _, _ -> },
     playingMessageId: String? = null,
+    playbackProgress: Float = 0f,
+    playbackPositionMs: Long = 0L,
+    playbackDurationMs: Long = 0L,
     onPlayVoiceNote: (String, String) -> Unit = { _, _ -> },
     onStopVoiceNote: () -> Unit = {},
+    onSeekVoiceNote: (String, Float) -> Unit = { _, _ -> },
+    resolveVoiceNoteDurationMs: (String, String) -> Long = { _, _ -> 0L },
     partnerLastReadTimestamp: Long = 0L,
     readByCount: Int = 0,
     isGroupChat: Boolean = false,
@@ -121,8 +128,13 @@ fun PublicChatMessageItem(
             onDeleteForMe = onDeleteForMe,
             onDeleteForEveryone = onDeleteForEveryone,
             playingMessageId = playingMessageId,
+            playbackProgress = playbackProgress,
+            playbackPositionMs = playbackPositionMs,
+            playbackDurationMs = playbackDurationMs,
             onPlayVoiceNote = onPlayVoiceNote,
             onStopVoiceNote = onStopVoiceNote,
+            onSeekVoiceNote = onSeekVoiceNote,
+            resolveVoiceNoteDurationMs = resolveVoiceNoteDurationMs,
             partnerLastReadTimestamp = partnerLastReadTimestamp,
             readByCount = readByCount,
             isGroupChat = isGroupChat,
@@ -137,8 +149,13 @@ fun PublicChatMessageItem(
             onDeleteForMe = onDeleteForMe,
             onPrivateMessage = onPrivateMessage,
             playingMessageId = playingMessageId,
+            playbackProgress = playbackProgress,
+            playbackPositionMs = playbackPositionMs,
+            playbackDurationMs = playbackDurationMs,
             onPlayVoiceNote = onPlayVoiceNote,
             onStopVoiceNote = onStopVoiceNote,
+            onSeekVoiceNote = onSeekVoiceNote,
+            resolveVoiceNoteDurationMs = resolveVoiceNoteDurationMs,
             isE2eeEncrypted = isE2eeEncrypted,
             showMeshIndicator = showMeshIndicator
         )
@@ -174,8 +191,13 @@ private fun OtherUserMessageItem(
     onDeleteForMe: (String) -> Unit,
     onPrivateMessage: (String, String) -> Unit = { _, _ -> },
     playingMessageId: String? = null,
+    playbackProgress: Float = 0f,
+    playbackPositionMs: Long = 0L,
+    playbackDurationMs: Long = 0L,
     onPlayVoiceNote: (String, String) -> Unit = { _, _ -> },
     onStopVoiceNote: () -> Unit = {},
+    onSeekVoiceNote: (String, Float) -> Unit = { _, _ -> },
+    resolveVoiceNoteDurationMs: (String, String) -> Long = { _, _ -> 0L },
     isE2eeEncrypted: Boolean = false,
     showMeshIndicator: Boolean = false
 ) {
@@ -356,8 +378,13 @@ private fun OtherUserMessageItem(
                             message = message,
                             isCurrentUser = false,
                             playingMessageId = playingMessageId,
+                            playbackProgress = playbackProgress,
+                            playbackPositionMs = playbackPositionMs,
+                            playbackDurationMs = playbackDurationMs,
                             onPlayVoiceNote = onPlayVoiceNote,
-                            onStopVoiceNote = onStopVoiceNote
+                            onStopVoiceNote = onStopVoiceNote,
+                            onSeekVoiceNote = onSeekVoiceNote,
+                            resolveVoiceNoteDurationMs = resolveVoiceNoteDurationMs
                         )
                     } else if (message.type == MessageType.IMAGE_FILE || isRawBase64Image(message.content)) {
                         ImageMessageBubble(
@@ -395,8 +422,13 @@ private fun CurrentUserMessageItem(
     onDeleteForMe: (String) -> Unit,
     onDeleteForEveryone: (String) -> Unit,
     playingMessageId: String? = null,
+    playbackProgress: Float = 0f,
+    playbackPositionMs: Long = 0L,
+    playbackDurationMs: Long = 0L,
     onPlayVoiceNote: (String, String) -> Unit = { _, _ -> },
     onStopVoiceNote: () -> Unit = {},
+    onSeekVoiceNote: (String, Float) -> Unit = { _, _ -> },
+    resolveVoiceNoteDurationMs: (String, String) -> Long = { _, _ -> 0L },
     partnerLastReadTimestamp: Long = 0L,
     readByCount: Int = 0,
     isGroupChat: Boolean = false,
@@ -598,8 +630,13 @@ private fun CurrentUserMessageItem(
                             message = message,
                             isCurrentUser = true,
                             playingMessageId = playingMessageId,
+                            playbackProgress = playbackProgress,
+                            playbackPositionMs = playbackPositionMs,
+                            playbackDurationMs = playbackDurationMs,
                             onPlayVoiceNote = onPlayVoiceNote,
-                            onStopVoiceNote = onStopVoiceNote
+                            onStopVoiceNote = onStopVoiceNote,
+                            onSeekVoiceNote = onSeekVoiceNote,
+                            resolveVoiceNoteDurationMs = resolveVoiceNoteDurationMs
                         )
                     } else if (message.type == MessageType.IMAGE_FILE || isRawBase64Image(message.content)) {
                         ImageMessageBubble(
@@ -1126,28 +1163,65 @@ private fun formatTime(timestamp: Long): String {
     return sdf.format(Date(timestamp))
 }
 
+internal fun formatVoiceDuration(durationMs: Long): String {
+    val totalSec = (durationMs.coerceAtLeast(0L) / 1000L)
+    val mins = totalSec / 60L
+    val secs = totalSec % 60L
+    return String.format(Locale.US, "%d:%02d", mins, secs)
+}
+
 @Composable
 private fun VoiceNoteMessageBubble(
     message: MeshMessage,
     isCurrentUser: Boolean,
     playingMessageId: String?,
+    playbackProgress: Float,
+    playbackPositionMs: Long,
+    playbackDurationMs: Long,
     onPlayVoiceNote: (String, String) -> Unit,
     onStopVoiceNote: () -> Unit,
+    onSeekVoiceNote: (String, Float) -> Unit,
+    resolveVoiceNoteDurationMs: (String, String) -> Long,
     modifier: Modifier = Modifier
 ) {
     val isPlaying = playingMessageId == message.id
     val contentColor = if (isCurrentUser) Color.White else FiPrimary
+    val mutedColor = if (isCurrentUser) Color.White.copy(alpha = 0.65f) else FiSecondaryText
+    val activeBarColor = if (isCurrentUser) Color.White else IosSystemBlue
+    val inactiveBarColor = if (isCurrentUser) Color.White.copy(alpha = 0.30f) else FiPrimary.copy(alpha = 0.18f)
     val iconColor = if (isCurrentUser) Color.White else IosSystemBlue
+    val tsVoice = com.visentastudio.fichat.ui.localization.LocalToolsStrings.current
+
+    val cachedDurationMs by androidx.compose.runtime.produceState(
+        initialValue = 0L,
+        key1 = message.id,
+        key2 = message.content.length
+    ) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            resolveVoiceNoteDurationMs(message.id, message.content)
+        }
+    }
+
+    val effectiveDurationMs = when {
+        isPlaying && playbackDurationMs > 0L -> playbackDurationMs
+        cachedDurationMs > 0L -> cachedDurationMs
+        else -> 0L
+    }
+    val progress = if (isPlaying) playbackProgress.coerceIn(0f, 1f) else 0f
+
+    val bars = remember(message.id) {
+        val rng = java.util.Random(message.id.hashCode().toLong())
+        List(24) { 0.25f + rng.nextFloat() * 0.75f }
+    }
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (isCurrentUser) Color.White.copy(alpha = 0.15f) else FiPrimary.copy(alpha = 0.07f))
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (isCurrentUser) Color.White.copy(alpha = 0.14f) else FiPrimary.copy(alpha = 0.06f))
+            .padding(start = 6.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        val tsVoice = com.visentastudio.fichat.ui.localization.LocalToolsStrings.current
         IconButton(
             onClick = {
                 if (isPlaying) {
@@ -1157,33 +1231,90 @@ private fun VoiceNoteMessageBubble(
                 }
             },
             modifier = Modifier
-                .size(36.dp)
-                .clip(CircleShape)
-                .background(if (isCurrentUser) Color.White.copy(alpha = 0.25f) else IosSystemBlue.copy(alpha = 0.15f))
+                .minimumInteractiveComponentSize()
+                .testTag("voice_note_play_button_${message.id}")
         ) {
-            Icon(
-                imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                contentDescription = if (isPlaying) tsVoice.stopVoiceNoteDesc else tsVoice.playVoiceNoteDesc,
-                tint = iconColor,
-                modifier = Modifier.size(22.dp)
-            )
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(if (isCurrentUser) Color.White.copy(alpha = 0.24f) else IosSystemBlue.copy(alpha = 0.15f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                    contentDescription = if (isPlaying) tsVoice.stopVoiceNoteDesc else tsVoice.playVoiceNoteDesc,
+                    tint = iconColor,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
         }
 
-        Spacer(modifier = Modifier.width(10.dp))
+        Spacer(modifier = Modifier.width(6.dp))
 
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = if (isPlaying) tsVoice.playingVoiceNoteLabel else tsVoice.voiceNoteLabel,
-                style = FiTypography.bodyMedium,
-                fontWeight = FontWeight.Bold,
-                color = contentColor
-            )
-            Text(
-                text = tsVoice.tapToListenOffline,
-                style = FiTypography.labelSmall,
-                fontSize = 11.sp,
-                color = if (isCurrentUser) Color.White.copy(alpha = 0.7f) else FiSecondaryText
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(26.dp)
+                    .pointerInput(message.id, isPlaying) {
+                        detectTapGestures(
+                            onTap = { offset ->
+                                if (size.width > 0) {
+                                    val fraction = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                                    if (isPlaying) {
+                                        onSeekVoiceNote(message.id, fraction)
+                                    } else {
+                                        onPlayVoiceNote(message.id, message.content)
+                                    }
+                                }
+                            }
+                        )
+                    },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                bars.forEachIndexed { index, amp ->
+                    val threshold = (index + 1).toFloat() / bars.size.toFloat()
+                    val played = isPlaying && threshold <= progress + 0.02f
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height((5f + 19f * amp).dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(if (played) activeBarColor else inactiveBarColor)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(2.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (isPlaying) tsVoice.playingVoiceNoteLabel else tsVoice.voiceNoteLabel,
+                    style = FiTypography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 11.sp,
+                    color = contentColor,
+                    maxLines = 1
+                )
+                Text(
+                    text = when {
+                        isPlaying && effectiveDurationMs > 0L ->
+                            "${formatVoiceDuration(playbackPositionMs)} / ${formatVoiceDuration(effectiveDurationMs)}"
+                        effectiveDurationMs > 0L -> formatVoiceDuration(effectiveDurationMs)
+                        else -> "0:00"
+                    },
+                    style = FiTypography.labelSmall,
+                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                    fontSize = 10.sp,
+                    color = mutedColor
+                )
+            }
         }
     }
 }

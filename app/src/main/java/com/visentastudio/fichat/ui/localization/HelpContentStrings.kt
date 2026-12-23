@@ -69,100 +69,108 @@ private fun indonesianHelpContent() = HelpContentStrings(
     closeLabel = "Tutup",
     guideCategories = listOf(
         GuideCategory(
-            label = "Mesh & Cloud Pro",
+            label = "Mesh & Online Pro",
             articles = listOf(
                 GuideArticle(
-                    title = "1. Jaringan BLE Mesh Tanpa Internet",
-                    content = "FiChat menggunakan Bluetooth Low Energy (BLE) untuk menghubungkan HP langsung ke perangkat sekitar tanpa kuota data, Wi-Fi, atau sinyal seluler.\n\nCocok untuk pendakian, area terpencil, situasi darurat, konser, atau saat jaringan mati."
+                    title = "1. Tab Offline vs Online di Halaman Chats",
+                    content = "Di bagian atas halaman Chats tersedia dua tab yang jelas:\n• Offline — Chat Sekitar (Mesh): Obrolan Bluetooth LE 100% tanpa internet, Wi-Fi, atau sinyal seluler (gratis untuk semua pengguna).\n• Online — Chat Global (Cloud): Ruang obrolan lintas jarak lewat internet untuk pengguna FiChat Pro yang masuk dengan akun Google."
                 ),
                 GuideArticle(
                     title = "2. Sistem Estafet Multi-Hop",
                     content = "Jika penerima berada di luar jangkauan langsung, perangkat FiChat di antara kalian otomatis menjadi relay terenkripsi yang meneruskan pesan hop demi hop. Perangkat relay tidak dapat membaca isi pesan."
                 ),
                 GuideArticle(
-                    title = "3. Chat Cloud Global (Pengguna Pro)",
-                    content = "Pengguna FiChat Pro yang masuk dengan akun Google dapat mengakses ruang Chat Cloud Global untuk berkomunikasi jarak jauh lewat internet secara real-time.\n\nPesan, foto terkompresi, dan file Cloud tersinkronisasi instan dengan pembersihan otomatis berkala agar database tetap ringan."
+                    title = "3. Jangkauan & Ekstensi LoRa",
+                    content = "• Bluetooth LE standar: 10–100 meter antar HP (lebih jauh lewat multi-hop).\n• Ekstensi perangkat LoRa: 5–15 kilometer (hubungkan melalui tab Alat).\n• Mode Hemat Daya/Stealth: kurangi siaran BLE untuk menghemat baterai."
                 ),
                 GuideArticle(
-                    title = "4. Jangkauan & Ekstensi LoRa",
-                    content = "• Bluetooth LE standar: 10–100 meter antar HP (lebih jauh lewat multi-hop).\n• Ekstensi perangkat LoRa: 5–15 kilometer (hubungkan melalui tab Peralatan).\n• Mode Hemat Daya/Stealth: kurangi siaran BLE untuk menghemat baterai."
+                    title = "4. Mode Repeater & Broadcast Terjadwal (Pro)",
+                    content = "Pengguna FiChat Pro dapat mengaktifkan Mode Repeater di Alat → FiChat Pro Suite untuk menyiarkan pesan pengumuman/posisi secara berkala (5–60 menit). Loop broadcast tetap berjalan lintas tab selama aplikasi terbuka."
                 )
             )
         ),
         GuideCategory(
-            label = "Pesan & Lampiran",
+            label = "Pesan, Foto & File",
             articles = listOf(
                 GuideArticle(
-                    title = "1. Mesh Publik, Cloud Pro, & Chat Pribadi",
-                    content = "• Mesh Publik (Offline): Ruang obrolan terbuka untuk semua pengguna FiChat di sekitar.\n• Cloud Global (Pro): Ruang obrolan lintas jarak via internet.\n• Chat Pribadi: Obrolan 1-lawan-1 terenkripsi E2EE (offline BLE maupun online Cloud Pro)."
+                    title = "1. Simpan Gambar Offline ke Galeri",
+                    content = "Foto yang diterima lewat mesh offline maupun Cloud sekarang bisa langsung diunduh:\n• Ketuk ikon Unduh di sudut kanan bawah bubble foto, atau\n• Ketuk foto untuk layar penuh, lalu tekan tombol Unduh di pojok kanan atas.\n\nFoto tersimpan otomatis ke Galeri (folder Pictures/FiChat) tanpa memerlukan izin penyimpanan tambahan."
                 ),
                 GuideArticle(
                     title = "2. Kompresi Otomatis Gambar & File",
-                    content = "• Gambar otomatis dikompresi (≤ 45 KB di Cloud) agar pengiriman cepat dan hemat ruang database.\n• File dokumen dikompresi GZIP (≤ 64 KB di Cloud).\n• Ketuk lampiran file (FILE:) untuk langsung membuka atau menyimpannya ke folder Unduhan."
+                    content = "• Gambar otomatis dikompresi (≤ 45 KB di Cloud) agar pengiriman cepat dan hemat ruang.\n• File dokumen dikompresi GZIP (≤ 64 KB di Cloud).\n• Ketuk lampiran file (FILE:) untuk langsung membuka atau menyimpannya ke folder Unduhan."
                 ),
                 GuideArticle(
-                    title = "3. Indikator Mengetik & Tanda Baca",
-                    content = "• Indikator mengetik tampil real-time di Chat Cloud Global dan Chat Pribadi.\n• Tanda centang baca (Read Receipt) otomatis memperbarui saat lawan bicara membaca pesanmu."
+                    title = "3. Bubble Lokasi & SOS Taktis",
+                    content = "Pesan Lokasi dan SOS Darurat tampil sebagai kartu taktis lengkap dengan mini-peta grid offline, koordinat monospace, indikator baterai/ketinggian, tombol salin koordinat, dan buka di peta. Jika Kartu Medis Pro aktif, golongan darah, alergi, kontak darurat, dan pesan SOS kustom ikut terlampir otomatis."
                 ),
                 GuideArticle(
-                    title = "4. Pesan Suara, Lokasi & Hancur Otomatis",
-                    content = "• Pesan suara terkompresi 16 kHz agar ringan dikirim.\n• Kirim koordinat GPS akurat langsung di dalam obrolan.\n• Mode Self-Destruct menghapus pesan otomatis 10 detik setelah dibaca penerima."
+                    title = "4. Indikator Mengetik, Suara & Hancur Otomatis",
+                    content = "• Indikator mengetik & centang baca tampil real-time di Chat Global (Cloud) dan Chat Pribadi.\n• Pesan suara terkompresi 16 kHz agar ringan dikirim.\n• Mode Self-Destruct menghapus pesan otomatis 10 detik setelah dibaca penerima."
                 )
             )
         ),
         GuideCategory(
-            label = "Teman, QR & Profil",
+            label = "Pendakian & Outdoor",
+            articles = listOf(
+                GuideArticle(
+                    title = "1. Perlengkapan Gratis di Tab Alat",
+                    content = "Tersedia langsung tanpa langganan di bagian Pendakian & Ekspedisi:\n• Peluit Darurat (pola SOS & kontinyu).\n• Checklist Perlengkapan mendaki.\n• Timer Check-in Keselamatan (otomatis menyiarkan SOS & sirene saat waktu habis, tetap aktif lintas tab).\n• Perencana Waktu & Kebutuhan Air.\n• Mode Malam (lampu merah Night Vision).\n• Log Pendakian pribadi."
+                ),
+                GuideArticle(
+                    title = "2. Multi-Rute & Ekspor/Impor GPX (Pro)",
+                    content = "Buka Alat → FiChat Pro Suite → Rute GPX untuk menyimpan koordinat saat ini, mengimpor file GPX XML dari penyimpanan perangkat, atau membagikan rute sebagai lampiran file .gpx asli lewat Share Sheet."
+                ),
+                GuideArticle(
+                    title = "3. Ekspor Checklist & Log Pendakian (Pro)",
+                    content = "Pengguna FiChat Pro dapat mengetuk ikon Bagikan/Ekspor pada Checklist Perlengkapan maupun Log Pendakian untuk mengirim ringkasan ke tim lewat aplikasi pesan lain atau menyimpannya sebagai catatan."
+                )
+            )
+        ),
+        GuideCategory(
+            label = "FiChat Pro & Tema",
+            articles = listOf(
+                GuideArticle(
+                    title = "1. Fitur FiChat Pro Suite",
+                    content = "Fitur bertanda ikon gembok PRO membuka kemampuan lanjutan:\n• Chat Global (Cloud) & semua model AI Offline.\n• Walkie-Talkie 4 saluran, LoRa Radio, & Mode Repeater terjadwal.\n• Rute GPX (.gpx), Kartu Medis & pesan SOS kustom.\n• Ekspor Checklist & Log Pendakian.\n• Brankas Chat biometrik & badge PRO opsional.\n\nFitur darurat dasar (Mesh Offline, SOS, peluit, check-in) tetap gratis untuk semua pengguna."
+                ),
+                GuideArticle(
+                    title = "2. Tema Outdoor Eksklusif",
+                    content = "Di tab Profil → Tema Aplikasi:\n• Gratis: Terang (Light), Gelap (Dark), dan Ikuti Sistem.\n• FiChat Pro: AMOLED (hemat baterai layar OLED), Tactical Olive, dan Slate Night."
+                ),
+                GuideArticle(
+                    title = "3. Brankas Chat & Badge PRO",
+                    content = "Tahan atau buka menu pada obrolan pribadi di halaman Chats untuk menguncinya dengan sidik jari/biometrik (Chat Vault). Daftar chat terkunci dan pengaturan visibilitas badge PRO di Profil bisa dikelola dari Alat → FiChat Pro Suite → Brankas Chat dan langsung tersinkron otomatis."
+                )
+            )
+        ),
+        GuideCategory(
+            label = "Teman, QR & PTT",
             articles = listOf(
                 GuideArticle(
                     title = "1. Tambah Teman Online & Offline",
-                    content = "Buka tab Pengguna Aktif atau halaman Pesan Pribadi & Kontak untuk mengirim permintaan pertemanan lewat BLE Mesh (offline) maupun Cloud (online).\n\nNotifikasi dan lencana (badge) merah di navigasi bawah akan memberi tahu jika ada permintaan pertemanan atau pesan pribadi baru."
+                    content = "Buka tab Pengguna atau halaman Kontak untuk mengirim permintaan pertemanan lewat BLE Mesh (offline) maupun Cloud (online). Lencana merah di navigasi bawah menandakan permintaan atau pesan baru."
                 ),
                 GuideArticle(
                     title = "2. Berbagi & Pindai Kode QR (+ E2EE Otomatis)",
-                    content = "Di halaman Kontak, ketuk ikon QR untuk menampilkan Kode QR kamu atau memindai QR teman.\n\nMemindai QR langsung mengirim permintaan pertemanan sekaligus bertukar kunci publik E2EE secara otomatis tanpa ribet."
+                    content = "Di halaman Kontak, ketuk ikon QR untuk menampilkan Kode QR kamu atau memindai QR teman. Memindai QR langsung mengirim permintaan pertemanan sekaligus bertukar kunci publik E2EE."
                 ),
                 GuideArticle(
-                    title = "3. Foto Profil Akun Google",
-                    content = "Setelah masuk dengan akun Google, foto profilmu otomatis disinkronkan ke seluruh halaman: Profil, ikon tab Profil di navigasi bawah, daftar obrolan, Chat Cloud, Chat Pribadi, Pengguna Aktif, Kontak, dan Peta."
+                    title = "3. Walkie-Talkie & PTT Privat",
+                    content = "• Radio Grup: Alat → Walkie-Talkie Off-Grid (CH 1 Mesh Publik, CH 2 SOS Darurat, CH 3 Tim Taktis, CH 4 Kustom).\n• PTT Privat: Buka Chat Pribadi lalu tahan tombol mikrofon untuk suara langsung 1-lawan-1."
+                ),
+                GuideArticle(
+                    title = "4. Foto Profil Akun Google",
+                    content = "Setelah masuk dengan Google, foto profilmu otomatis disinkronkan ke Profil, ikon tab Profil, daftar obrolan, Chat Global, Chat Pribadi, Pengguna, Kontak, dan Peta."
                 )
             )
         ),
         GuideCategory(
-            label = "Walkie-Talkie & PTT",
-            articles = listOf(
-                GuideArticle(
-                    title = "1. Radio Walkie-Talkie Off-Grid",
-                    content = "Buka Peralatan -> Radio Walkie-Talkie Off-Grid.\n\nTahan tombol merah PUSH TO TALK untuk berbicara langsung secara real-time. Semua perangkat di saluran yang sama akan langsung mendengar suaramu."
-                ),
-                GuideArticle(
-                    title = "2. Push-to-Talk (PTT) Privat di Chat",
-                    content = "Di dalam halaman Chat Pribadi dengan teman, kamu juga bisa menahan tombol mikrofon/PTT privat untuk mengirim suara walkie-talkie langsung 1-lawan-1 tanpa keluar dari ruang obrolan."
-                ),
-                GuideArticle(
-                    title = "3. Pilihan Saluran Radio",
-                    content = "• CH 1 (Mesh Publik): Saluran suara utama.\n• CH 2 (SOS Darurat): Saluran khusus penyelamatan.\n• CH 3 (Tim Taktis): Koordinasi kelompok.\n• CH 4 (Frekuensi Kustom): Frekuensi privat kelompokmu."
-                )
-            )
-        ),
-        GuideCategory(
-            label = "SOS & Peta",
-            articles = listOf(
-                GuideArticle(
-                    title = "1. Suar Darurat SOS (Beacon)",
-                    content = "Tersedia di bagian atas menu Peralatan.\n\nSaat diaktifkan, FiChat menyiarkan koordinat GPS, level baterai, menyalakan strobo kode Morse SOS, dan membunyikan sirene darurat ke seluruh perangkat mesh di sekitar."
-                ),
-                GuideArticle(
-                    title = "2. Peta Offline & Radar Tim",
-                    content = "Tab Peta menampilkan posisi geografis anggota tim di sekitar lengkap dengan foto profil dan status Mesh/Cloud. Aktifkan Berbagi Lokasi Otomatis di Profil untuk pembaruan posisi berkala."
-                )
-            )
-        ),
-        GuideCategory(
-            label = "Keamanan & AI Offline",
+            label = "Keamanan & AI",
             articles = listOf(
                 GuideArticle(
                     title = "1. Enkripsi Ujung-ke-Ujung (E2E1:)",
-                    content = "Pesan pribadi diamankan dengan pertukaran kunci ECDH dan enkripsi AES-GCM 256-bit berprefiks E2E1:. Kunci publik teman bertukar otomatis melalui Kode QR atau profil Cloud sehingga perangkat perantara tidak bisa membaca pesanmu."
+                    content = "Pesan pribadi diamankan dengan pertukaran kunci ECDH dan enkripsi AES-GCM 256-bit berprefiks E2E1:. Kunci bertukar otomatis lewat Kode QR atau Cloud sehingga relay tidak bisa membaca pesanmu."
                 ),
                 GuideArticle(
                     title = "2. Kunci Aplikasi & Tombol Panik",
@@ -170,7 +178,7 @@ private fun indonesianHelpContent() = HelpContentStrings(
                 ),
                 GuideArticle(
                     title = "3. Asisten AI Offline",
-                    content = "Ketuk tombol ikon AI di halaman Obrolan untuk mengakses asisten AI lokal tanpa koneksi internet (tersedia setelah model diunduh)."
+                    content = "Ketuk tombol ikon AI di halaman Chats untuk mengakses asisten AI lokal tanpa koneksi internet (setelah model diunduh)."
                 )
             )
         )
@@ -178,55 +186,55 @@ private fun indonesianHelpContent() = HelpContentStrings(
     faqs = listOf(
         FaqEntry(
             question = "Apakah FiChat benar-benar bisa digunakan tanpa internet atau kartu SIM?",
-            answer = "Ya. Mode BLE Mesh bekerja 100% tanpa internet, paket data, atau sinyal seluler. Kamu bisa mengirim pesan, gambar terkompresi, pesan suara, dan memakai Walkie-Talkie di mana saja."
+            answer = "Ya. Tab Offline (Chat Sekitar / Mesh) bekerja 100% tanpa internet, paket data, atau sinyal seluler melalui Bluetooth LE dan relay multi-hop."
         ),
         FaqEntry(
-            question = "Apa bedanya Chat Mesh Offline dengan Chat Cloud Global Pro?",
-            answer = "Chat Mesh Offline hanya menjangkau perangkat di sekitar lewat Bluetooth/multi-hop dan gratis untuk semua pengguna. Chat Cloud Global khusus pengguna FiChat Pro yang login Google untuk mengobrol jarak jauh lewat internet secara real-time."
+            question = "Apa bedanya tab Offline (Mesh) dengan Online (Cloud Pro)?",
+            answer = "Offline (Chat Sekitar / Mesh) menjangkau perangkat di sekitar lewat Bluetooth/multi-hop dan gratis untuk semua pengguna. Online (Chat Global / Cloud) khusus pengguna FiChat Pro yang login Google untuk mengobrol jarak jauh lewat internet."
+        ),
+        FaqEntry(
+            question = "Bagaimana cara mengunduh gambar yang dikirim lewat mesh offline?",
+            answer = "Ketuk ikon Unduh di sudut kanan bawah bubble gambar, atau ketuk gambar ke layar penuh lalu tekan tombol Unduh di kanan atas. Gambar otomatis tersimpan ke Galeri (Pictures/FiChat) tanpa izin penyimpanan tambahan."
+        ),
+        FaqEntry(
+            question = "Apakah fitur darurat SOS dan pendakian dasar gratis?",
+            answer = "Ya. Tombol SOS, peluit darurat, checklist perlengkapan, timer check-in, perencana pendakian, lampu malam merah, dan log pendakian dasar gratis. Fitur bertanda gembok PRO (ekspor, GPX, Kartu Medis SOS, Repeater, Brankas Chat, dan tema outdoor) memerlukan FiChat Pro."
+        ),
+        FaqEntry(
+            question = "Bagaimana cara kerja Kartu Medis & pesan SOS kustom?",
+            answer = "Isi golongan darah, alergi, kontak darurat, dan pesan SOS di Alat → FiChat Pro Suite → Kartu Medis. Saat SOS ditekan atau Timer Check-in habis, data tersebut otomatis dilampirkan dan tampil rapi di bubble SOS penerima."
+        ),
+        FaqEntry(
+            question = "Apakah Mode Repeater & Timer Check-in tetap jalan kalau saya pindah tab?",
+            answer = "Ya. Keduanya dijalankan di tingkat utama aplikasi sehingga tetap aktif saat Anda berpindah ke Chats, Pengguna, Peta, atau Profil selama aplikasi masih terbuka."
+        ),
+        FaqEntry(
+            question = "Bagaimana cara mengunci obrolan tertentu dengan sidik jari?",
+            answer = "Pada daftar Chat Pribadi di halaman Chats, buka menu obrolan lalu pilih Kunci Chat (fitur Pro). Untuk membuka atau mengelola daftar chat terkunci, gunakan biometrik atau buka Alat → FiChat Pro Suite → Brankas Chat."
+        ),
+        FaqEntry(
+            question = "Bagaimana cara mengekspor atau mengimpor rute GPX?",
+            answer = "Buka Alat → FiChat Pro Suite → Rute GPX. Anda bisa menyimpan koordinat saat ini, mengimpor file .gpx dari penyimpanan HP, atau membagikan rute sebagai lampiran file .gpx asli lewat Share Sheet."
         ),
         FaqEntry(
             question = "Bagaimana cara menambah teman dan mengaktifkan enkripsi E2EE otomatis?",
-            answer = "Buka tab Pengguna Aktif untuk mengetuk Tambah Teman, atau buka Kontak -> ikon QR untuk membagikan maupun memindai Kode QR teman. Scan QR otomatis mengirim permintaan pertemanan sekaligus menukar kunci E2EE."
+            answer = "Buka tab Pengguna untuk mengetuk Tambah Teman, atau buka Kontak → ikon QR untuk membagikan/memindai Kode QR teman. Scan QR otomatis mengirim permintaan pertemanan sekaligus bertukar kunci E2EE."
         ),
         FaqEntry(
-            question = "Mengapa gambar dan file yang dikirim di Cloud dikompresi?",
-            answer = "Supaya database tetap hemat dan pengiriman cepat di jaringan lambat. Gambar otomatis dikompresi (≤ 45 KB) dan file dokumen dikompresi GZIP (≤ 64 KB). Penerima tinggal mengetuk lampiran FILE: untuk membuka atau menyimpannya ke Unduhan."
-        ),
-        FaqEntry(
-            question = "Apakah ada indikator sedang mengetik dan centang sudah dibaca?",
-            answer = "Ya. Baik di Chat Cloud Global maupun Chat Pribadi tersedia indikator mengetik real-time serta tanda baca (Read Receipt) agar kamu tahu saat pesan sudah dibaca."
-        ),
-        FaqEntry(
-            question = "Bagaimana cara menggunakan Walkie-Talkie dan PTT Privat?",
-            answer = "Untuk radio grup, buka Peralatan -> Radio Walkie-Talkie, pilih saluran yang sama, lalu tahan tombol merah. Untuk suara langsung 1-lawan-1, buka Chat Pribadi dengan teman dan tahan tombol PTT privat."
-        ),
-        FaqEntry(
-            question = "Apakah pesan pribadi saya aman dari sadapan?",
-            answer = "Ya. Pesan pribadi dienkripsi ujung-ke-ujung dengan protokol E2E1: (ECDH + AES-GCM 256-bit). Node relay perantara hanya meneruskan paket terenkripsi dan tidak bisa membaca isinya."
-        ),
-        FaqEntry(
-            question = "Mengapa foto profil Google saya perlu login?",
-            answer = "Saat akun Google ditautkan, FiChat otomatis menyinkronkan foto profilmu ke Profil, tab Profil navigasi bawah, Chat Cloud, Chat Pribadi, Pengguna Aktif, Kontak, dan Peta agar teman mudah mengenalimu."
-        ),
-        FaqEntry(
-            question = "Apakah pesan lama di Cloud menumpuk selamanya?",
-            answer = "Tidak. FiChat menjalankan pembersihan otomatis berkala untuk pesan Cloud lama, media, dan permintaan pertemanan kedaluwarsa agar database tetap cepat dan ringan."
-        ),
-        FaqEntry(
-            question = "Kenapa pesan suara atau gambar gagal terkirim?",
-            answer = "Pastikan izin Bluetooth, Lokasi, dan Mikrofon/Kamera aktif. Untuk mode offline BLE, pastikan jarak kedua HP masih dalam jangkauan atau terdapat node relay di antara kalian."
+            question = "Kenapa pesan suara atau gambar gagal terkirim di mode offline?",
+            answer = "Pastikan izin Bluetooth, Lokasi, dan Mikrofon/Kamera aktif, lalu pastikan jarak kedua HP masih dalam jangkauan atau terdapat node relay di antara kalian."
         )
     ),
     tourSteps = listOf(
         TourStepContent(
-            title = "Obrolan Mesh & Cloud Pro",
-            description = "Beralih antara Chat Mesh publik (offline tanpa internet) dan Chat Cloud Global (khusus Pro via internet). Dilengkapi kompresi gambar/file otomatis, indikator mengetik, tanda baca, dan tombol AI Offline.",
+            title = "Tab Offline & Online di Chats",
+            description = "Beralih cepat antara Offline (Chat Sekitar / Mesh gratis) dan Online (Chat Global / Cloud Pro). Foto yang diterima bisa langsung diunduh ke Galeri dari bubble maupun layar penuh.",
             targetTab = 0,
-            badgeLabel = "Obrolan"
+            badgeLabel = "Chats"
         ),
         TourStepContent(
             title = "Pengguna Aktif & Tambah Teman",
-            description = "Temukan pengguna sekitar (BLE Mesh) maupun online (Cloud) dengan foto profil Google yang tersinkron. Tambah teman langsung, lihat lencana permintaan baru, atau pindai QR di Kontak untuk tukar kunci E2EE otomatis.",
+            description = "Temukan pengguna sekitar (BLE Mesh) maupun online (Cloud) dengan foto profil Google tersinkron. Tambah teman langsung atau pindai QR di Kontak untuk tukar kunci E2EE otomatis.",
             targetTab = 1,
             badgeLabel = "Pengguna"
         ),
@@ -237,20 +245,20 @@ private fun indonesianHelpContent() = HelpContentStrings(
             badgeLabel = "Peta"
         ),
         TourStepContent(
-            title = "Walkie-Talkie, SOS & LoRa",
-            description = "Gunakan radio Walkie-Talkie 4 saluran, aktifkan Suar Darurat SOS (GPS + sirene + strobo Morse), serta hubungkan perangkat LoRa untuk jangkauan hingga berkilo-kilometer.",
+            title = "Alat Darurat, Pendakian & Pro Suite",
+            description = "Akses SOS, Walkie-Talkie, LoRa, alat pendakian (peluit, check-in, checklist, log, lampu malam), hingga FiChat Pro Suite (GPX, Kartu Medis SOS, Repeater, Brankas Chat).",
             targetTab = 3,
-            badgeLabel = "Peralatan"
+            badgeLabel = "Alat"
         ),
         TourStepContent(
-            title = "Chat Pribadi E2EE & PTT Privat",
-            description = "Buka obrolan pribadi dengan teman dari daftar Obrolan atau Kontak untuk menikmati enkripsi E2E1:, lampiran file yang bisa langsung dibuka/disimpan, serta suara PTT privat tahan-untuk-bicara.",
+            title = "Chat Pribadi E2EE & Brankas Chat",
+            description = "Nikmati enkripsi E2E1:, lampiran file/foto yang bisa disimpan, PTT privat tahan-untuk-bicara, serta opsi kunci obrolan biometrik (Pro).",
             targetTab = 0,
-            badgeLabel = "Chat Pribadi"
+            badgeLabel = "Pribadi"
         ),
         TourStepContent(
-            title = "Profil, Keamanan & Panduan",
-            description = "Tautkan akun Google untuk foto profil di semua halaman & akses Cloud Pro, atur Kunci Aplikasi, Tombol Panik, atau buka Panduan Pengguna & FAQ kapan saja.",
+            title = "Profil, Tema Outdoor & Panduan",
+            description = "Tautkan Google, kelola FiChat Pro & badge PRO, pilih tema Terang/Gelap/Sistem atau tema outdoor Pro (AMOLED, Tactical Olive, Slate Night), dan buka Panduan/FAQ kapan saja.",
             targetTab = 4,
             badgeLabel = "Profil"
         )
@@ -272,59 +280,54 @@ private fun malayHelpContent() = HelpContentStrings(
     closeLabel = "Tutup",
     guideCategories = listOf(
         GuideCategory(
-            label = "Mesh & Cloud Pro",
+            label = "Mesh & Online Pro",
             articles = listOf(
                 GuideArticle(
-                    title = "1. Rangkaian BLE Mesh Tanpa Internet",
-                    content = "FiChat menggunakan Bluetooth Low Energy (BLE) untuk menyambung telefon secara terus tanpa data mudah alih, Wi-Fi, atau menara selular."
+                    title = "1. Tab Offline vs Online di Chats",
+                    content = "Gunakan tab Offline (Sembang Sekitar / Mesh Bluetooth percuma tanpa internet) atau tab Online (Sembang Global / Cloud untuk pelanggan FiChat Pro dengan Google Sign-In)."
                 ),
                 GuideArticle(
-                    title = "2. Chat Cloud Global (Pengguna Pro)",
-                    content = "Pengguna FiChat Pro yang log masuk dengan Google boleh berhubung jarak jauh melalui internet secara masa nyata dengan pembersihan automatik pangkalan data."
+                    title = "2. Mod Repeater Berjadual (Pro)",
+                    content = "Aktifkan Mod Repeater di Alatan → FiChat Pro Suite untuk menghantar mesej berkala (5–60 minit) secara automatik merentasi tab selagi aplikasi dibuka."
                 )
             )
         ),
         GuideCategory(
-            label = "Mesej & Lampiran",
+            label = "Mesej, Foto & Fail",
             articles = listOf(
                 GuideArticle(
-                    title = "1. Mampatan Gambar & Fail Automatik",
-                    content = "Gambar dimampatkan automatik (≤ 45 KB di Cloud) dan dokumen GZIP (≤ 64 KB). Ketik lampiran FILE: untuk buka atau simpan ke Muat Turun."
+                    title = "1. Simpan Foto Mesh ke Galeri",
+                    content = "Ketik ikon Muat Turun pada sudut bawah gambar atau dalam paparan skrin penuh untuk menyimpan foto terus ke Galeri (Pictures/FiChat) tanpa kebenaran storan tambahan."
                 ),
                 GuideArticle(
-                    title = "2. Penunjuk Menaip & Tanda Baca",
-                    content = "Penunjuk menaip masa nyata dan tanda baca (Read Receipt) tersedia di Chat Cloud Global dan Chat Peribadi."
+                    title = "2. Mampatan Fail & Buih SOS Taktikal",
+                    content = "Gambar (≤ 45 KB di Cloud) dan dokumen GZIP (≤ 64 KB) dimampatkan automatik. Buih Lokasi & SOS memaparkan peta mini grid, koordinat, bateri, serta Kad Perubatan SOS Pro."
                 )
             )
         ),
         GuideCategory(
-            label = "Rakan, QR & Profil",
+            label = "Pendakian & Pro Suite",
+            articles = listOf(
+                GuideArticle(
+                    title = "1. Alatan Pendakian Percuma",
+                    content = "Wisel Kecemasan, Senarai Semak Peralatan, Pemasa Check-in Keselamatan (auto-SOS merentasi tab), Perancang Masa & Air, Mod Malam Merah, dan Log Pendakian."
+                ),
+                GuideArticle(
+                    title = "2. FiChat Pro Suite & Tema Outdoor",
+                    content = "Laluan GPX (.gpx), Kad Perubatan & mesej SOS tersuai, eksport senarai semak/log, Bilik Kebal Sembang biometrik, lencana PRO, serta tema AMOLED, Tactical Olive, dan Slate Night."
+                )
+            )
+        ),
+        GuideCategory(
+            label = "Rakan, QR & PTT",
             articles = listOf(
                 GuideArticle(
                     title = "1. Tambah Rakan & Imbas Kod QR",
-                    content = "Tambah rakan secara offline (BLE) atau online (Cloud). Imbas kod QR rakan untuk tambah kenalan dan tukar kunci E2EE secara automatik."
+                    content = "Tambah rakan secara offline (BLE) atau online (Cloud). Imbas kod QR di Kenalan untuk tambah kenalan dan tukar kunci E2EE secara automatik."
                 ),
                 GuideArticle(
-                    title = "2. Segerak Foto Profil Google",
-                    content = "Foto profil Google disegerakkan ke semua halaman termasuk bar navigasi bawah, Chat Cloud, Chat Peribadi, Pengguna Aktif, Kenalan, dan Peta."
-                )
-            )
-        ),
-        GuideCategory(
-            label = "Walkie-Talkie & PTT",
-            articles = listOf(
-                GuideArticle(
-                    title = "1. Radio Kumpulan & PTT Peribadi",
-                    content = "Gunakan radio 4 saluran di tab Peralatan atau tahan butang PTT peribadi di dalam Chat Peribadi untuk suara 1-ke-1 secara terus."
-                )
-            )
-        ),
-        GuideCategory(
-            label = "SOS & Peta",
-            articles = listOf(
-                GuideArticle(
-                    title = "1. Suar Kecemasan SOS & Radar Pasukan",
-                    content = "Siarkan koordinat GPS, tahap bateri, strob Morse SOS, dan siren. Pantau lokasi ahli pasukan secara luar talian dan dalam talian pada tab Peta."
+                    title = "2. Radio Walkie-Talkie & PTT Peribadi",
+                    content = "Gunakan radio 4 saluran di tab Alatan atau tahan butang PTT peribadi di dalam Chat Peribadi untuk suara 1-ke-1 secara terus."
                 )
             )
         ),
@@ -339,21 +342,21 @@ private fun malayHelpContent() = HelpContentStrings(
         )
     ),
     faqs = listOf(
-        FaqEntry("Adakah FiChat berfungsi tanpa internet?", "Ya. Mod BLE Mesh berfungsi 100% luar talian melalui Bluetooth LE dan relay multi-hop."),
-        FaqEntry("Apakah beza Mesh Offline dengan Cloud Pro?", "Mesh percuma untuk jarak dekat tanpa internet, manakala Cloud Pro membolehkan sembang global jarak jauh melalui internet."),
-        FaqEntry("Bagaimana menambah rakan dan bertukar kunci E2EE?", "Ketik Tambah Rakan di Pengguna Aktif atau imbas kod QR rakan di halaman Kenalan untuk pertukaran kunci E2EE automatik."),
-        FaqEntry("Bolehkah saya membuka fail yang dihantar di Cloud?", "Ya. Gambar (≤ 45 KB) dan fail GZIP (≤ 64 KB) dimampatkan automatik. Ketik lampiran FILE: untuk buka atau simpan ke Muat Turun."),
-        FaqEntry("Adakah penunjuk menaip & tanda baca disokong?", "Ya, kedua-duanya berfungsi secara masa nyata di Chat Cloud dan Chat Peribadi."),
-        FaqEntry("Bagaimana menggunakan PTT Peribadi?", "Buka Chat Peribadi dengan rakan dan tahan butang PTT untuk menghantar suara langsung."),
-        FaqEntry("Adakah foto profil Google dipaparkan di semua halaman?", "Ya, foto disegerakkan secara automatik merentasi semua skrin utama dan senarai kenalan.")
+        FaqEntry("Adakah FiChat berfungsi tanpa internet?", "Ya. Tab Offline (Sembang Sekitar / Mesh) berfungsi 100% luar talian melalui Bluetooth LE dan relay multi-hop."),
+        FaqEntry("Apakah beza tab Offline dengan Online (Cloud Pro)?", "Offline (Mesh) percuma untuk jarak dekat tanpa internet, manakala Online (Cloud Global Pro) membolehkan sembang global jarak jauh melalui internet."),
+        FaqEntry("Bagaimana menyimpan gambar dari mesh offline?", "Ketik ikon Muat Turun pada sudut bubble gambar atau dalam paparan skrin penuh untuk menyimpannya ke Galeri (Pictures/FiChat)."),
+        FaqEntry("Adakah alatan kecemasan asas percuma?", "Ya. SOS, wisel, senarai semak, check-in, perancang pendakian, lampu malam, dan log asas percuma. Ciri bertanda kunci PRO memerlukan FiChat Pro."),
+        FaqEntry("Adakah Mod Repeater & pemasa Check-in kekal aktif apabila tukar tab?", "Ya, kedua-duanya berjalan di peringkat utama aplikasi merentasi semua tab selagi aplikasi terbuka."),
+        FaqEntry("Bagaimana mengekspor atau mengimport fail GPX?", "Buka Alatan → FiChat Pro Suite → Laluan GPX untuk simpan koordinat, import XML GPX, atau kongsi fail .gpx asli melalui Share Sheet."),
+        FaqEntry("Bagaimana mengunci sembang peribadi?", "Buka menu pada sembang peribadi di Chats dan pilih Kunci Chat (Pro), atau urus di Alatan → FiChat Pro Suite → Bilik Kebal Sembang.")
     ),
     tourSteps = listOf(
-        TourStepContent("Sembang Mesh & Cloud Pro", "Tukar antara Chat Mesh luar talian dan Cloud Global Pro dengan mampatan fail automatik, penunjuk menaip, tanda baca, dan AI Offline.", 0, "Sembang"),
-        TourStepContent("Pengguna Aktif & Kod QR", "Cari pengguna sekitar atau online lengkap dengan foto Google. Tambah rakan atau imbas QR di Kenalan untuk kunci E2EE automatik.", 1, "Pengguna"),
+        TourStepContent("Tab Offline & Online di Chats", "Tukar antara Offline (Mesh percuma) dan Online (Cloud Global Pro). Muat turun foto terus ke Galeri.", 0, "Chats"),
+        TourStepContent("Pengguna Aktif & Kod QR", "Cari pengguna sekitar atau online dengan foto Google. Imbas QR di Kenalan untuk kunci E2EE automatik.", 1, "Pengguna"),
         TourStepContent("Peta & Radar Pasukan", "Lihat kedudukan rakan dan suar kecemasan SOS terus pada peta.", 2, "Peta"),
-        TourStepContent("Walkie-Talkie, SOS & LoRa", "Akses radio 4 saluran, Suar SOS, dan sambungan LoRa di tab Peralatan.", 3, "Peralatan"),
-        TourStepContent("Chat Peribadi E2EE & PTT", "Nikmati penyulitan E2E1:, buka/simpan fail lampiran, dan tahan-untuk-bercakap PTT peribadi.", 0, "Peribadi"),
-        TourStepContent("Profil, Keselamatan & Bantuan", "Pautkan akaun Google, urus langganan Pro, Kunci Aplikasi, Butang Panik, serta Panduan & FAQ.", 4, "Profil")
+        TourStepContent("Alatan, Pendakian & Pro Suite", "Akses SOS, Walkie-Talkie, LoRa, alatan pendakian, serta FiChat Pro Suite (GPX, Kad Perubatan, Repeater, Bilik Kebal).", 3, "Alatan"),
+        TourStepContent("Chat Peribadi E2EE & Kunci Chat", "Nikmati penyulitan E2E1:, muat turun foto/fail, PTT peribadi, dan kunci sembang biometrik (Pro).", 0, "Peribadi"),
+        TourStepContent("Profil, Tema Outdoor & Bantuan", "Pautkan Google, urus FiChat Pro, pilih tema AMOLED/Olive/Slate, serta buka Panduan & FAQ.", 4, "Profil")
     )
 )
 
@@ -372,100 +375,108 @@ private fun englishHelpContent() = HelpContentStrings(
     closeLabel = "Close",
     guideCategories = listOf(
         GuideCategory(
-            label = "Mesh & Cloud Pro",
+            label = "Mesh & Online Pro",
             articles = listOf(
                 GuideArticle(
-                    title = "1. Off-Grid BLE Mesh Networking",
-                    content = "FiChat uses Bluetooth Low Energy (BLE) to connect nearby phones directly without cellular data, Wi-Fi, or cell towers.\n\nIdeal for hiking, remote areas, disaster recovery, festivals, or network outages."
+                    title = "1. Offline vs Online Tabs in Chats",
+                    content = "Chats now offers two clear top tabs:\n• Offline — Nearby Chat (Mesh): 100% off-grid Bluetooth LE messaging with no internet, Wi-Fi, or cellular service (free for everyone).\n• Online — Global Chat (Cloud): Real-time long-distance internet room for FiChat Pro users signed in with Google."
                 ),
                 GuideArticle(
                     title = "2. Multi-Hop Relay System",
                     content = "If your recipient is out of direct range, intermediate FiChat devices act as encrypted relays that automatically forward messages hop-by-hop without being able to read them."
                 ),
                 GuideArticle(
-                    title = "3. Global Cloud Chat (Pro Users)",
-                    content = "FiChat Pro subscribers signed in with Google can join the Global Cloud Chat room for real-time long-distance messaging over the internet.\n\nMessages, compressed photos, and files sync instantly with periodic automatic cleanup to keep the database lean."
+                    title = "3. Range & LoRa Extension",
+                    content = "• Standard Bluetooth LE: 10–100 meters per hop.\n• LoRa hardware extension: 5–15 kilometers (connect via Tools).\n• Stealth / Power-Saver Mode: reduce BLE advertising to save battery."
                 ),
                 GuideArticle(
-                    title = "4. Range & LoRa Extension",
-                    content = "• Standard Bluetooth LE: 10–100 meters per hop.\n• LoRa hardware extension: 5–15 kilometers (connect via Tools).\n• Stealth / Power-Saver Mode: reduce BLE advertising to save battery."
+                    title = "4. Repeater Mode & Scheduled Broadcast (Pro)",
+                    content = "FiChat Pro subscribers can enable Repeater Mode in Tools → FiChat Pro Suite to broadcast announcements or status updates every 5–60 minutes. The schedule stays active across tabs while the app is open."
                 )
             )
         ),
         GuideCategory(
-            label = "Messaging & Files",
+            label = "Messaging, Photos & Files",
             articles = listOf(
                 GuideArticle(
-                    title = "1. Public Mesh, Cloud Pro & Private Chat",
-                    content = "• Public Mesh (Offline): Open room visible to all nearby FiChat nodes.\n• Global Cloud (Pro): Long-distance internet chat room.\n• Private Chat: 1-on-1 conversations protected with E2EE (works offline via BLE and online via Cloud Pro)."
+                    title = "1. Save Offline Mesh Photos to Gallery",
+                    content = "Any photo received over offline Mesh or Cloud can now be saved directly:\n• Tap the Download button in the bottom-right corner of the photo bubble, or\n• Open the photo full-screen and tap Download in the top-right bar.\n\nPhotos save to your Gallery (Pictures/FiChat) with zero extra storage permissions."
                 ),
                 GuideArticle(
                     title = "2. Auto-Compressed Images & Files",
-                    content = "• Images are automatically compressed (≤ 45 KB in Cloud) for fast transfer and small storage footprint.\n• Document files are GZIP-compressed (≤ 64 KB in Cloud).\n• Tap any FILE: attachment to open it directly or save it to Downloads."
+                    content = "• Images compress automatically (≤ 45 KB in Cloud) for fast transfer.\n• Document files use GZIP compression (≤ 64 KB in Cloud).\n• Tap any FILE: attachment to open it or save it to Downloads."
                 ),
                 GuideArticle(
-                    title = "3. Typing Indicators & Read Receipts",
-                    content = "• Real-time typing indicators appear in both Global Cloud Chat and Private Chat.\n• Read receipts update automatically when your partner opens and reads your messages."
+                    title = "3. Tactical Location & SOS Bubbles",
+                    content = "Shared Location and SOS Emergency messages appear as tactical cards with an offline grid mini-map, monospace coordinates, battery/altitude chips, copy button, and Open Map action. When Pro Medical ID is enabled, blood type, allergies, emergency contact, and custom SOS note attach automatically."
                 ),
                 GuideArticle(
-                    title = "4. Voice Notes, Location & Self-Destruct",
-                    content = "• Lightweight 16 kHz compressed voice notes.\n• Share live GPS coordinates in-chat.\n• Self-Destruct mode erases messages permanently 10 seconds after being read."
+                    title = "4. Typing, Voice Notes & Self-Destruct",
+                    content = "• Real-time typing indicators and read receipts in Global Cloud and Private Chats.\n• Lightweight 16 kHz compressed voice notes.\n• Self-Destruct erases messages permanently 10 seconds after being read."
                 )
             )
         ),
         GuideCategory(
-            label = "Friends, QR & Profile",
+            label = "Hiking & Outdoor",
+            articles = listOf(
+                GuideArticle(
+                    title = "1. Free Expedition Tools",
+                    content = "Available to everyone under Tools → Hiking & Expedition:\n• Emergency Whistle (SOS & continuous tones).\n• Packing Checklist.\n• Safety Check-In Timer (auto-SOS + siren if expired, active across tabs).\n• Hike Time & Water Planner.\n• Night Vision red light mode.\n• Personal Hike Log."
+                ),
+                GuideArticle(
+                    title = "2. Multi-Route GPX Import & Export (Pro)",
+                    content = "Open Tools → FiChat Pro Suite → GPX Routes to pin your current location, import .gpx XML files from your device, or export any saved route as a real .gpx file attachment via the Share Sheet."
+                ),
+                GuideArticle(
+                    title = "3. Export Checklists & Hike Logs (Pro)",
+                    content = "Pro users can tap the Share/Export icon inside Packing Checklist and Hike Log to send formatted summaries to teammates or save backups."
+                )
+            )
+        ),
+        GuideCategory(
+            label = "FiChat Pro & Themes",
+            articles = listOf(
+                GuideArticle(
+                    title = "1. FiChat Pro Suite Overview",
+                    content = "Features marked with the PRO lock badge unlock advanced tools:\n• Global Chat (Cloud) & all Offline AI models.\n• 4-channel Walkie-Talkie, LoRa Radio & scheduled Repeater.\n• GPX Routes (.gpx), Medical ID & custom SOS notes.\n• Packing Checklist & Hike Log export.\n• Biometric Chat Vault & optional PRO badge.\n\nCore emergency safety (Offline Mesh, SOS, whistle, check-in) always stays free."
+                ),
+                GuideArticle(
+                    title = "2. Exclusive Outdoor Themes",
+                    content = "In Profile → App Theme:\n• Free: Light, Dark, and Follow System.\n• FiChat Pro: AMOLED (OLED battery saver), Tactical Olive, and Slate Night."
+                ),
+                GuideArticle(
+                    title = "3. Chat Vault & PRO Badge",
+                    content = "Use the menu on any private chat in Chats to lock it with biometrics (Pro). Manage locked conversations and toggle the PRO badge on your Profile inside Tools → FiChat Pro Suite → Chat Vault; changes sync instantly across tabs."
+                )
+            )
+        ),
+        GuideCategory(
+            label = "Friends, QR & PTT",
             articles = listOf(
                 GuideArticle(
                     title = "1. Add Friends Offline & Online",
-                    content = "Use the Active Users tab or Direct Messages & Contacts to send friend requests over BLE Mesh (offline) or Cloud (online).\n\nBottom navigation badges and notifications alert you whenever new private messages or friend requests arrive."
+                    content = "Use the Users tab or Contacts to send friend requests over BLE Mesh (offline) or Cloud (online). Navigation badges alert you whenever new messages or requests arrive."
                 ),
                 GuideArticle(
                     title = "2. Share & Scan QR Code (+ Auto E2EE)",
-                    content = "Open Contacts and tap the QR icon to show your personal QR code or scan a friend's code.\n\nScanning instantly sends a friend request and exchanges E2EE public keys automatically."
+                    content = "In Contacts, tap the QR icon to display or scan a friend's QR code. Scanning automatically sends the friend request and exchanges E2EE public keys."
                 ),
                 GuideArticle(
-                    title = "3. Synced Google Profile Photos",
-                    content = "Linking your Google account syncs your profile photo everywhere: Profile, the bottom Profile tab icon, chat list, Cloud Chat, Private Chat header & bubbles, Active Users, Contacts, and Maps."
+                    title = "3. Walkie-Talkie & Private PTT",
+                    content = "• Group Radio: Tools → Off-Grid Walkie-Talkie (CH 1 Public Mesh, CH 2 Emergency SOS, CH 3 Tactical Team, CH 4 Custom).\n• Private PTT: Inside any Private Chat, hold the private PTT button for live 1-on-1 audio."
+                ),
+                GuideArticle(
+                    title = "4. Synced Google Profile Photos",
+                    content = "Linking Google syncs your profile photo everywhere: Profile, bottom tab icon, chat list, Global Cloud Chat, Private Chat, Users, Contacts, and Maps."
                 )
             )
         ),
         GuideCategory(
-            label = "Walkie-Talkie & PTT",
-            articles = listOf(
-                GuideArticle(
-                    title = "1. Off-Grid Walkie-Talkie Radio",
-                    content = "Go to Tools -> Off-Grid Walkie-Talkie Radio.\n\nHold the red PUSH TO TALK button to stream live voice audio to all nearby devices tuned to the same channel."
-                ),
-                GuideArticle(
-                    title = "2. Private Push-to-Talk (PTT)",
-                    content = "Inside any Private Chat, hold the private PTT button to transmit live 1-on-1 push-to-talk voice directly to your friend without leaving the chat."
-                ),
-                GuideArticle(
-                    title = "3. Radio Channels",
-                    content = "• CH 1 (Public Mesh): Main public voice channel.\n• CH 2 (Emergency SOS): Rescue and emergency channel.\n• CH 3 (Tactical Team): Group coordination.\n• CH 4 (Custom Frequency): Private team frequency."
-                )
-            )
-        ),
-        GuideCategory(
-            label = "SOS & Maps",
-            articles = listOf(
-                GuideArticle(
-                    title = "1. Emergency SOS Beacon",
-                    content = "Located at the top of the Tools tab.\n\nBroadcasts your GPS coordinates and battery level, flashes a Morse code SOS strobe, and triggers an emergency siren to surrounding mesh nodes."
-                ),
-                GuideArticle(
-                    title = "2. Offline Map & Team Radar",
-                    content = "View nearby and cloud-connected team members directly on the map with synced profile photos. Enable Auto Share Location in Profile for periodic updates."
-                )
-            )
-        ),
-        GuideCategory(
-            label = "Security & Offline AI",
+            label = "Security & AI",
             articles = listOf(
                 GuideArticle(
                     title = "1. End-to-End Encryption (E2E1:)",
-                    content = "Private chats use E2E1: ECDH key exchange with AES-GCM 256-bit encryption. Keys exchange automatically via QR code scan or Cloud presence so relay nodes can never decrypt your messages."
+                    content = "Private chats use E2E1: ECDH key exchange with AES-GCM 256-bit encryption. Relay nodes only forward ciphertext and cannot read your conversations."
                 ),
                 GuideArticle(
                     title = "2. App Lock & Panic Wipe",
@@ -481,55 +492,55 @@ private fun englishHelpContent() = HelpContentStrings(
     faqs = listOf(
         FaqEntry(
             question = "Does FiChat really work without internet or cellular service?",
-            answer = "Yes. BLE Mesh mode works 100% off-grid using Bluetooth LE and multi-hop relay. Send messages, compressed photos, voice notes, and use Walkie-Talkie anywhere without data or SIM cards."
+            answer = "Yes. The Offline tab (Nearby Chat / Mesh) works 100% off-grid using Bluetooth LE and multi-hop relay with no data or SIM card."
         ),
         FaqEntry(
-            question = "What is the difference between Offline Mesh and Global Cloud Pro?",
-            answer = "Offline Mesh connects nearby devices over Bluetooth/multi-hop and is free for everyone. Global Cloud Chat is a FiChat Pro feature (with Google Sign-In) for real-time long-distance messaging over the internet."
+            question = "What is the difference between Offline (Mesh) and Online (Cloud Pro)?",
+            answer = "Offline (Nearby Chat / Mesh) connects nearby devices via Bluetooth/multi-hop and is free for everyone. Online (Global Chat / Cloud) is a FiChat Pro feature (with Google Sign-In) for real-time long-distance messaging over the internet."
+        ),
+        FaqEntry(
+            question = "How do I save images received over offline mesh?",
+            answer = "Tap the Download icon in the bottom-right corner of the photo bubble, or tap the photo full-screen and press Download in the top-right bar. Images save directly to Gallery (Pictures/FiChat) without extra storage permissions."
+        ),
+        FaqEntry(
+            question = "Are basic SOS and hiking safety tools free?",
+            answer = "Yes. SOS Beacon, Emergency Whistle, Packing Checklist, Safety Check-In Timer, Hike Planner, Night Vision red light, and basic Hike Log are free. Items with the PRO lock badge require FiChat Pro."
+        ),
+        FaqEntry(
+            question = "How do Medical ID and custom SOS messages work?",
+            answer = "Set your blood type, allergies, emergency contact, and custom note under Tools → FiChat Pro Suite → Medical ID. When you trigger SOS or a Check-In timer expires, those details attach automatically and display inside the SOS bubble."
+        ),
+        FaqEntry(
+            question = "Do Repeater Mode and Check-In Timer keep running when I switch tabs?",
+            answer = "Yes. Both run at the app shell level so they stay active while you navigate between Chats, Users, Map, and Profile while the app is open."
+        ),
+        FaqEntry(
+            question = "How do I lock specific private chats with biometrics?",
+            answer = "Open a private conversation's menu in Chats and select Lock Chat (Pro). Unlock or manage locked threads anytime via Tools → FiChat Pro Suite → Chat Vault."
+        ),
+        FaqEntry(
+            question = "How do I import or export GPX routes?",
+            answer = "Open Tools → FiChat Pro Suite → GPX Routes. Pin your current location, import any .gpx XML file from your device, or export routes as real .gpx file attachments through the Share Sheet."
         ),
         FaqEntry(
             question = "How do I add friends and exchange E2EE keys?",
-            answer = "Tap Add Friend on Active Users, or open Contacts -> QR icon to share or scan a friend's QR code. Scanning automatically sends the friend request and exchanges E2EE public keys."
+            answer = "Tap Add Friend in Users, or open Contacts → QR icon to share or scan a friend's QR code. Scanning automatically sends the friend request and exchanges E2EE keys."
         ),
         FaqEntry(
-            question = "Why are images and files compressed in Cloud Chat?",
-            answer = "Compression keeps transfers fast and database usage lean. Photos compress automatically (≤ 45 KB) and files use GZIP (≤ 64 KB). Tap any FILE: attachment to open it or save it to Downloads."
-        ),
-        FaqEntry(
-            question = "Does FiChat support typing indicators and read receipts?",
-            answer = "Yes. Both Global Cloud Chat and Private Chat show real-time typing indicators and read receipts when your message has been seen."
-        ),
-        FaqEntry(
-            question = "How do I use the Walkie-Talkie and Private PTT?",
-            answer = "For group radio, open Tools -> Walkie-Talkie, pick a matching channel, and hold the red button. For 1-on-1 live voice, open a Private Chat and hold the Private PTT button."
-        ),
-        FaqEntry(
-            question = "Are my private messages protected?",
-            answer = "Yes. Private messages are encrypted end-to-end with E2E1: (ECDH + AES-GCM 256-bit). Relay nodes only forward ciphertext and cannot read your conversations."
-        ),
-        FaqEntry(
-            question = "Why don't I see a Google profile photo until I sign in?",
-            answer = "Once signed in with Google, FiChat automatically syncs your profile photo across Profile, the bottom Profile tab, chat list, Cloud Chat, Private Chat, Active Users, Contacts, and Maps."
-        ),
-        FaqEntry(
-            question = "Do old Cloud messages pile up forever?",
-            answer = "No. FiChat periodically auto-cleans expired Cloud messages, attachments, and stale friend requests to keep storage lean and responsive."
-        ),
-        FaqEntry(
-            question = "Why isn't my voice note or photo sending?",
-            answer = "Make sure Bluetooth, Location, Microphone, and Camera permissions are enabled. In offline BLE mode, keep devices within range or connected via a relay node."
+            question = "Why isn't my voice note or photo sending offline?",
+            answer = "Check that Bluetooth, Location, Microphone, and Camera permissions are granted, and keep devices within BLE range or linked through a relay node."
         )
     ),
     tourSteps = listOf(
         TourStepContent(
-            title = "Mesh & Cloud Pro Chats",
-            description = "Switch between Public Mesh (offline) and Global Cloud Chat (Pro). Includes auto-compressed images/files, typing indicators, read receipts, and the Offline AI button.",
+            title = "Offline & Online Tabs in Chats",
+            description = "Switch between Offline (free Nearby Mesh) and Online (Pro Global Cloud). Save received photos straight to Gallery from the bubble or full-screen viewer.",
             targetTab = 0,
             badgeLabel = "Chats"
         ),
         TourStepContent(
             title = "Active Users & Friend Requests",
-            description = "Discover nearby BLE Mesh and online Cloud users with synced Google profile photos. Add friends directly, check request badges, or scan QR codes in Contacts for instant E2EE key exchange.",
+            description = "Discover nearby BLE Mesh and online Cloud users with synced Google photos. Add friends directly or scan QR codes in Contacts for instant E2EE key exchange.",
             targetTab = 1,
             badgeLabel = "Users"
         ),
@@ -540,20 +551,20 @@ private fun englishHelpContent() = HelpContentStrings(
             badgeLabel = "Map"
         ),
         TourStepContent(
-            title = "Walkie-Talkie, SOS & LoRa",
-            description = "Stream live audio on 4 radio channels, fire the Emergency SOS Beacon (GPS + siren + Morse strobe), or pair LoRa hardware for kilometer-range links.",
+            title = "Tools, Hiking & Pro Suite",
+            description = "Use SOS, Walkie-Talkie, LoRa, free hiking tools (whistle, check-in, checklist, log, night vision), and FiChat Pro Suite (GPX, Medical ID, Repeater, Chat Vault).",
             targetTab = 3,
             badgeLabel = "Tools"
         ),
         TourStepContent(
-            title = "Private E2EE Chat & Hold-to-Talk PTT",
-            description = "Open any 1-on-1 chat from Chats or Contacts for E2E1: encryption, openable/saveable file attachments, read receipts, and live Private Push-to-Talk.",
+            title = "Private E2EE Chat & Chat Vault",
+            description = "Enjoy E2E1: encryption, saveable photos/files, hold-to-talk Private PTT, and biometric Chat Vault locking (Pro).",
             targetTab = 0,
             badgeLabel = "Private Chat"
         ),
         TourStepContent(
-            title = "Profile, Security & Help",
-            description = "Link Google for synced photos & Cloud Pro, configure App Lock or Panic Wipe, and reopen this Tour, User Guide, or FAQ anytime.",
+            title = "Profile, Outdoor Themes & Help",
+            description = "Link Google, manage FiChat Pro & PRO badge visibility, pick Light/Dark/System or Pro outdoor themes (AMOLED, Tactical Olive, Slate Night), and reopen User Guide or FAQ anytime.",
             targetTab = 4,
             badgeLabel = "Profile"
         )

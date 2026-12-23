@@ -204,7 +204,7 @@ fun LanguagePickerDialog(
                             val systemResolved = remember { LanguageManager.findLanguage(LanguageManager.SYSTEM_CODE) }
                             val isSelected = selectedLanguageCode == LanguageManager.SYSTEM_CODE
                             LanguageOptionRow(
-                                badge = "AUTO",
+                                languageCode = LanguageManager.SYSTEM_CODE,
                                 title = strings.languageSystemDefault,
                                 subtitle = systemResolved.nativeName,
                                 isSelected = isSelected,
@@ -241,7 +241,7 @@ fun LanguagePickerDialog(
                         items(filteredLanguages, key = { it.code }) { language ->
                             val isSelected = selectedLanguageCode == language.code
                             LanguageOptionRow(
-                                badge = language.badge,
+                                languageCode = language.code,
                                 title = language.nativeName,
                                 subtitle = language.englishName,
                                 isSelected = isSelected,
@@ -266,7 +266,7 @@ fun LanguagePickerDialog(
 
 @Composable
 private fun LanguageOptionRow(
-    badge: String,
+    languageCode: String,
     title: String,
     subtitle: String,
     isSelected: Boolean,
@@ -285,21 +285,25 @@ private fun LanguageOptionRow(
     ) {
         Box(
             modifier = Modifier
-                .size(38.dp)
+                .size(40.dp)
                 .clip(CircleShape)
-                .background(if (isSelected) IosSystemBlue else FiSurfaceVariant)
-                .border(
-                    width = 0.5.dp,
-                    color = if (isSelected) IosSystemBlue else FiBorder,
-                    shape = CircleShape
+                .then(
+                    if (isSelected) {
+                        Modifier
+                            .background(IosSystemBlue.copy(alpha = 0.12f))
+                            .border(width = 1.5.dp, color = IosSystemBlue, shape = CircleShape)
+                    } else {
+                        Modifier
+                    }
                 ),
             contentAlignment = Alignment.Center
         ) {
-            Text(
-                text = badge,
-                fontSize = if (badge.length > 2) 9.sp else 12.sp,
-                fontWeight = FontWeight.Bold,
-                color = if (isSelected) androidx.compose.ui.graphics.Color.White else FiPrimary
+            CountryFlagIcon(
+                languageCode = languageCode,
+                size = if (isSelected) 33.dp else 36.dp,
+                borderColor = FiBorder,
+                borderWidth = 0.75.dp,
+                contentDescriptionText = title
             )
         }
 

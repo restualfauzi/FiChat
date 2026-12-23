@@ -184,6 +184,11 @@ class HikingDataStore(context: Context) {
         _checkInStateFlow.value = CheckInState(targetEpochMs, intervalMinutes, autoSos)
     }
 
+    fun clearAll() {
+        prefs.edit().clear().apply()
+        _checkInStateFlow.value = CheckInState()
+    }
+
     private companion object {
         const val PREFS_NAME = "fichat_hiking_tools"
         const val KEY_PACKING = "packing_items_json"

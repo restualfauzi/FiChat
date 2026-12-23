@@ -113,7 +113,8 @@ object ChatNotificationHelper {
         }
 
         val builder = NotificationCompat.Builder(context, channelId)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_fichat)
+            .setColor(if (isSos) 0xFFEF4444.toInt() else 0xFF2563EB.toInt())
             .setContentTitle(if (isSos) "🚨 SOS ALERT: $senderTitle" else senderTitle)
             .setContentText(contentSummary)
             .setStyle(NotificationCompat.BigTextStyle().bigText(contentSummary))
@@ -172,7 +173,8 @@ object ChatNotificationHelper {
         )
 
         val builder = NotificationCompat.Builder(context, CHANNEL_MESSAGES_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_fichat)
+            .setColor(0xFF2563EB.toInt())
             .setContentTitle(title)
             .setContentText(body)
             .setPriority(NotificationCompat.PRIORITY_HIGH)

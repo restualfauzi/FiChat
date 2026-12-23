@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -29,6 +30,9 @@ class UserPreferencesRepository(private val context: Context) {
         val POWER_SAVER_ENABLED = booleanPreferencesKey("power_saver_enabled")
         val IS_PREMIUM = booleanPreferencesKey("is_premium")
         val PREMIUM_PLAN_ID = stringPreferencesKey("premium_plan_id")
+        val REWARDED_PRO_EXPIRY_MS = longPreferencesKey("rewarded_pro_expiry_ms")
+        val REWARDED_DAILY_COUNT = intPreferencesKey("rewarded_daily_count")
+        val REWARDED_DAILY_DAY = intPreferencesKey("rewarded_daily_day")
         
         val APP_LOCK_ENABLED = booleanPreferencesKey("app_lock_enabled")
         val DARK_MODE_PREF = stringPreferencesKey("dark_mode_pref") // SYSTEM, LIGHT, DARK
@@ -84,12 +88,58 @@ class UserPreferencesRepository(private val context: Context) {
         preferences[PreferencesKeys.ONBOARDING_COMPLETED] ?: false
     }
 
-    val isPremiumFlow: Flow<Boolean> = context.dataStore.data.map { preferences ->
+    val hasPaidSubscriptionFlow: Flow<Boolean> = context.dataStore.data.map { preferences ->
         preferences[PreferencesKeys.IS_PREMIUM] ?: false
+    }
+
+    val rewardedProExpiryMsFlow: Flow<Long> = context.dataStore.data.map { preferences ->
+        preferences[PreferencesKeys.REWARDED_PRO_EXPIRY_MS] ?: 0L
+    }
+
+    val isPremiumFlow: Flow<Boolean> = context.dataStore.data.map { preferences ->
+        val paid = preferences[PreferencesKeys.IS_PREMIUM] ?: false
+        val passExpiry = preferences[PreferencesKeys.REWARDED_PRO_EXPIRY_MS] ?: 0L
+        paid || passExpiry > System.currentTimeMillis()
     }
 
     val premiumPlanIdFlow: Flow<String?> = context.dataStore.data.map { preferences ->
         preferences[PreferencesKeys.PREMIUM_PLAN_ID]
+    }
+
+    private fun currentLocalDayKey(): Int {
+        val cal = java.util.Calendar.getInstance()
+        return cal.get(java.util.Calendar.YEAR) * 10000 +
+            (cal.get(java.util.Calendar.MONTH) + 1) * 100 +
+            cal.get(java.util.Calendar.DAY_OF_MONTH)
+    }
+
+    val rewardedDailyUsedFlow: Flow<Int> = context.dataStore.data.map { preferences ->
+        val today = currentLocalDayKey()
+        val storedDay = preferences[PreferencesKeys.REWARDED_DAILY_DAY] ?: 0
+        if (storedDay == today) {
+            (preferences[PreferencesKeys.REWARDED_DAILY_COUNT] ?: 0).coerceAtLeast(0)
+        } else {
+            0
+        }
+    }
+
+    suspend fun grantRewardedProPass(durationMs: Long) {
+        context.dataStore.edit { preferences ->
+            val now = System.currentTimeMillis()
+            val currentExpiry = preferences[PreferencesKeys.REWARDED_PRO_EXPIRY_MS] ?: 0L
+            val base = maxOf(now, currentExpiry)
+            preferences[PreferencesKeys.REWARDED_PRO_EXPIRY_MS] = base + durationMs
+
+            val today = currentLocalDayKey()
+            val storedDay = preferences[PreferencesKeys.REWARDED_DAILY_DAY] ?: 0
+            val nextCount = if (storedDay == today) {
+                (preferences[PreferencesKeys.REWARDED_DAILY_COUNT] ?: 0) + 1
+            } else {
+                1
+            }
+            preferences[PreferencesKeys.REWARDED_DAILY_DAY] = today
+            preferences[PreferencesKeys.REWARDED_DAILY_COUNT] = nextCount
+        }
     }
 
     suspend fun setPremium(isPremium: Boolean) {
@@ -353,10 +403,9 @@ class UserPreferencesRepository(private val context: Context) {
         }
     }
 
-    suspend fun clearAllPreferences() {
+    suspend fun clearAllPreferences(preserveUserId: Boolean = true) {
         context.dataStore.edit { preferences ->
-            // Keep USER_ID (hardware ID) so we don't break identity completely
-            val currentUid = preferences[PreferencesKeys.USER_ID]
+            val currentUid = if (preserveUserId) preferences[PreferencesKeys.USER_ID] else null
             preferences.clear()
             if (currentUid != null) {
                 preferences[PreferencesKeys.USER_ID] = currentUid

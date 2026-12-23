@@ -178,6 +178,10 @@ fun ProfileScreen(
     var showReportBugDialog by remember { mutableStateOf(false) }
     var showSignOutDialog by remember { mutableStateOf(false) }
     var showDeleteAccountDialog by remember { mutableStateOf(false) }
+    val isDeletingAccount by viewModel.isDeletingAccount.collectAsState()
+    val deleteFeedbackStrings = remember(appLanguage) {
+        com.visentastudio.fichat.ui.localization.accountDeleteFeedbackFor(appLanguage)
+    }
 
     var isRefreshing by remember { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
@@ -1316,22 +1320,59 @@ fun ProfileScreen(
 
     if (showDeleteAccountDialog) {
         androidx.compose.material3.AlertDialog(
-            onDismissRequest = { showDeleteAccountDialog = false },
+            onDismissRequest = { if (!isDeletingAccount) showDeleteAccountDialog = false },
             title = {
                 Text(strings.deleteAccountPermanent, fontWeight = FontWeight.Bold, color = IosSystemRed)
             },
             text = {
-                Text(
-                    strings.deleteAccountConfirmMsg,
-                    color = FiSecondaryText
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        strings.deleteAccountConfirmMsg,
+                        color = FiSecondaryText
+                    )
+                    if (isDeletingAccount) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            androidx.compose.material3.CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = IosSystemRed
+                            )
+                            Text(
+                                text = deleteFeedbackStrings.deletingProgress,
+                                color = FiPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                }
             },
             confirmButton = {
                 androidx.compose.material3.Button(
+                    enabled = !isDeletingAccount,
                     onClick = {
-                        showDeleteAccountDialog = false
-                        viewModel.deleteAccount {
-                            Toast.makeText(context, strings.accountDeletedSuccess, Toast.LENGTH_LONG).show()
+                        viewModel.deleteAccount { result ->
+                            showDeleteAccountDialog = false
+                            when (result) {
+                                com.visentastudio.fichat.domain.repository.DeleteAccountResult.Success -> {
+                                    Toast.makeText(context, strings.accountDeletedSuccess, Toast.LENGTH_LONG).show()
+                                }
+                                com.visentastudio.fichat.domain.repository.DeleteAccountResult.RequiresRecentLogin -> {
+                                    Toast.makeText(context, deleteFeedbackStrings.requiresRecentLogin, Toast.LENGTH_LONG).show()
+                                }
+                                com.visentastudio.fichat.domain.repository.DeleteAccountResult.NetworkError -> {
+                                    Toast.makeText(context, deleteFeedbackStrings.networkError, Toast.LENGTH_LONG).show()
+                                }
+                                is com.visentastudio.fichat.domain.repository.DeleteAccountResult.Failed -> {
+                                    val msg = result.message?.takeIf { it.isNotBlank() }
+                                        ?.let { "${deleteFeedbackStrings.genericFailed} ($it)" }
+                                        ?: deleteFeedbackStrings.genericFailed
+                                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                }
+                            }
                         }
                     },
                     colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = IosSystemRed)
@@ -1341,6 +1382,7 @@ fun ProfileScreen(
             },
             dismissButton = {
                 androidx.compose.material3.TextButton(
+                    enabled = !isDeletingAccount,
                     onClick = { showDeleteAccountDialog = false }
                 ) {
                     Text(strings.cancel, color = FiPrimary)

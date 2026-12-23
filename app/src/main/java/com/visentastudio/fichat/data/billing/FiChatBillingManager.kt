@@ -79,6 +79,10 @@ data class ResolvedPlanOffer(
 
 data class BillingUiState(
     val isPremium: Boolean = false,
+    val hasPaidSubscription: Boolean = false,
+    val rewardedProExpiryMs: Long = 0L,
+    val rewardedDailyUsed: Int = 0,
+    val maxDailyRewards: Int = com.visentastudio.fichat.data.ads.FiChatRewardedAdManager.MAX_DAILY_REWARDS,
     val activePlanId: String? = null,
     val isStoreConnected: Boolean = false,
     val isLoadingProducts: Boolean = false,
@@ -86,7 +90,16 @@ data class BillingUiState(
     val resolvedOffers: Map<SubscriptionPlan, ResolvedPlanOffer> = emptyMap(),
     val statusMessage: String? = null,
     val isStatusError: Boolean = false
-)
+) {
+    val isRewardedPassActive: Boolean
+        get() = rewardedProExpiryMs > System.currentTimeMillis()
+
+    val remainingDailyRewards: Int
+        get() = (maxDailyRewards - rewardedDailyUsed).coerceAtLeast(0)
+
+    val canWatchRewardedAd: Boolean
+        get() = !hasPaidSubscription && remainingDailyRewards > 0
+}
 
 class FiChatBillingManager(
     context: Context,
@@ -120,11 +133,37 @@ class FiChatBillingManager(
             }
         }
         scope.launch {
+            preferencesRepository.hasPaidSubscriptionFlow.collect { paid ->
+                _uiState.update { it.copy(hasPaidSubscription = paid) }
+            }
+        }
+        scope.launch {
+            preferencesRepository.rewardedProExpiryMsFlow.collect { expiryMs ->
+                _uiState.update { state ->
+                    state.copy(
+                        rewardedProExpiryMs = expiryMs,
+                        isPremium = state.hasPaidSubscription || expiryMs > System.currentTimeMillis()
+                    )
+                }
+            }
+        }
+        scope.launch {
+            preferencesRepository.rewardedDailyUsedFlow.collect { used ->
+                _uiState.update { it.copy(rewardedDailyUsed = used) }
+            }
+        }
+        scope.launch {
             preferencesRepository.premiumPlanIdFlow.collect { planId ->
                 _uiState.update { it.copy(activePlanId = planId) }
             }
         }
         connectAndSync()
+    }
+
+    fun grantRewardedProPass(durationMs: Long) {
+        scope.launch {
+            preferencesRepository.grantRewardedProPass(durationMs)
+        }
     }
 
     fun connectAndSync() {

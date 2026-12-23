@@ -38,11 +38,21 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -78,9 +88,12 @@ fun ChatInput(
     replyingToMessage: MeshMessage? = null,
     onCancelReply: () -> Unit = {},
     isRecordingVoiceNote: Boolean = false,
+    recordingDurationMs: Long = 0L,
+    recordingAmplitudes: List<Float> = emptyList(),
     onStartVoiceNote: () -> Unit = {},
     onStopVoiceNote: () -> Unit = {},
     onDiscardVoiceNote: () -> Unit = {},
+    onMaxVoiceNoteReached: () -> Unit = {},
     onSendImage: (String) -> Unit = {},
     onSendLocation: () -> Unit = {},
     onSendFile: () -> Unit = {},
@@ -88,6 +101,7 @@ fun ChatInput(
     isPremium: Boolean = false,
     lockMediaForPro: Boolean = false,
     onRequirePremium: () -> Unit = {},
+    languageCode: String = java.util.Locale.getDefault().language,
     onTextChanged: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -247,71 +261,134 @@ fun ChatInput(
 
         // Main Input Bar
         if (isRecordingVoiceNote) {
+            val vnStrings = remember(languageCode) {
+                com.visentastudio.fichat.ui.localization.voiceNoteFeedbackFor(languageCode)
+            }
+            val maxMs = com.visentastudio.fichat.data.media.VoiceNoteManager.MAX_DURATION_MS
+            val nearLimit = recordingDurationMs >= maxMs - 10_000L
+            val accentRed = Color(0xFFFF3B30)
+            val warningAmber = Color(0xFFF59E0B)
+            val indicatorColor = if (nearLimit) warningAmber else accentRed
+            val pulseTransition = rememberInfiniteTransition(label = "voice_rec_pulse")
+            val pulseAlpha by pulseTransition.animateFloat(
+                initialValue = 1f,
+                targetValue = 0.25f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 600),
+                    repeatMode = RepeatMode.Reverse
+                ),
+                label = "voice_rec_alpha"
+            )
+
+            LaunchedEffect(isRecordingVoiceNote, recordingDurationMs) {
+                if (isRecordingVoiceNote && recordingDurationMs >= maxMs) {
+                    onMaxVoiceNoteReached()
+                    onStopVoiceNote()
+                }
+            }
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                // Cancel / Discard Recording Button
+                // Discard Recording Button (48dp touch target)
                 IconButton(
                     onClick = { onDiscardVoiceNote() },
-                    modifier = Modifier.minimumInteractiveComponentSize()
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("voice_note_discard_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = strings.cancel,
-                        tint = Color(0xFFFF3B30),
+                        imageVector = Icons.Default.Delete,
+                        contentDescription = vnStrings.discardVoiceNoteDesc,
+                        tint = accentRed,
                         modifier = Modifier.size(22.dp)
                     )
                 }
 
-                Spacer(modifier = Modifier.width(8.dp))
-
-                // Active Recording Status Badge
+                // Active Recording Pill: pulsing dot + live timer + real mic waveform bars
                 Row(
                     modifier = Modifier
                         .weight(1f)
-                        .height(40.dp)
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(Color(0xFFFF3B30).copy(alpha = 0.12f))
-                        .border(1.dp, Color(0xFFFF3B30).copy(alpha = 0.3f), RoundedCornerShape(20.dp))
-                        .padding(horizontal = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Start
+                        .height(42.dp)
+                        .clip(RoundedCornerShape(21.dp))
+                        .background(indicatorColor.copy(alpha = 0.12f))
+                        .border(1.dp, indicatorColor.copy(alpha = 0.35f), RoundedCornerShape(21.dp))
+                        .padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(10.dp)
+                            .size(9.dp)
+                            .alpha(pulseAlpha)
                             .clip(CircleShape)
-                            .background(Color(0xFFFF3B30))
+                            .background(indicatorColor)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "${formatVoiceDuration(recordingDurationMs)} / ${formatVoiceDuration(maxMs)}",
+                        style = FiTypography.labelSmall,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        color = indicatorColor,
+                        maxLines = 1
                     )
                     Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = strings.recordingVoiceNote,
-                        style = FiTypography.bodyMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFFFF3B30)
-                    )
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(22.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.End)
+                    ) {
+                        val barCount = 18
+                        val displayBars = remember(recordingAmplitudes) {
+                            val trimmed = recordingAmplitudes.takeLast(barCount)
+                            if (trimmed.size < barCount) {
+                                List(barCount - trimmed.size) { 0.14f } + trimmed
+                            } else {
+                                trimmed
+                            }
+                        }
+                        displayBars.forEach { level ->
+                            Box(
+                                modifier = Modifier
+                                    .width(2.5.dp)
+                                    .height((4f + 18f * level.coerceIn(0.12f, 1f)).dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(indicatorColor.copy(alpha = if (level > 0.16f) 0.9f else 0.32f))
+                            )
+                        }
+                    }
                 }
 
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(4.dp))
 
-                // Stop & Send Voice Note Button
+                // Stop & Send Voice Note Button (48dp touch target)
                 IconButton(
                     onClick = { onStopVoiceNote() },
                     modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFFFF3B30))
+                        .minimumInteractiveComponentSize()
+                        .testTag("voice_note_send_button")
                 ) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.send),
-                        contentDescription = "Send Voice Note",
-                        tint = Color.White,
-                        modifier = Modifier.size(18.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(accentRed),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.send),
+                            contentDescription = vnStrings.sendVoiceNoteDesc,
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
         } else {
@@ -439,7 +516,9 @@ fun ChatInput(
                             onStartVoiceNote()
                         }
                     },
-                    modifier = Modifier.minimumInteractiveComponentSize()
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag(if (isSendEnabled) "chat_send_button" else "chat_voice_note_button")
                 ) {
                     if (isSendEnabled) {
                         Box(

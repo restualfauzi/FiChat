@@ -9,6 +9,13 @@ import com.visentastudio.fichat.domain.model.UserProfile
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
+sealed interface DeleteAccountResult {
+    data object Success : DeleteAccountResult
+    data object RequiresRecentLogin : DeleteAccountResult
+    data object NetworkError : DeleteAccountResult
+    data class Failed(val message: String? = null) : DeleteAccountResult
+}
+
 interface MeshRepository {
     val messagesFlow: Flow<List<MeshMessage>>
     val pttAudioFlow: Flow<MeshMessage>
@@ -84,6 +91,7 @@ interface MeshRepository {
     suspend fun clearPublicMessages()
     suspend fun clearAllMessages()
     suspend fun panicWipeData()
+    suspend fun deleteAccountAndData(): DeleteAccountResult
     suspend fun updateUserProfile(name: String, username: String, photoUrl: String? = null, userId: String? = null)
     suspend fun setOnboardingCompleted(completed: Boolean)
     val isCoachMarksCompletedFlow: Flow<Boolean>

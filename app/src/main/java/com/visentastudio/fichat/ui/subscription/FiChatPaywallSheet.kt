@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.WorkspacePremium
+import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -87,9 +88,14 @@ fun FiChatPaywallDialog(
     highlightNotice: String? = null,
     onDismiss: () -> Unit,
     onSubscribe: (Activity, SubscriptionPlan) -> Unit,
-    onRestorePurchases: () -> Unit
+    onRestorePurchases: () -> Unit,
+    rewardedAdState: com.visentastudio.fichat.data.ads.RewardedAdState = com.visentastudio.fichat.data.ads.RewardedAdState(),
+    onWatchRewardedAd: (Activity) -> Unit = {}
 ) {
     val strings = remember(languageCode) { subscriptionStringsFor(languageCode) }
+    val rewardedStrings = remember(languageCode) {
+        com.visentastudio.fichat.ui.localization.rewardedAdStringsFor(languageCode)
+    }
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
     var selectedPlan by remember { mutableStateOf(SubscriptionPlan.YEARLY) }
@@ -319,7 +325,12 @@ fun FiChatPaywallDialog(
                                             color = FiPrimary
                                         )
                                         Text(
-                                            text = activePlan?.displayTitle(strings) ?: strings.proBadge,
+                                            text = if (!billingState.hasPaidSubscription && billingState.isRewardedPassActive) {
+                                                val remaining = (billingState.rewardedProExpiryMs - System.currentTimeMillis()).coerceAtLeast(0L)
+                                                "${rewardedStrings.rewardedPassActiveLabel} • ${rewardedStrings.formatRemaining(remaining)}"
+                                            } else {
+                                                activePlan?.displayTitle(strings) ?: strings.proBadge
+                                            },
                                             fontSize = 12.5.sp,
                                             color = FiSecondaryText
                                         )
@@ -449,7 +460,7 @@ fun FiChatPaywallDialog(
                                     )
                                 }
                             }
-                        } else {
+                        } else if (billingState.hasPaidSubscription) {
                             OutlinedButton(
                                 onClick = {
                                     val playUri = Uri.parse(
@@ -472,6 +483,87 @@ fun FiChatPaywallDialog(
                                     color = FiPrimary
                                 )
                             }
+                        }
+
+                        // Strictly opt-in Rewarded Ad option (hidden for paid Play Store subscribers)
+                        if (!billingState.hasPaidSubscription) {
+                            val hasQuota = billingState.remainingDailyRewards > 0
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                HorizontalDivider(modifier = Modifier.weight(1f), color = FiBorder, thickness = 0.5.dp)
+                                Text(
+                                    text = rewardedStrings.orDivider,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = FiSecondaryText
+                                )
+                                HorizontalDivider(modifier = Modifier.weight(1f), color = FiBorder, thickness = 0.5.dp)
+                            }
+
+                            OutlinedButton(
+                                onClick = {
+                                    if (activity != null && hasQuota) {
+                                        onWatchRewardedAd(activity)
+                                    }
+                                },
+                                enabled = hasQuota && !rewardedAdState.isShowing && activity != null,
+                                shape = RoundedCornerShape(16.dp),
+                                contentPadding = PaddingValues(vertical = 13.dp, horizontal = 14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("paywall_watch_rewarded_ad_button")
+                            ) {
+                                if (hasQuota && rewardedAdState.isLoading) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp,
+                                        color = FiPrimary
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = rewardedStrings.watchAdLoading,
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = FiPrimary
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PlayCircle,
+                                        contentDescription = null,
+                                        tint = if (hasQuota) FiPrimary else FiSecondaryText,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = when {
+                                            !hasQuota -> rewardedStrings.dailyLimitReached
+                                            billingState.isRewardedPassActive -> rewardedStrings.extendPassCta
+                                            else -> rewardedStrings.watchAdCta
+                                        },
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (hasQuota) FiPrimary else FiSecondaryText,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+
+                            Text(
+                                text = rewardedStrings.quotaLine(
+                                    remaining = billingState.remainingDailyRewards,
+                                    max = billingState.maxDailyRewards,
+                                    languageCode = languageCode
+                                ),
+                                fontSize = 11.sp,
+                                lineHeight = 15.sp,
+                                color = FiSecondaryText,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth()
+                            )
                         }
 
                         // Restore Purchases

@@ -42,15 +42,21 @@ class ProfileViewModel(
         }
     }
 
-    fun deleteAccount(onComplete: () -> Unit) {
+    private val _isDeletingAccount = MutableStateFlow(false)
+    val isDeletingAccount: StateFlow<Boolean> = _isDeletingAccount.asStateFlow()
+
+    fun deleteAccount(onComplete: (com.visentastudio.fichat.domain.repository.DeleteAccountResult) -> Unit) {
+        if (_isDeletingAccount.value) return
         viewModelScope.launch {
+            _isDeletingAccount.value = true
             try {
-                val user = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser
-                user?.delete()
-            } catch (_: Exception) {}
-            repository.panicWipeData()
-            repository.setOnboardingCompleted(false)
-            onComplete()
+                val result = repository.deleteAccountAndData()
+                onComplete(result)
+            } catch (e: Exception) {
+                onComplete(com.visentastudio.fichat.domain.repository.DeleteAccountResult.Failed(e.localizedMessage))
+            } finally {
+                _isDeletingAccount.value = false
+            }
         }
     }
 

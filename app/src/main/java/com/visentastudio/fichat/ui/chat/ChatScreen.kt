@@ -93,6 +93,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -1291,7 +1292,8 @@ fun ChatScreen(
             onGoogleSignIn = onGoogleSignIn,
             myLocation = myLocation,
             cloudStrings = cloudStrings,
-            e2eeStrings = e2eeStrings
+            e2eeStrings = e2eeStrings,
+            languageCode = offlineAiLanguage
         )
     }
 
@@ -1309,7 +1311,8 @@ fun ChatScreen(
             onRequirePremium = onRequirePremium,
             onGoogleSignIn = onGoogleSignIn,
             myLocation = myLocation,
-            cloudStrings = cloudStrings
+            cloudStrings = cloudStrings,
+            languageCode = offlineAiLanguage
         )
     }
 
@@ -1780,7 +1783,8 @@ private fun GlobalMeshChatRoomDialog(
     onGoogleSignIn: () -> Unit = {},
     myLocation: android.location.Location? = null,
     cloudStrings: CloudChatStrings = cloudChatStringsFor("SYSTEM"),
-    e2eeStrings: com.visentastudio.fichat.ui.components.E2eeUiStrings = com.visentastudio.fichat.ui.components.e2eeUiStringsFor("SYSTEM")
+    e2eeStrings: com.visentastudio.fichat.ui.components.E2eeUiStrings = com.visentastudio.fichat.ui.components.e2eeUiStringsFor("SYSTEM"),
+    languageCode: String = "SYSTEM"
 ) {
     val context = LocalContext.current
     val strings = LocalAppStrings.current
@@ -1834,7 +1838,21 @@ private fun GlobalMeshChatRoomDialog(
     var showClearConfirmDialog by remember { mutableStateOf(false) }
     var showRoomMenu by remember { mutableStateOf(false) }
     val isRecordingVoiceNote by viewModel.isRecordingVoiceNote.collectAsState()
+    val recordingDurationMs by viewModel.recordingDurationMs.collectAsState()
+    val recordingAmplitudes by viewModel.recordingAmplitudes.collectAsState()
     val playingVoiceNoteId by viewModel.playingVoiceNoteId.collectAsState()
+    val playbackProgress by viewModel.playbackProgress.collectAsState()
+    val playbackPositionMs by viewModel.playbackPositionMs.collectAsState()
+    val playbackDurationMs by viewModel.playbackDurationMs.collectAsState()
+    val vnFeedback = remember(languageCode) {
+        com.visentastudio.fichat.ui.localization.voiceNoteFeedbackFor(languageCode)
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            viewModel.stopPlayingVoiceNote()
+            viewModel.discardVoiceNote()
+        }
+    }
     val listState = rememberLazyListState()
 
     val showScrollToBottom by remember {
@@ -2342,8 +2360,13 @@ private fun GlobalMeshChatRoomDialog(
                                     currentUserId = if (isCloud) (cloudUserId ?: userProfileId) else userProfileId,
                                     secondaryUserId = userProfileId,
                                     playingMessageId = playingVoiceNoteId,
+                                    playbackProgress = playbackProgress,
+                                    playbackPositionMs = playbackPositionMs,
+                                    playbackDurationMs = playbackDurationMs,
                                     onPlayVoiceNote = { msgId, base64Audio -> viewModel.playVoiceNote(msgId, base64Audio) },
                                     onStopVoiceNote = { viewModel.stopPlayingVoiceNote() },
+                                    onSeekVoiceNote = { msgId, progress -> viewModel.seekVoiceNote(msgId, progress) },
+                                    resolveVoiceNoteDurationMs = { msgId, base64Audio -> viewModel.resolveVoiceNoteDurationMs(msgId, base64Audio) },
                                     onReply = { msg -> replyingToMessage = msg },
                                     onDeleteForMe = { messageId -> viewModel.deleteMessageForMe(messageId, isCloud = isCloud) },
                                     onDeleteForEveryone = { messageId -> viewModel.deleteMessageForEveryone(messageId, isCloud = isCloud) },
@@ -2418,8 +2441,11 @@ private fun GlobalMeshChatRoomDialog(
                             replyingToMessage = replyingToMessage,
                             onCancelReply = { replyingToMessage = null },
                             isRecordingVoiceNote = isRecordingVoiceNote,
+                            recordingDurationMs = recordingDurationMs,
+                            recordingAmplitudes = recordingAmplitudes,
                             isCloud = isCloud,
                             isPremium = isPremium,
+                            languageCode = languageCode,
                             onRequirePremium = { onRequirePremium(socialStrings.cloudProOnlyDesc) },
                             onTextChanged = { if (isCloud) viewModel.onCloudTypingChanged(it) },
                             onStartVoiceNote = {
@@ -2437,14 +2463,43 @@ private fun GlobalMeshChatRoomDialog(
                                         android.Manifest.permission.RECORD_AUDIO
                                     ) == android.content.pm.PackageManager.PERMISSION_GRANTED
                                 ) {
-                                    viewModel.startRecordingVoiceNote()
+                                    if (!viewModel.startRecordingVoiceNote()) {
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            vnFeedback.recordFailedToast,
+                                            android.widget.Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
                                 } else {
                                     audioPermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
                                 }
                             },
                             onStopVoiceNote = {
-                                viewModel.stopRecordingAndSendVoiceNote(replyingToMessage, isCloud = isCloud)
+                                when (viewModel.stopRecordingAndSendVoiceNote(replyingToMessage, isCloud = isCloud)) {
+                                    is com.visentastudio.fichat.data.media.VoiceNoteStopResult.TooShort -> {
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            vnFeedback.tooShortToast,
+                                            android.widget.Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                    is com.visentastudio.fichat.data.media.VoiceNoteStopResult.Failed -> {
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            vnFeedback.recordFailedToast,
+                                            android.widget.Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                    else -> Unit
+                                }
                                 replyingToMessage = null
+                            },
+                            onMaxVoiceNoteReached = {
+                                android.widget.Toast.makeText(
+                                    context,
+                                    vnFeedback.maxDurationToast,
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
                             },
                             onDiscardVoiceNote = { viewModel.discardVoiceNote() },
                             onSendMessage = { text, isSelfDestruct ->
