@@ -197,6 +197,10 @@ fun ChatScreen(
     }
     val socialStrings = com.visentastudio.fichat.ui.localization.LocalSocialStrings.current
     val socialExtraStrings = com.visentastudio.fichat.ui.localization.LocalSocialExtraStrings.current
+    val chatsTabLabels = com.visentastudio.fichat.ui.localization.LocalChatsTabLabels.current
+    val psChat = com.visentastudio.fichat.ui.localization.LocalProFeaturesStrings.current
+    val proStoreChat = remember(context) { com.visentastudio.fichat.data.pro.ProFeaturesStore(context) }
+    val lockedChatIds by proStoreChat.lockedChatIdsFlow.collectAsState()
     var myLocation by remember { mutableStateOf<android.location.Location?>(null) }
 
     LaunchedEffect(Unit) {
@@ -722,7 +726,7 @@ fun ChatScreen(
                         .background(FiSurfaceVariant)
                         .padding(3.dp)
                 ) {
-                    listOf(strings.publicMeshTab, strings.cloudGlobalTab).forEachIndexed { index, title ->
+                    listOf(chatsTabLabels.tabOffline, chatsTabLabels.tabOnline).forEachIndexed { index, title ->
                         androidx.compose.foundation.layout.Box(
                             modifier = Modifier
                                 .weight(1f)
@@ -751,7 +755,7 @@ fun ChatScreen(
                 val latestTabMessage = if (isCloudTab) latestCloudMessage else latestOfflineMessage
 
                 Text(
-                    text = if (!isCloudTab) strings.publicMeshTab.uppercase() else strings.cloudGlobalTab.uppercase(),
+                    text = chatsTabLabels.publicRoomSection.uppercase(),
                     style = FiTypography.labelSmall,
                     fontWeight = FontWeight.Bold,
                     color = FiSecondaryText,
@@ -792,14 +796,14 @@ fun ChatScreen(
                             if (!isCloudTab) {
                                 Icon(
                                     painter = painterResource(id = R.drawable.messages),
-                                    contentDescription = strings.publicMeshTab,
+                                    contentDescription = chatsTabLabels.offlineRoomTitle,
                                     tint = IosSystemBlue,
                                     modifier = Modifier.size(28.dp)
                                 )
                             } else {
                                 Icon(
                                     imageVector = if (isCloudSignedIn) Icons.Default.Public else Icons.Default.CloudOff,
-                                    contentDescription = strings.cloudGlobalTab,
+                                    contentDescription = chatsTabLabels.onlineRoomTitle,
                                     tint = iconTint,
                                     modifier = Modifier.size(28.dp)
                                 )
@@ -824,7 +828,7 @@ fun ChatScreen(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(
-                                    text = if (!isCloudTab) strings.publicMeshTab else strings.cloudGlobalTab,
+                                    text = if (!isCloudTab) chatsTabLabels.offlineRoomTitle else chatsTabLabels.onlineRoomTitle,
                                     style = FiTypography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 15.sp,
@@ -849,10 +853,6 @@ fun ChatScreen(
                                             maxLines = 1
                                         )
                                     }
-                                    com.visentastudio.fichat.ui.components.OfflineMeshBadge(
-                                        label = e2eeStrings.badgeLocalNoCloud,
-                                        tint = com.visentastudio.fichat.ui.theme.MeshCobalt
-                                    )
                                 } else if (!isPremium) {
                                     com.visentastudio.fichat.ui.subscription.PremiumLockBadge(
                                         label = "PRO",
@@ -1202,14 +1202,39 @@ fun ChatScreen(
                     ) {
                         Column {
                             directConversations.forEachIndexed { index, conversation ->
+                                val isLockedChat = conversation.partnerId in lockedChatIds
                                 PrivateConversationRowItem(
                                     conversation = conversation,
+                                    isLocked = isLockedChat,
                                     onClick = {
-                                        onNavigateToPrivateChat(conversation.partnerId, conversation.partnerName)
+                                        if (isLockedChat) {
+                                            val act = context as? androidx.fragment.app.FragmentActivity
+                                            if (act != null && com.visentastudio.fichat.data.security.BiometricHelper.isBiometricAvailable(act)) {
+                                                com.visentastudio.fichat.data.security.BiometricHelper.promptBiometricAuth(
+                                                    activity = act,
+                                                    onSuccess = { onNavigateToPrivateChat(conversation.partnerId, conversation.partnerName) },
+                                                    onFailed = {}
+                                                )
+                                            } else {
+                                                onNavigateToPrivateChat(conversation.partnerId, conversation.partnerName)
+                                            }
+                                        } else {
+                                            onNavigateToPrivateChat(conversation.partnerId, conversation.partnerName)
+                                        }
                                     },
                                     onTogglePin = {
                                         viewModel.togglePinChat(conversation.partnerId)
                                     },
+                                    onToggleLock = {
+                                        if (isPremium) {
+                                            val next = proStoreChat.toggleLockedChat(conversation.partnerId)
+                                            val msg = if (conversation.partnerId in next) psChat.vaultLockedToast else psChat.vaultUnlockedToast
+                                            android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            onRequirePremium(psChat.proGateNotice)
+                                        }
+                                    },
+                                    isLockProGated = !isPremium,
                                     onDeleteChat = {
                                         deletingConversationPartnerId = conversation.partnerId to conversation.partnerName
                                     }
@@ -1254,7 +1279,7 @@ fun ChatScreen(
     // Full Public Global Offline Mesh Chat Room Sheet/Dialog
     if (showGlobalChatRoom) {
         GlobalMeshChatRoomDialog(
-            title = strings.publicMeshTab,
+            title = chatsTabLabels.offlineRoomTitle,
             viewModel = viewModel,
             publicMessages = offlineMeshMessages,
             userProfileId = userProfile.id,
@@ -1272,7 +1297,7 @@ fun ChatScreen(
 
     if (showGlobalCloudChatRoom) {
         GlobalMeshChatRoomDialog(
-            title = strings.cloudGlobalTab,
+            title = chatsTabLabels.onlineRoomTitle,
             viewModel = viewModel,
             publicMessages = filteredCloudMessages,
             userProfileId = userProfile.id,
@@ -1450,10 +1475,14 @@ private fun ActiveMeshNodeItem(
 @Composable
 private fun PrivateConversationRowItem(
     conversation: DirectConversationItemData,
+    isLocked: Boolean = false,
+    isLockProGated: Boolean = false,
     onClick: () -> Unit,
     onTogglePin: () -> Unit,
+    onToggleLock: () -> Unit = {},
     onDeleteChat: () -> Unit
 ) {
+    val psItem = com.visentastudio.fichat.ui.localization.LocalProFeaturesStrings.current
     val ts = com.visentastudio.fichat.ui.localization.LocalToolsStrings.current
     val e2eeStrings = com.visentastudio.fichat.ui.localization.LocalE2eeStrings.current
     var showMenu by remember { mutableStateOf(false) }
@@ -1525,6 +1554,18 @@ private fun PrivateConversationRowItem(
                             modifier = Modifier.weight(1f, fill = false)
                         )
 
+                        if (isLocked) {
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Icon(
+                                imageVector = Icons.Rounded.Lock,
+                                contentDescription = psItem.vaultTitle,
+                                tint = com.visentastudio.fichat.ui.theme.MeshAmber,
+                                modifier = Modifier
+                                    .size(13.dp)
+                                    .testTag("conversation_vault_lock_badge")
+                            )
+                        }
+
                         if (conversation.hasE2eeKey) {
                             Spacer(modifier = Modifier.width(5.dp))
                             Icon(
@@ -1594,6 +1635,7 @@ private fun PrivateConversationRowItem(
                     }
                     Text(
                         text = when {
+                            isLocked -> psItem.vaultTitle
                             isTypingPreview -> conversation.typingText.orEmpty()
                             lastMsg != null -> formatConversationPreview(lastMsg, ts)
                             else -> conversation.partnerUsername
@@ -1662,6 +1704,39 @@ private fun PrivateConversationRowItem(
                 onClick = {
                     showMenu = false
                     onTogglePin()
+                }
+            )
+
+            DropdownMenuItem(
+                text = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = if (isLocked) psItem.vaultUnlockAction else psItem.vaultLockAction,
+                            fontSize = 13.sp,
+                            color = FiPrimary
+                        )
+                        if (isLockProGated) {
+                            com.visentastudio.fichat.ui.subscription.PremiumLockBadge(
+                                label = "PRO",
+                                compact = true
+                            )
+                        }
+                    }
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.Lock,
+                        contentDescription = null,
+                        tint = com.visentastudio.fichat.ui.theme.MeshAmber,
+                        modifier = Modifier.size(16.dp)
+                    )
+                },
+                onClick = {
+                    showMenu = false
+                    onToggleLock()
                 }
             )
 

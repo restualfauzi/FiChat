@@ -173,6 +173,9 @@ class MainActivity : FragmentActivity() {
             val e2eeStrings = remember(appLanguage) { com.visentastudio.fichat.ui.localization.e2eeStringsFor(appLanguage) }
             val mapExtraStrings = remember(appLanguage) { com.visentastudio.fichat.ui.localization.mapExtraStringsFor(appLanguage) }
             val hikingStrings = remember(appLanguage) { com.visentastudio.fichat.ui.localization.hikingStringsFor(appLanguage) }
+            val chatsTabLabels = remember(appLanguage) { com.visentastudio.fichat.ui.localization.chatsTabLabelsFor(appLanguage) }
+            val locationBubbleStrings = remember(appLanguage) { com.visentastudio.fichat.ui.localization.locationBubbleStringsFor(appLanguage) }
+            val proFeaturesStrings = remember(appLanguage) { com.visentastudio.fichat.ui.localization.proFeaturesStringsFor(appLanguage) }
             val layoutDirection = if (LanguageManager.isRtl(appLanguage)) {
                 LayoutDirection.Rtl
             } else {
@@ -180,7 +183,7 @@ class MainActivity : FragmentActivity() {
             }
 
             val isDarkTheme = when (darkModePref) {
-                "DARK" -> true
+                "DARK", "AMOLED", "TACTICAL_OLIVE", "SLATE_NIGHT" -> true
                 "SYSTEM" -> androidx.compose.foundation.isSystemInDarkTheme()
                 else -> false
             }
@@ -220,9 +223,12 @@ class MainActivity : FragmentActivity() {
                     com.visentastudio.fichat.ui.localization.LocalE2eeStrings provides e2eeStrings,
                     com.visentastudio.fichat.ui.localization.LocalMapExtraStrings provides mapExtraStrings,
                     com.visentastudio.fichat.ui.localization.LocalHikingStrings provides hikingStrings,
+                    com.visentastudio.fichat.ui.localization.LocalChatsTabLabels provides chatsTabLabels,
+                    com.visentastudio.fichat.ui.localization.LocalLocationBubbleStrings provides locationBubbleStrings,
+                    com.visentastudio.fichat.ui.localization.LocalProFeaturesStrings provides proFeaturesStrings,
                     LocalLayoutDirection provides layoutDirection
                 ) {
-                FiChatTheme(darkTheme = isDarkTheme) {
+                FiChatTheme(darkTheme = isDarkTheme, themeVariant = darkModePref) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = FiBackground

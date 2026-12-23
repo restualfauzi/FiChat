@@ -67,10 +67,10 @@ fun subscriptionStringsFor(languageCode: String): SubscriptionStrings {
             freeLimitHistoryNotice = "Paket gratis menyimpan hingga 3 sesi chat AI. Upgrade ke FiChat Pro untuk riwayat tanpa batas.",
             benefitsTitle = "Yang Kamu Dapatkan di Pro",
             benefits = listOf(
-                "Semua Model AI Offline" to "Buka Gemma, DeepSeek, Llama, Mistral, Phi & akselerasi GPU",
-                "Walkie-Talkie & LoRa Radio" to "Interkom suara PTT offline & jembatan transceiver LoRa jarak jauh",
-                "Privasi & Keamanan Maksimal" to "Kunci Biometrik, Pesan Hancur Otomatis, dan Auto-Responder",
-                "Kirim File & Riwayat AI Tanpa Batas" to "Kirim dokumen tanpa batas & simpan semua sesi FiChat Assistance"
+                "Chat Global (Cloud) & AI Offline" to "Terhubung lintas kota + Gemma, DeepSeek, Llama, Mistral & Phi",
+                "Walkie-Talkie, LoRa & Repeater" to "Interkom PTT, jembatan LoRa & broadcast terjadwal otomatis",
+                "Rute GPX, Kartu Medis & Ekspor" to "Impor/ekspor GPX, lampiran medis SOS & bagikan log/checklist",
+                "Brankas Chat, Tema Outdoor & Privasi" to "Kunci chat biometrik, badge PRO, AMOLED/Olive/Slate & auto-hapus"
             ),
             profileCardFreeTitle = "Upgrade ke FiChat Pro",
             profileCardFreeSubtitle = "1 Bulan • 3 Bulan • 1 Tahun — Buka semua model AI, Radio & Keamanan",
@@ -106,10 +106,10 @@ fun subscriptionStringsFor(languageCode: String): SubscriptionStrings {
             freeLimitHistoryNotice = "Pelan percuma menyimpan sehingga 3 sesi sembang AI. Naik taraf ke FiChat Pro untuk sejarah tanpa had.",
             benefitsTitle = "Termasuk dalam FiChat Pro",
             benefits = listOf(
-                "Semua Model AI Luar Talian" to "Akses Gemma, DeepSeek, Llama, Mistral, Phi & tetapan GPU",
-                "Walkie-Talkie & Radio LoRa" to "Interkom suara PTT luar talian & jambatan radio LoRa jarak jauh",
-                "Privasi & Keselamatan Lanjutan" to "Kunci Biometrik, Mesej Padam Automatik & Auto-Balas",
-                "Fail & Sejarah AI Tanpa Had" to "Hantar dokumen tanpa had dan simpan semua sesi AI"
+                "Sembang Global (Cloud) & AI Luar Talian" to "Berhubung jarak jauh + Gemma, DeepSeek, Llama, Mistral & Phi",
+                "Walkie-Talkie, LoRa & Repeater" to "Interkom PTT, jambatan LoRa & siaran berjadual automatik",
+                "Laluan GPX, ID Perubatan & Eksport" to "Import/eksport GPX, lampiran SOS & kongsi log/senarai semak",
+                "Bilik Kebal Sembang & Tema Outdoor" to "Kunci biometrik, lencana PRO, tema AMOLED/Olive/Slate & privasi"
             ),
             profileCardFreeTitle = "Naik Taraf ke FiChat Pro",
             profileCardFreeSubtitle = "1 Bulan • 3 Bulan • 1 Tahun — Buka semua ciri premium",
@@ -145,10 +145,10 @@ fun subscriptionStringsFor(languageCode: String): SubscriptionStrings {
             freeLimitHistoryNotice = "El plan gratuito guarda hasta 3 sesiones de chat IA. Mejora a FiChat Pro para historial ilimitado.",
             benefitsTitle = "Incluido en FiChat Pro",
             benefits = listOf(
-                "Todos los Modelos de IA Offline" to "Gemma, DeepSeek, Llama, Mistral, Phi y aceleración GPU",
-                "Walkie-Talkie y Radio LoRa" to "Intercomunicador PTT offline y puente transceptor LoRa de largo alcance",
-                "Privacidad y Seguridad Avanzada" to "Bloqueo biométrico, mensajes autodestructibles y respuesta automática",
-                "Archivos e Historial IA Ilimitado" to "Comparte documentos y guarda todas tus sesiones de IA"
+                "Chat Global (Cloud) e IA Offline" to "Conecta sin límites + Gemma, DeepSeek, Llama, Mistral y Phi",
+                "Walkie-Talkie, LoRa y Repeater" to "Intercomunicador PTT, puente LoRa y difusión programada",
+                "Rutas GPX, ID Médico y Exportación" to "Importar/exportar GPX, datos SOS y compartir registros/equipo",
+                "Bóveda de Chats y Temas Outdoor" to "Bloqueo biométrico, insignia PRO, temas AMOLED/Olive/Slate"
             ),
             profileCardFreeTitle = "Mejorar a FiChat Pro",
             profileCardFreeSubtitle = "1 Mes • 3 Meses • 1 Año — Desbloquea IA, Radio y Seguridad",
@@ -184,10 +184,10 @@ fun subscriptionStringsFor(languageCode: String): SubscriptionStrings {
             freeLimitHistoryNotice = "O plano gratuito salva até 3 sessões de chat IA. Atualize para o FiChat Pro para histórico ilimitado.",
             benefitsTitle = "Incluído no FiChat Pro",
             benefits = listOf(
-                "Todos os Modelos de IA Offline" to "Gemma, DeepSeek, Llama, Mistral, Phi e aceleração GPU",
-                "Walkie-Talkie e Rádio LoRa" to "Intercomunicador PTT offline e ponte LoRa de longo alcance",
-                "Privacidade e Segurança Avançada" to "Bloqueio biométrico, autodestruição de mensagens e resposta automática",
-                "Arquivos e Histórico IA Ilimitado" to "Envie documentos e salve todas as sessões de IA"
+                "Chat Global (Cloud) e IA Offline" to "Conecte à distância + Gemma, DeepSeek, Llama, Mistral e Phi",
+                "Walkie-Talkie, LoRa e Repeater" to "Intercomunicador PTT, ponte LoRa e transmissão agendada",
+                "Rotas GPX, ID Médico e Exportação" to "Importar/exportar GPX, anexo SOS e compartilhar logs/checklist",
+                "Cofre de Chats e Temas Outdoor" to "Bloqueio biométrico, selo PRO e temas AMOLED/Olive/Slate"
             ),
             profileCardFreeTitle = "Atualizar para FiChat Pro",
             profileCardFreeSubtitle = "1 Mês • 3 Meses • 1 Ano — Libere IA, Rádio e Privacidade",
@@ -223,10 +223,10 @@ fun subscriptionStringsFor(languageCode: String): SubscriptionStrings {
             freeLimitHistoryNotice = "L'offre gratuite conserve jusqu'à 3 sessions IA. Passez à FiChat Pro pour un historique illimité.",
             benefitsTitle = "Inclus dans FiChat Pro",
             benefits = listOf(
-                "Tous les Modèles IA Hors Ligne" to "Gemma, DeepSeek, Llama, Mistral, Phi et accélération GPU",
-                "Talkie-Walkie & Radio LoRa" to "Interphone PTT hors ligne et pont radio LoRa longue portée",
-                "Confidentialité & Sécurité" to "Verrou biométrique, messages éphémères et réponse automatique",
-                "Fichiers & Historique IA Illimité" to "Partagez des documents et conservez toutes vos sessions IA"
+                "Chat Global (Cloud) & IA Hors Ligne" to "Échangez partout + Gemma, DeepSeek, Llama, Mistral & Phi",
+                "Talkie-Walkie, LoRa & Répéteur" to "Interphone PTT, pont LoRa et diffusion programmée",
+                "Routes GPX, Fiche Médicale & Export" to "Import/export GPX, données SOS et partage des journaux",
+                "Coffre-fort Chat & Thèmes Outdoor" to "Verrou biométrique, badge PRO et thèmes AMOLED/Olive/Slate"
             ),
             profileCardFreeTitle = "Passer à FiChat Pro",
             profileCardFreeSubtitle = "1 Mois • 3 Mois • 1 An — IA, Radio & Confidentialité",
@@ -262,10 +262,10 @@ fun subscriptionStringsFor(languageCode: String): SubscriptionStrings {
             freeLimitHistoryNotice = "Der kostenlose Tarif speichert bis zu 3 KI-Sitzungen. Upgrade auf FiChat Pro für unbegrenzten Verlauf.",
             benefitsTitle = "In FiChat Pro enthalten",
             benefits = listOf(
-                "Alle Offline-KI-Modelle" to "Gemma, DeepSeek, Llama, Mistral, Phi & GPU-Beschleunigung",
-                "Walkie-Talkie & LoRa-Funk" to "Offline-PTT-Sprachfunk & LoRa-Transceiver-Brücke",
-                "Erweiterter Datenschutz" to "Biometrische Sperre, Selbstzerstörung & Auto-Antwort",
-                "Dateien & Unbegrenzter Verlauf" to "Dokumente teilen & alle KI-Sitzungen speichern"
+                "Globaler Chat (Cloud) & Offline-KI" to "Überall verbunden + Gemma, DeepSeek, Llama, Mistral & Phi",
+                "Walkie-Talkie, LoRa & Repeater" to "PTT-Sprachfunk, LoRa-Brücke & zeitgesteuerte Sendungen",
+                "GPX-Routen, Notfall-ID & Export" to "GPX-Import/Export, SOS-Medizindaten & Touren-Export",
+                "Chat-Tresor & Outdoor-Themes" to "Biometrie-Sperre, PRO-Abzeichen & AMOLED/Olive/Slate-Themes"
             ),
             profileCardFreeTitle = "Auf FiChat Pro upgraden",
             profileCardFreeSubtitle = "1 Monat • 3 Monate • 1 Jahr — Alle KI-, Funk- & Sicherheitstools",
@@ -301,10 +301,10 @@ fun subscriptionStringsFor(languageCode: String): SubscriptionStrings {
             freeLimitHistoryNotice = "Бесплатный тариф хранит до 3 сессий ИИ. Перейдите на FiChat Pro для безлимитной истории.",
             benefitsTitle = "Что входит в FiChat Pro",
             benefits = listOf(
-                "Все Офлайн-модели ИИ" to "Gemma, DeepSeek, Llama, Mistral, Phi и GPU-ускорение",
-                "Рация и LoRa-радио" to "Офлайн PTT-интерком и мост LoRa для дальней связи",
-                "Максимальная Приватность" to "Биометрия, самоуничтожение сообщений и автоответчик",
-                "Файлы и Безлимитная История" to "Отправка документов и сохранение всех чатов ИИ"
+                "Глобальный чат (Cloud) и офлайн-ИИ" to "Связь на расстоянии + Gemma, DeepSeek, Llama, Mistral и Phi",
+                "Рация, LoRa и ретранслятор" to "PTT-интерком, мост LoRa и автотрансляция по расписанию",
+                "GPX-маршруты, медкарта и экспорт" to "Импорт/экспорт GPX, данные SOS и отправка журналов/списков",
+                "Сейф чатов и outdoor-темы" to "Биометрическая защита, значок PRO и темы AMOLED/Olive/Slate"
             ),
             profileCardFreeTitle = "Перейти на FiChat Pro",
             profileCardFreeSubtitle = "1 Месяц • 3 Месяца • 1 Год — ИИ, Радио и Защита",
@@ -340,10 +340,10 @@ fun subscriptionStringsFor(languageCode: String): SubscriptionStrings {
             freeLimitHistoryNotice = "Ücretsiz plan en fazla 3 yapay zeka sohbeti saklar. Sınırsız geçmiş için FiChat Pro'ya geçin.",
             benefitsTitle = "FiChat Pro'da Neler Var",
             benefits = listOf(
-                "Tüm Çevrimdışı YZ Modelleri" to "Gemma, DeepSeek, Llama, Mistral, Phi ve GPU hızlandırma",
-                "Telsiz ve LoRa Radyo" to "Çevrimdışı PTT sesli iletişim ve uzun menzilli LoRa köprüsü",
-                "Gelişmiş Gizlilik" to "Biyometrik kilit, kendini imha eden mesajlar ve oto-yanıt",
-                "Dosya ve Sınırsız Geçmiş" to "Belge paylaşın ve tüm yapay zeka sohbetlerini kaydedin"
+                "Global Sohbet (Cloud) ve Çevrimdışı YZ" to "Her yerden bağlantı + Gemma, DeepSeek, Llama, Mistral ve Phi",
+                "Telsiz, LoRa ve Tekrarlayıcı" to "PTT sesli telsiz, LoRa köprüsü ve zamanlı yayın",
+                "GPX Rotaları, Tıbbi Kart ve Dışa Aktarma" to "GPX içe/dışa aktarım, SOS tıbbi verisi ve günlük paylaşımı",
+                "Sohbet Kasası ve Doğa Temaları" to "Biyometrik kilit, PRO rozeti ve AMOLED/Olive/Slate temaları"
             ),
             profileCardFreeTitle = "FiChat Pro'ya Yükselt",
             profileCardFreeSubtitle = "1 Ay • 3 Ay • 1 Yıl — YZ, Telsiz ve Gizlilik",
@@ -379,10 +379,10 @@ fun subscriptionStringsFor(languageCode: String): SubscriptionStrings {
             freeLimitHistoryNotice = "免费版最多保存 3 个 AI 对话会话。升级到 FiChat Pro 享无限历史记录。",
             benefitsTitle = "FiChat Pro 权益",
             benefits = listOf(
-                "全部离线 AI 模型" to "解锁 Gemma、DeepSeek、Llama、Mistral、Phi 与 GPU 加速",
-                "对讲机与 LoRa 无线电" to "离线 PTT 语音对讲与远距离 LoRa 收发器桥接",
-                "高级隐私与安全" to "生物识别锁、阅后即焚消息与自动回复",
-                "文件与无限 AI 历史" to "发送文档并保存全部 FiChat 助手对话"
+                "全球聊天 (Cloud) 与离线 AI" to "跨地区直连 + Gemma、DeepSeek、Llama、Mistral 与 Phi",
+                "对讲机、LoRa 与中继广播" to "PTT 语音对讲、LoRa 桥接与定时自动广播",
+                "GPX 路线、急救卡与导出" to "导入/导出 GPX、SOS 医疗信息与日志/清单分享",
+                "私密保险箱与户外主题" to "生物识别锁、PRO 徽章与 AMOLED/军绿/石板夜色主题"
             ),
             profileCardFreeTitle = "升级到 FiChat Pro",
             profileCardFreeSubtitle = "1 个月 • 3 个月 • 1 年 — 解锁全部 AI、电台与安全工具",
@@ -418,10 +418,10 @@ fun subscriptionStringsFor(languageCode: String): SubscriptionStrings {
             freeLimitHistoryNotice = "無料プランはAIチャット履歴を最大3件まで保存します。無制限保存はFiChat Proへアップグレードしてください。",
             benefitsTitle = "FiChat Proに含まれる機能",
             benefits = listOf(
-                "すべてのオフラインAIモデル" to "Gemma・DeepSeek・Llama・Mistral・Phi とGPU高速化",
-                "トランシーバー & LoRa無線" to "オフラインPTT音声通話と長距離LoRaブリッジ",
-                "高度なプライバシー保護" to "生体認証ロック、自動消滅メッセージ、自動返信",
-                "ファイル送信 & 無制限履歴" to "書類共有とすべてのAIチャット履歴を保存"
+                "グローバルチャット (Cloud) & オフラインAI" to "遠距離通信 + Gemma・DeepSeek・Llama・Mistral・Phi",
+                "トランシーバー・LoRa・リピーター" to "PTT音声通話、LoRaブリッジ、定時自動ブロードキャスト",
+                "GPXルート・医療ID・エクスポート" to "GPX入出力、SOS医療情報、ログ・装備リスト共有",
+                "チャット金庫 & アウトドアテーマ" to "生体認証ロック、PROバッジ、AMOLED/オリーブ/スレート"
             ),
             profileCardFreeTitle = "FiChat Proへアップグレード",
             profileCardFreeSubtitle = "1か月 • 3か月 • 1年 — AI・無線・セキュリティを全開放",
@@ -457,10 +457,10 @@ fun subscriptionStringsFor(languageCode: String): SubscriptionStrings {
             freeLimitHistoryNotice = "무료 플랜은 AI 채팅 세션을 최대 3개까지 저장합니다. 무제한 기록은 FiChat Pro로 업그레이드하세요.",
             benefitsTitle = "FiChat Pro 포함 혜택",
             benefits = listOf(
-                "모든 오프라인 AI 모델" to "Gemma, DeepSeek, Llama, Mistral, Phi 및 GPU 가속",
-                "무전기 & LoRa 라디오" to "오프라인 PTT 음성 인터콤 및 장거리 LoRa 브리지",
-                "고급 개인정보 보호" to "생체 잠금, 자동 삭제 메시지, 자동 응답",
-                "파일 및 무제한 AI 기록" to "문서 공유 및 모든 AI 세션 저장"
+                "글로벌 채팅 (Cloud) & 오프라인 AI" to "원거리 연결 + Gemma, DeepSeek, Llama, Mistral, Phi",
+                "무전기, LoRa & 리피터 방송" to "PTT 음성 무전, LoRa 브리지 및 예약 자동 방송",
+                "GPX 경로, 의료 ID & 내보내기" to "GPX 가져오기/내보내기, SOS 의료 정보 및 로그 공유",
+                "채팅 금고 & 아웃도어 테마" to "생체 잠금, PRO 배지, AMOLED/올리브/슬레이트 테마"
             ),
             profileCardFreeTitle = "FiChat Pro로 업그레이드",
             profileCardFreeSubtitle = "1개월 • 3개월 • 1년 — AI, 라디오, 보안 전체 해제",
@@ -496,10 +496,10 @@ fun subscriptionStringsFor(languageCode: String): SubscriptionStrings {
             freeLimitHistoryNotice = "แผนฟรีบันทึกประวัติแชต AI ได้สูงสุด 3 เซสชัน อัปเกรดเป็น FiChat Pro เพื่อบันทึกไม่จำกัด",
             benefitsTitle = "สิ่งที่รวมใน FiChat Pro",
             benefits = listOf(
-                "โมเดล AI ออฟไลน์ทั้งหมด" to "Gemma, DeepSeek, Llama, Mistral, Phi และการเร่ง GPU",
-                "วอล์คกี้ทอล์คกี้ & LoRa" to "อินเตอร์คอมเสียง PTT ออฟไลน์และบริดจ์ LoRa ระยะไกล",
-                "ความเป็นส่วนตัวขั้นสูง" to "ล็อกชีวภาพ ข้อความทำลายตัวเอง และตอบกลับอัตโนมัติ",
-                "ส่งไฟล์ & ประวัติ AI ไม่จำกัด" to "แชร์เอกสารและบันทึกทุกเซสชัน AI"
+                "แชตทั่วโลก (Cloud) และ AI ออฟไลน์" to "เชื่อมต่อข้ามพื้นที่ + Gemma, DeepSeek, Llama, Mistral และ Phi",
+                "วอล์คกี้ทอล์คกี้ LoRa และรีพีตเตอร์" to "PTT อินเตอร์คอม บริดจ์ LoRa และกระจายสัญญาณตามเวลา",
+                "เส้นทาง GPX ข้อมูลการแพทย์ และส่งออก" to "นำเข้า/ส่งออก GPX แนบข้อมูล SOS และแชร์บันทึก/รายการ",
+                "ตู้เซฟแชตและธีมเอาต์ดอร์" to "ล็อกชีวภาพ ป้าย PRO และธีม AMOLED/โอลีฟ/สเลต"
             ),
             profileCardFreeTitle = "อัปเกรดเป็น FiChat Pro",
             profileCardFreeSubtitle = "1 เดือน • 3 เดือน • 1 ปี — ปลดล็อก AI วิทยุ และความปลอดภัย",
@@ -535,10 +535,10 @@ fun subscriptionStringsFor(languageCode: String): SubscriptionStrings {
             freeLimitHistoryNotice = "Gói miễn phí lưu tối đa 3 phiên chat AI. Nâng cấp FiChat Pro để lưu không giới hạn.",
             benefitsTitle = "Bao gồm trong FiChat Pro",
             benefits = listOf(
-                "Tất cả Mô hình AI Ngoại tuyến" to "Gemma, DeepSeek, Llama, Mistral, Phi & tăng tốc GPU",
-                "Bộ đàm & Radio LoRa" to "Liên lạc thoại PTT ngoại tuyến & cầu nối LoRa tầm xa",
-                "Quyền riêng tư & Bảo mật" to "Khóa sinh trắc học, tin nhắn tự hủy & trả lời tự động",
-                "Tệp & Lịch sử AI Không giới hạn" to "Chia sẻ tài liệu & lưu mọi phiên chat AI"
+                "Chat Toàn cầu (Cloud) & AI Ngoại tuyến" to "Kết nối từ xa + Gemma, DeepSeek, Llama, Mistral & Phi",
+                "Bộ đàm, LoRa & Phát lặp lại" to "PTT thoại, cầu nối LoRa & phát tin tự động theo lịch",
+                "Lộ trình GPX, Thẻ Y tế & Xuất dữ liệu" to "Nhập/xuất GPX, đính kèm SOS & chia sẻ nhật ký/danh sách",
+                "Két Chat & Giao diện Dã ngoại" to "Khóa sinh trắc học, huy hiệu PRO & giao diện AMOLED/Olive/Slate"
             ),
             profileCardFreeTitle = "Nâng cấp FiChat Pro",
             profileCardFreeSubtitle = "1 Tháng • 3 Tháng • 1 Năm — Mở khóa AI, Radio & Bảo mật",
@@ -574,10 +574,10 @@ fun subscriptionStringsFor(languageCode: String): SubscriptionStrings {
             freeLimitHistoryNotice = "निःशुल्क योजना में अधिकतम 3 AI चैट सत्र सहेजे जाते हैं। असीमित इतिहास के लिए FiChat Pro लें।",
             benefitsTitle = "FiChat Pro में शामिल",
             benefits = listOf(
-                "सभी ऑफ़लाइन AI मॉडल" to "Gemma, DeepSeek, Llama, Mistral, Phi और GPU त्वरण",
-                "वॉकी-टॉकी और LoRa रेडियो" to "ऑफ़लाइन PTT इंटरकॉम और लंबी दूरी का LoRa ब्रिज",
-                "उन्नत गोपनीयता और सुरक्षा" to "बायोमेट्रिक लॉक, स्वतः नष्ट होने वाले संदेश और ऑटो-रिप्लाई",
-                "फ़ाइलें और असीमित AI इतिहास" to "दस्तावेज़ साझा करें और सभी AI सत्र सहेजें"
+                "ग्लोबल चैट (Cloud) और ऑफ़लाइन AI" to "कहीं से भी जुड़ें + Gemma, DeepSeek, Llama, Mistral और Phi",
+                "वॉकी-टॉकी, LoRa और रिपीटर" to "PTT इंटरकॉम, LoRa ब्रिज और निर्धारित ऑटो-ब्रॉडकास्ट",
+                "GPX रूट, मेडिकल ID और एक्सपोर्ट" to "GPX आयात/निर्यात, SOS मेडिकल टैग व लॉग/चेकलिस्ट शेयर",
+                "चैट वॉल्ट और आउटडोर थीम" to "बायोमेट्रिक लॉक, PRO बैज और AMOLED/ऑलिव/स्लेट थीम"
             ),
             profileCardFreeTitle = "FiChat Pro में अपग्रेड करें",
             profileCardFreeSubtitle = "1 महीना • 3 महीने • 1 वर्ष — AI, रेडियो और सुरक्षा अनलॉक करें",
@@ -613,10 +613,10 @@ fun subscriptionStringsFor(languageCode: String): SubscriptionStrings {
             freeLimitHistoryNotice = "تحفظ الخطة المجانية حتى 3 جلسات دردشة ذكاء اصطناعي. قم بالترقية إلى FiChat Pro لسجل غير محدود.",
             benefitsTitle = "المزايا المشمولة في FiChat Pro",
             benefits = listOf(
-                "جميع نماذج الذكاء الاصطناعي" to "Gemma وDeepSeek وLlama وMistral وPhi وتسريع GPU",
-                "لاسلكي وراديو LoRa" to "اتصال صوتي PTT دون اتصال وجسر LoRa بعيد المدى",
-                "خصوصية وأمان متقدم" to "قفل حيوي ورسائل ذاتية التدمير ورد تلقائي",
-                "ملفات وسجل ذكاء غير محدود" to "مشاركة المستندات وحفظ جميع جلسات الذكاء الاصطناعي"
+                "الدردشة العالمية (Cloud) والذكاء الاصطناعي" to "تواصل عن بُعد + Gemma وDeepSeek وLlama وMistral وPhi",
+                "لاسلكي وLoRa والمكرر التلقائي" to "اتصال PTT وجسر LoRa وبث مجدول تلقائيًا",
+                "مسارات GPX والبطاقة الطبية والتصدير" to "استيراد/تصدير GPX وإرفاق بيانات SOS ومشاركة السجلات",
+                "خزنة الدردشة والسمات الخارجية" to "قفل حيوي وشارة PRO وسمات AMOLED/الزيتوني/الأردوازي"
             ),
             profileCardFreeTitle = "الترقية إلى FiChat Pro",
             profileCardFreeSubtitle = "شهر • 3 أشهر • سنة — افتح الذكاء الاصطناعي والراديو والأمان",
@@ -652,10 +652,10 @@ fun subscriptionStringsFor(languageCode: String): SubscriptionStrings {
             freeLimitHistoryNotice = "Free plan keeps up to 3 AI chat sessions. Upgrade to FiChat Pro for unlimited history.",
             benefitsTitle = "Included in FiChat Pro",
             benefits = listOf(
-                "All Offline AI Models" to "Unlock Gemma, DeepSeek, Llama, Mistral, Phi & GPU acceleration",
-                "Walkie-Talkie & LoRa Radio" to "Offline PTT voice intercom & long-range LoRa transceiver bridge",
-                "Advanced Privacy & Security" to "Biometric App Lock, Self-Destruct Messages & Auto-Responder",
-                "Files & Unlimited AI History" to "Share documents & save unlimited FiChat Assistance sessions"
+                "Global Chat (Cloud) & Offline AI" to "Connect anywhere + Gemma, DeepSeek, Llama, Mistral & Phi",
+                "Walkie-Talkie, LoRa & Repeater" to "PTT voice intercom, LoRa bridge & scheduled auto-broadcast",
+                "GPX Routes, Medical ID & Exports" to "GPX import/export, SOS medical tags & share logs/checklists",
+                "Chat Vault & Outdoor Themes" to "Biometric chat lock, PRO badge & AMOLED/Olive/Slate themes"
             ),
             profileCardFreeTitle = "Upgrade to FiChat Pro",
             profileCardFreeSubtitle = "1 Month • 3 Months • 1 Year — Unlock all AI, Radio & Privacy tools",

@@ -104,13 +104,80 @@ val FiChatTypography = Typography(
     )
 )
 
+private val AmoledPureColors = darkColorScheme(
+    primary = Color(0xFF60A5FA),
+    onPrimary = Color(0xFF000000),
+    primaryContainer = Color(0xFF141418),
+    onPrimaryContainer = Color(0xFFE2E8F0),
+    secondary = MeshEmerald,
+    onSecondary = Color(0xFF000000),
+    tertiary = MeshAmber,
+    onTertiary = Color(0xFF000000),
+    background = Color(0xFF000000),
+    onBackground = Color(0xFFF5F5F7),
+    surface = Color(0xFF0C0C0E),
+    onSurface = Color(0xFFF5F5F7),
+    surfaceVariant = Color(0xFF18181B),
+    onSurfaceVariant = Color(0xFFA1A1AA),
+    outline = Color(0xFF27272A),
+    error = Color(0xFFEF4444),
+    onError = PureWhite
+)
+
+private val TacticalOliveColors = darkColorScheme(
+    primary = Color(0xFFA3B18A),
+    onPrimary = Color(0xFF0E140B),
+    primaryContainer = Color(0xFF24301E),
+    onPrimaryContainer = Color(0xFFE9F0E1),
+    secondary = Color(0xFF8AB17D),
+    onSecondary = Color(0xFF0E140B),
+    tertiary = MeshAmber,
+    onTertiary = Color(0xFF0E140B),
+    background = Color(0xFF0C110A),
+    onBackground = Color(0xFFEDF2E6),
+    surface = Color(0xFF161E13),
+    onSurface = Color(0xFFEDF2E6),
+    surfaceVariant = Color(0xFF222D1D),
+    onSurfaceVariant = Color(0xFFAFBFA1),
+    outline = Color(0xFF33422C),
+    error = Color(0xFFF87171),
+    onError = Color(0xFF1A0A0A)
+)
+
+private val SlateNightColors = darkColorScheme(
+    primary = Color(0xFF93C5FD),
+    onPrimary = Color(0xFF0F172A),
+    primaryContainer = Color(0xFF1E3A5F),
+    onPrimaryContainer = Color(0xFFE0F2FE),
+    secondary = Color(0xFF34D399),
+    onSecondary = Color(0xFF0F172A),
+    tertiary = Color(0xFFFBBF24),
+    onTertiary = Color(0xFF0F172A),
+    background = Color(0xFF0F172A),
+    onBackground = Color(0xFFF8FAFC),
+    surface = Color(0xFF1E293B),
+    onSurface = Color(0xFFF8FAFC),
+    surfaceVariant = Color(0xFF283548),
+    onSurfaceVariant = Color(0xFFCBD5E1),
+    outline = Color(0xFF3B4C66),
+    error = Color(0xFFF87171),
+    onError = PureWhite
+)
+
 @Composable
 fun FiChatTheme(
     darkTheme: Boolean = false,
+    themeVariant: String = "LIGHT",
     content: @Composable () -> Unit
 ) {
+    val scheme = when (themeVariant) {
+        "AMOLED" -> AmoledPureColors
+        "TACTICAL_OLIVE" -> TacticalOliveColors
+        "SLATE_NIGHT" -> SlateNightColors
+        else -> if (darkTheme) AmoledDarkColors else LightColors
+    }
     MaterialTheme(
-        colorScheme = if (darkTheme) AmoledDarkColors else LightColors,
+        colorScheme = scheme,
         typography = FiChatTypography,
         content = content
     )

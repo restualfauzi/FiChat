@@ -4,12 +4,21 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 import kotlin.math.PI
 import kotlin.math.roundToInt
 import kotlin.math.sin
+
+data class CheckInState(
+    val targetEpochMs: Long = 0L,
+    val intervalMinutes: Int = 60,
+    val autoSos: Boolean = true
+)
 
 data class PackingItem(
     val id: String = UUID.randomUUID().toString(),
@@ -73,6 +82,12 @@ fun calculateHikePlan(
 
 class HikingDataStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    init {
+        ensureCheckInInitialized(prefs)
+    }
+
+    val checkInStateFlow: StateFlow<CheckInState> = _checkInStateFlow.asStateFlow()
 
     fun loadPackingItems(defaultLabels: List<String>): List<PackingItem> {
         val raw = prefs.getString(KEY_PACKING, null)
@@ -166,6 +181,7 @@ class HikingDataStore(context: Context) {
             .putInt(KEY_CHECKIN_INTERVAL, intervalMinutes)
             .putBoolean(KEY_CHECKIN_AUTO_SOS, autoSos)
             .apply()
+        _checkInStateFlow.value = CheckInState(targetEpochMs, intervalMinutes, autoSos)
     }
 
     private companion object {
@@ -175,6 +191,23 @@ class HikingDataStore(context: Context) {
         const val KEY_CHECKIN_TARGET = "checkin_target_ms"
         const val KEY_CHECKIN_INTERVAL = "checkin_interval_min"
         const val KEY_CHECKIN_AUTO_SOS = "checkin_auto_sos"
+
+        @Volatile
+        private var checkInInitialized = false
+        private val _checkInStateFlow = MutableStateFlow(CheckInState())
+
+        private fun ensureCheckInInitialized(prefs: android.content.SharedPreferences) {
+            if (checkInInitialized) return
+            synchronized(this) {
+                if (checkInInitialized) return
+                _checkInStateFlow.value = CheckInState(
+                    targetEpochMs = prefs.getLong(KEY_CHECKIN_TARGET, 0L),
+                    intervalMinutes = prefs.getInt(KEY_CHECKIN_INTERVAL, 60),
+                    autoSos = prefs.getBoolean(KEY_CHECKIN_AUTO_SOS, true)
+                )
+                checkInInitialized = true
+            }
+        }
     }
 }
 

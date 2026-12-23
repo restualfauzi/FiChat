@@ -42,7 +42,11 @@ import androidx.compose.material.icons.rounded.FlashlightOn
 import androidx.compose.material.icons.rounded.HistoryEdu
 import androidx.compose.material.icons.rounded.MedicalServices
 import androidx.compose.material.icons.rounded.MonitorHeart
+import androidx.compose.material.icons.rounded.CellTower
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.MedicalInformation
 import androidx.compose.material.icons.rounded.Nightlight
+import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.SignalCellularAlt
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.ui.platform.testTag
@@ -162,13 +166,26 @@ fun ToolsScreen(
     var showHikeLogDialog by remember { mutableStateOf(false) }
 
     var hikeLogCount by remember { mutableStateOf(hikingStore.loadHikeLogs().size) }
-    var checkInTargetMs by remember { mutableStateOf(hikingStore.loadCheckInTargetEpochMs()) }
-    var checkInIntervalMin by remember { mutableStateOf(hikingStore.loadCheckInIntervalMinutes()) }
-    var checkInAutoSos by remember { mutableStateOf(hikingStore.loadCheckInAutoSos()) }
-    var checkInRemainingMs by remember { mutableStateOf((checkInTargetMs - System.currentTimeMillis()).coerceAtLeast(0L)) }
-    var checkInExpired by remember { mutableStateOf(false) }
+    val checkInState by hikingStore.checkInStateFlow.collectAsState()
+    val checkInTargetMs = checkInState.targetEpochMs
+    val checkInIntervalMin = checkInState.intervalMinutes
+    val checkInAutoSos = checkInState.autoSos
+    var checkInRemainingMs by remember(checkInTargetMs) { mutableStateOf((checkInTargetMs - System.currentTimeMillis()).coerceAtLeast(0L)) }
+    var checkInExpired by remember(checkInTargetMs) { mutableStateOf(checkInTargetMs > 0L && checkInTargetMs <= System.currentTimeMillis()) }
 
-    androidx.compose.runtime.LaunchedEffect(checkInTargetMs, checkInAutoSos) {
+    val ps = com.visentastudio.fichat.ui.localization.LocalProFeaturesStrings.current
+    val proStore = remember(context) { com.visentastudio.fichat.data.pro.ProFeaturesStore(context) }
+    var showGpxDialog by remember { mutableStateOf(false) }
+    var showMedicalDialog by remember { mutableStateOf(false) }
+    var showRepeaterDialog by remember { mutableStateOf(false) }
+    var showVaultDialog by remember { mutableStateOf(false) }
+    var gpxRouteCount by remember { mutableStateOf(proStore.loadGpxRoutes().size) }
+    val lockedChatIds by proStore.lockedChatIdsFlow.collectAsState()
+    val lockedChatCount = lockedChatIds.size
+    val repeaterConfig by proStore.repeaterConfigFlow.collectAsState()
+
+    // UI-only countdown ticker; actual expiration auto-SOS & Repeater run in MainScreen so they survive tab switches.
+    androidx.compose.runtime.LaunchedEffect(checkInTargetMs) {
         if (checkInTargetMs <= 0L) {
             checkInRemainingMs = 0L
             checkInExpired = false
@@ -178,25 +195,11 @@ fun ToolsScreen(
             val rem = checkInTargetMs - System.currentTimeMillis()
             if (rem <= 0L) {
                 checkInRemainingMs = 0L
-                if (!checkInExpired) {
-                    checkInExpired = true
-                    if (checkInAutoSos) {
-                        val (lat, lon) = getBestLastKnownLocation(context)
-                        val batt = getBatteryLevel(context)
-                        viewModel.broadcastSosBeacon(batt, lat, lon, true)
-                    }
-                    if (!isEmergencySirenActive) {
-                        viewModel.toggleEmergencySiren()
-                    }
-                    android.widget.Toast.makeText(
-                        context,
-                        hs.checkInAlertSentToast,
-                        android.widget.Toast.LENGTH_LONG
-                    ).show()
-                }
+                checkInExpired = true
                 break
             }
             checkInRemainingMs = rem
+            checkInExpired = false
             kotlinx.coroutines.delay(1000L)
         }
     }
@@ -455,7 +458,10 @@ fun ToolsScreen(
                                 .clickable {
                                     val (lat, lon) = getBestLastKnownLocation(context)
                                     val batt = getBatteryLevel(context)
-                                    viewModel.broadcastSosBeacon(batt, lat, lon, isCriticalSos)
+                                    val medTag = if (isPremium) {
+                                        proStore.loadMedicalProfile().takeIf { it.includeInSos }?.toCompactSosTag().orEmpty()
+                                    } else ""
+                                    viewModel.broadcastSosBeacon(batt, lat, lon, isCriticalSos, medTag)
                                     android.widget.Toast.makeText(context, strings.sosBroadcastToast, android.widget.Toast.LENGTH_SHORT).show()
                                 },
                             contentAlignment = Alignment.Center
@@ -1112,6 +1118,77 @@ fun ToolsScreen(
 
         Spacer(modifier = Modifier.height(18.dp))
 
+        // TOOL GROUP D: FiChat Pro Suite
+        IosToolSectionTitle(title = ps.sectionProSuite)
+
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .shadow(1.dp, RoundedCornerShape(18.dp))
+                .clip(RoundedCornerShape(18.dp)),
+            color = FiSurface
+        ) {
+            Column {
+                ToolLauncherRow(
+                    icon = Icons.Rounded.Route,
+                    iconTint = IosSystemBlue,
+                    title = ps.rowGpxTitle,
+                    subtitle = ps.rowGpxSubtitle(gpxRouteCount),
+                    testTag = "tool_pro_gpx_row",
+                    showProLock = !isPremium,
+                    onClick = {
+                        if (isPremium) showGpxDialog = true
+                        else onRequirePremium(ps.proGateNotice)
+                    }
+                )
+                HorizontalDivider(color = FiBorder, thickness = 0.5.dp, modifier = Modifier.padding(start = 58.dp))
+                ToolLauncherRow(
+                    icon = Icons.Rounded.MedicalInformation,
+                    iconTint = SosCrimson,
+                    title = ps.rowMedicalTitle,
+                    subtitle = ps.rowMedicalSubtitle,
+                    testTag = "tool_pro_medical_row",
+                    showProLock = !isPremium,
+                    onClick = {
+                        if (isPremium) showMedicalDialog = true
+                        else onRequirePremium(ps.proGateNotice)
+                    }
+                )
+                HorizontalDivider(color = FiBorder, thickness = 0.5.dp, modifier = Modifier.padding(start = 58.dp))
+                ToolLauncherRow(
+                    icon = Icons.Rounded.CellTower,
+                    iconTint = FiMeshConnected,
+                    title = ps.rowRepeaterTitle,
+                    subtitle = if (repeaterConfig.enabled && isPremium) {
+                        ps.rowRepeaterSubtitleActive(repeaterConfig.intervalMinutes)
+                    } else {
+                        ps.rowRepeaterSubtitleIdle
+                    },
+                    testTag = "tool_pro_repeater_row",
+                    showProLock = !isPremium,
+                    onClick = {
+                        if (isPremium) showRepeaterDialog = true
+                        else onRequirePremium(ps.proGateNotice)
+                    }
+                )
+                HorizontalDivider(color = FiBorder, thickness = 0.5.dp, modifier = Modifier.padding(start = 58.dp))
+                ToolLauncherRow(
+                    icon = Icons.Rounded.Lock,
+                    iconTint = MeshAmber,
+                    title = ps.rowVaultTitle,
+                    subtitle = ps.rowVaultSubtitle(lockedChatCount),
+                    testTag = "tool_pro_vault_row",
+                    showProLock = !isPremium,
+                    onClick = {
+                        if (isPremium) showVaultDialog = true
+                        else onRequirePremium(ps.proGateNotice)
+                    }
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(18.dp))
+
         // TOOL 4: Mesh Topology & Ping Latency
         IosToolSectionTitle(title = strings.meshTopologySection)
 
@@ -1255,6 +1332,8 @@ fun ToolsScreen(
     if (showPackingDialog) {
         PackingListDialog(
             store = hikingStore,
+            isPremium = isPremium,
+            onRequirePremium = { onRequirePremium(ps.proGateNotice) },
             onDismiss = { showPackingDialog = false }
         )
     }
@@ -1267,33 +1346,22 @@ fun ToolsScreen(
             autoSos = checkInAutoSos,
             isExpired = checkInExpired,
             onSelectInterval = { min ->
-                checkInIntervalMin = min
                 hikingStore.saveCheckInState(checkInTargetMs, min, checkInAutoSos)
             },
             onToggleAutoSos = { enabled ->
-                checkInAutoSos = enabled
                 hikingStore.saveCheckInState(checkInTargetMs, checkInIntervalMin, enabled)
             },
             onStart = {
                 val target = System.currentTimeMillis() + (checkInIntervalMin * 60_000L)
-                checkInTargetMs = target
-                checkInRemainingMs = checkInIntervalMin * 60_000L
-                checkInExpired = false
                 hikingStore.saveCheckInState(target, checkInIntervalMin, checkInAutoSos)
             },
             onCheckInSafe = {
                 val target = System.currentTimeMillis() + (checkInIntervalMin * 60_000L)
-                checkInTargetMs = target
-                checkInRemainingMs = checkInIntervalMin * 60_000L
-                checkInExpired = false
                 if (isEmergencySirenActive) viewModel.toggleEmergencySiren()
                 hikingStore.saveCheckInState(target, checkInIntervalMin, checkInAutoSos)
                 android.widget.Toast.makeText(context, hs.checkInSafeToast, android.widget.Toast.LENGTH_SHORT).show()
             },
             onStop = {
-                checkInTargetMs = 0L
-                checkInRemainingMs = 0L
-                checkInExpired = false
                 if (isEmergencySirenActive) viewModel.toggleEmergencySiren()
                 hikingStore.saveCheckInState(0L, checkInIntervalMin, checkInAutoSos)
             },
@@ -1316,8 +1384,50 @@ fun ToolsScreen(
     if (showHikeLogDialog) {
         HikeLogDialog(
             store = hikingStore,
+            isPremium = isPremium,
+            onRequirePremium = { onRequirePremium(ps.proGateNotice) },
             onLogCountChanged = { count -> hikeLogCount = count },
             onDismiss = { showHikeLogDialog = false }
+        )
+    }
+
+    if (showGpxDialog) {
+        GpxRoutesDialog(
+            store = proStore,
+            currentLocation = remember { getBestLastKnownLocation(context) },
+            onRouteCountChanged = { count -> gpxRouteCount = count },
+            onDismiss = { showGpxDialog = false }
+        )
+    }
+
+    if (showMedicalDialog) {
+        MedicalIdDialog(
+            store = proStore,
+            onDismiss = { showMedicalDialog = false }
+        )
+    }
+
+    if (showRepeaterDialog) {
+        MeshRepeaterDialog(
+            config = repeaterConfig,
+            onSave = { next ->
+                proStore.saveRepeaterConfig(next)
+            },
+            onSendNow = { msg ->
+                viewModel.broadcastOfflineDrop(
+                    msg,
+                    com.visentastudio.fichat.domain.model.MessageType.TEXT
+                )
+            },
+            onDismiss = { showRepeaterDialog = false }
+        )
+    }
+
+    if (showVaultDialog) {
+        ChatVaultDialog(
+            store = proStore,
+            onLockedCountChanged = {},
+            onDismiss = { showVaultDialog = false }
         )
     }
 
@@ -1466,6 +1576,7 @@ private fun ToolLauncherRow(
     title: String,
     subtitle: String,
     testTag: String,
+    showProLock: Boolean = false,
     onClick: () -> Unit
 ) {
     Row(
@@ -1489,15 +1600,28 @@ private fun ToolLauncherRow(
         }
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = FiTypography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 14.sp,
-                color = FiPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = title,
+                    style = FiTypography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 14.sp,
+                    color = FiPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (showProLock) {
+                    com.visentastudio.fichat.ui.subscription.PremiumLockBadge(
+                        label = "PRO",
+                        compact = true,
+                        modifier = Modifier.testTag("${testTag}_lock_badge")
+                    )
+                }
+            }
             Text(
                 text = subtitle,
                 style = FiTypography.bodySmall,
@@ -1530,7 +1654,7 @@ private fun IosToolSectionTitle(title: String) {
     )
 }
 
-private fun getBestLastKnownLocation(context: android.content.Context): Pair<Double, Double> {
+internal fun getBestLastKnownLocation(context: android.content.Context): Pair<Double, Double> {
     try {
         val locationManager = context.getSystemService(android.content.Context.LOCATION_SERVICE) as? android.location.LocationManager
         if (locationManager != null) {
@@ -1545,7 +1669,7 @@ private fun getBestLastKnownLocation(context: android.content.Context): Pair<Dou
     return Pair(-6.2088, 106.8456)
 }
 
-private fun getBatteryLevel(context: android.content.Context): Int {
+internal fun getBatteryLevel(context: android.content.Context): Int {
     return try {
         val bm = context.getSystemService(android.content.Context.BATTERY_SERVICE) as? android.os.BatteryManager
         bm?.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: 85

@@ -106,6 +106,59 @@ fun MainScreen(
         showPaywall = true
     }
 
+    val proStore = remember(appContext) { com.visentastudio.fichat.data.pro.ProFeaturesStore(appContext) }
+    val hikingStore = remember(appContext) { com.visentastudio.fichat.ui.tools.HikingDataStore(appContext) }
+    val repeaterConfig by proStore.repeaterConfigFlow.collectAsStateWithLifecycle()
+    val checkInState by hikingStore.checkInStateFlow.collectAsStateWithLifecycle()
+    val isSirenActiveGlobal by toolsViewModel.isEmergencySirenActive.collectAsStateWithLifecycle()
+    val proStringsGlobal = com.visentastudio.fichat.ui.localization.LocalProFeaturesStrings.current
+    val hikingStringsGlobal = com.visentastudio.fichat.ui.localization.LocalHikingStrings.current
+    var lastFiredCheckInTarget by remember { mutableStateOf(0L) }
+
+    androidx.compose.runtime.LaunchedEffect(repeaterConfig, billingState.isPremium) {
+        if (!billingState.isPremium || !repeaterConfig.enabled) return@LaunchedEffect
+        val intervalMs = repeaterConfig.intervalMinutes.coerceAtLeast(1) * 60_000L
+        while (true) {
+            kotlinx.coroutines.delay(intervalMs)
+            val msg = repeaterConfig.message.trim().ifBlank { proStringsGlobal.repDefaultMessage }
+            toolsViewModel.broadcastOfflineDrop(
+                msg,
+                com.visentastudio.fichat.domain.model.MessageType.TEXT
+            )
+        }
+    }
+
+    androidx.compose.runtime.LaunchedEffect(checkInState.targetEpochMs, checkInState.autoSos, billingState.isPremium) {
+        val target = checkInState.targetEpochMs
+        if (target <= 0L) {
+            lastFiredCheckInTarget = 0L
+            return@LaunchedEffect
+        }
+        val waitMs = target - System.currentTimeMillis()
+        if (waitMs > 0L) {
+            kotlinx.coroutines.delay(waitMs)
+        }
+        if (lastFiredCheckInTarget != target) {
+            lastFiredCheckInTarget = target
+            if (checkInState.autoSos) {
+                val (lat, lon) = com.visentastudio.fichat.ui.tools.getBestLastKnownLocation(appContext)
+                val batt = com.visentastudio.fichat.ui.tools.getBatteryLevel(appContext)
+                val medTag = if (billingState.isPremium) {
+                    proStore.loadMedicalProfile().takeIf { it.includeInSos }?.toCompactSosTag().orEmpty()
+                } else ""
+                toolsViewModel.broadcastSosBeacon(batt, lat, lon, true, medTag)
+            }
+            if (!isSirenActiveGlobal) {
+                toolsViewModel.toggleEmergencySiren()
+            }
+            android.widget.Toast.makeText(
+                appContext,
+                hikingStringsGlobal.checkInAlertSentToast,
+                android.widget.Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
     if (appUpdateInfo != null && !dismissUpdateDialog) {
         com.visentastudio.fichat.ui.components.IosAppUpdateDialog(
             updateInfo = appUpdateInfo!!,
@@ -217,7 +270,7 @@ fun MainScreen(
                             else -> 0
                         }
                         coroutineScope.launch {
-                            pagerState.animateScrollToPage(targetIndex)
+                            pagerState.scrollToPage(targetIndex)
                         }
                         if (currentRoute !in BottomNavItem.items.map { it.route }) {
                             navController.popBackStack(BottomNavItem.Chat.route, false)
@@ -250,6 +303,7 @@ fun MainScreen(
                     composable(BottomNavItem.Chat.route) {
                         HorizontalPager(
                             state = pagerState,
+                            key = { it },
                             modifier = Modifier.fillMaxSize()
                         ) { page ->
                             when (page) {
@@ -373,7 +427,7 @@ fun MainScreen(
                     onOpenMap = { _, _ ->
                         mainViewModel.dismissSos(sosMessage.id)
                         coroutineScope.launch {
-                            pagerState.animateScrollToPage(2)
+                            pagerState.scrollToPage(2)
                         }
                         if (currentRoute != BottomNavItem.Chat.route) {
                             navController.popBackStack(BottomNavItem.Chat.route, false)
@@ -394,7 +448,7 @@ fun MainScreen(
                     },
                     onTabSelected = { tabIndex ->
                         coroutineScope.launch {
-                            pagerState.animateScrollToPage(tabIndex)
+                            pagerState.scrollToPage(tabIndex)
                         }
                         if (currentRoute != BottomNavItem.Chat.route) {
                             navController.popBackStack(BottomNavItem.Chat.route, false)

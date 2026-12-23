@@ -129,4 +129,53 @@ object AttachmentOpener {
             null
         }
     }
+
+    fun saveBitmapToGallery(
+        context: Context,
+        bitmap: android.graphics.Bitmap,
+        prefix: String = "FiChat"
+    ): String? {
+        val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US)
+            .format(java.util.Date())
+        val fileName = "${prefix}_${stamp}.jpg"
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+                    put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                    put(
+                        MediaStore.Images.Media.RELATIVE_PATH,
+                        "${android.os.Environment.DIRECTORY_PICTURES}/FiChat"
+                    )
+                    put(MediaStore.Images.Media.IS_PENDING, 1)
+                }
+                val resolver = context.contentResolver
+                val itemUri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                    ?: return null
+                val wrote = resolver.openOutputStream(itemUri)?.use { out ->
+                    bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 95, out)
+                } ?: false
+                if (!wrote) {
+                    runCatching { resolver.delete(itemUri, null, null) }
+                    return null
+                }
+                values.clear()
+                values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                resolver.update(itemUri, values, null, null)
+                fileName
+            } else {
+                val baseDir = context.getExternalFilesDir(android.os.Environment.DIRECTORY_PICTURES)
+                    ?: File(context.filesDir, "pictures")
+                val dir = File(baseDir, "FiChat").apply { mkdirs() }
+                val outFile = File(dir, fileName)
+                val wrote = outFile.outputStream().use { out ->
+                    bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 95, out)
+                }
+                if (wrote) fileName else null
+            }
+        } catch (e: Throwable) {
+            e.printStackTrace()
+            null
+        }
+    }
 }

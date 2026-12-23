@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.rounded.AltRoute
 import androidx.compose.material.icons.rounded.Bluetooth
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
@@ -625,60 +626,6 @@ private fun CurrentUserMessageItem(
     }
 }
 
-@Composable
-private fun LocationMessageBubble(
-    message: MeshMessage,
-    isCurrentUser: Boolean,
-    modifier: Modifier = Modifier
-) {
-    val lat = message.latitude ?: message.content.split("|").find { it.startsWith("LAT:") }?.removePrefix("LAT:")?.toDoubleOrNull() ?: 0.0
-    val lon = message.longitude ?: message.content.split("|").find { it.startsWith("LON:") }?.removePrefix("LON:")?.toDoubleOrNull() ?: 0.0
-    val batt = message.content.split("|").find { it.startsWith("BATTERY:") }?.removePrefix("BATTERY:")
-    
-    val isSos = message.type == MessageType.SOS_BEACON
-    val title = if (isSos) "SOS Emergency Beacon!" else "Shared Location"
-    val icon = if (isSos) "🚨" else "📍"
-
-    val contentColor = if (isSos) Color(0xFFFF3B30) else (if (isCurrentUser) Color.White else FiPrimary)
-    val subColor = if (isSos) Color(0xFFFF3B30).copy(alpha = 0.85f) else (if (isCurrentUser) Color.White.copy(alpha = 0.7f) else FiSecondaryText)
-    val boxBg = if (isSos) Color(0xFFFF3B30).copy(alpha = 0.15f) else (if (isCurrentUser) Color.White.copy(alpha = 0.1f) else FiPrimary.copy(alpha = 0.07f))
-    val boxBorderColor = if (isSos) Color(0xFFFF3B30).copy(alpha = 0.5f) else Color.Transparent
-
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(boxBg)
-            .border(width = if (isSos) 1.dp else 0.dp, color = boxBorderColor, shape = RoundedCornerShape(10.dp))
-            .padding(10.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(text = icon, fontSize = 18.sp)
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = title,
-                style = FiTypography.bodyMedium,
-                fontWeight = FontWeight.ExtraBold,
-                color = contentColor
-            )
-        }
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = "Lat: ${String.format(Locale.US, "%.4f", lat)}, Lon: ${String.format(Locale.US, "%.4f", lon)}",
-            style = FiTypography.labelSmall,
-            fontWeight = if (isSos) FontWeight.Bold else FontWeight.Normal,
-            color = contentColor
-        )
-        if (batt != null) {
-            Text(
-                text = "Battery: $batt%",
-                style = FiTypography.labelSmall,
-                fontWeight = if (isSos) FontWeight.Bold else FontWeight.Normal,
-                color = subColor
-            )
-        }
-    }
-}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -734,10 +681,25 @@ private fun ImageMessageBubble(
         }
     }
 
+    val context = LocalContext.current
+    val socialExtra = com.visentastudio.fichat.ui.localization.LocalSocialExtraStrings.current
+    val saveImageAction: () -> Unit = {
+        val savedName = if (isFileAttachment) {
+            com.visentastudio.fichat.ui.tools.AttachmentOpener.saveAttachmentToDownloads(context, content)
+        } else if (bitmap != null) {
+            com.visentastudio.fichat.ui.tools.AttachmentOpener.saveBitmapToGallery(context, bitmap)
+        } else {
+            null
+        }
+        val msg = if (savedName != null) socialExtra.fileSavedToast(savedName) else socialExtra.fileOpenErrorToast
+        android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+    }
+
     if (showFullScreenViewer && bitmap != null && !isPreviewImage) {
         IosFullScreenImageViewer(
             bitmap = bitmap,
             onDismissRequest = { showFullScreenViewer = false },
+            onSaveClick = saveImageAction,
             onDeleteClick = onDeleteClick?.let { callback ->
                 {
                     showFullScreenViewer = false
@@ -779,6 +741,29 @@ private fun ImageMessageBubble(
                         }
                     )
             )
+            if (!isPreviewImage) {
+                IconButton(
+                    onClick = saveImageAction,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .testTag("bubble_download_photo_button")
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.58f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = androidx.compose.material.icons.Icons.Rounded.Download,
+                            contentDescription = socialExtra.saveFile,
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
             androidx.compose.animation.AnimatedVisibility(
                 visible = isPreviewImage,
                 enter = androidx.compose.animation.fadeIn(),
@@ -899,9 +884,11 @@ private fun ImageMessageBubble(
 private fun IosFullScreenImageViewer(
     bitmap: android.graphics.Bitmap,
     onDismissRequest: () -> Unit,
+    onSaveClick: (() -> Unit)? = null,
     onDeleteClick: (() -> Unit)? = null
 ) {
     val tsViewer = com.visentastudio.fichat.ui.localization.LocalToolsStrings.current
+    val socialExtra = com.visentastudio.fichat.ui.localization.LocalSocialExtraStrings.current
     androidx.compose.ui.window.Dialog(
         onDismissRequest = onDismissRequest,
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
@@ -929,6 +916,28 @@ private fun IosFullScreenImageViewer(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                if (onSaveClick != null) {
+                    IconButton(
+                        onClick = onSaveClick,
+                        modifier = Modifier.testTag("fullscreen_download_photo_button")
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.2f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = androidx.compose.material.icons.Icons.Rounded.Download,
+                                contentDescription = socialExtra.saveFile,
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+
                 if (onDeleteClick != null) {
                     IconButton(
                         onClick = onDeleteClick,

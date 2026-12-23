@@ -143,6 +143,9 @@ fun ProfileScreen(
     val isPowerSaverEnabled by viewModel.isPowerSaverEnabled.collectAsState()
     val isAppLockEnabled by viewModel.isAppLockEnabled.collectAsState()
     val darkModePref by viewModel.darkModePref.collectAsState()
+    val proStore = remember(context) { com.visentastudio.fichat.data.pro.ProFeaturesStore(context) }
+    val psProfile = com.visentastudio.fichat.ui.localization.LocalProFeaturesStrings.current
+    var showThemePickerDialog by remember { mutableStateOf(false) }
     val appLanguage by viewModel.appLanguage.collectAsState()
 
     val notifPublicEnabled by viewModel.notifPublicEnabled.collectAsState()
@@ -247,13 +250,33 @@ fun ProfileScreen(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                Text(
-                    text = userProfile.name,
-                    style = FiTypography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 20.sp,
-                    color = FiPrimary
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = userProfile.name,
+                        style = FiTypography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 20.sp,
+                        color = FiPrimary
+                    )
+                    val showProBadge by proStore.proBadgeVisibleFlow.collectAsState()
+                    if (isPremium && showProBadge) {
+                        Surface(
+                            color = com.visentastudio.fichat.ui.theme.MeshAmber.copy(alpha = 0.2f),
+                            shape = RoundedCornerShape(6.dp)
+                        ) {
+                            Text(
+                                text = "PRO",
+                                color = com.visentastudio.fichat.ui.theme.MeshAmber,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
 
                 Text(
                     text = userProfile.username,
@@ -965,16 +988,12 @@ fun ProfileScreen(
                     value = when (darkModePref) {
                         "DARK" -> strings.themeDark
                         "LIGHT" -> strings.themeLight
+                        "AMOLED" -> psProfile.themeAmoled
+                        "TACTICAL_OLIVE" -> psProfile.themeTacticalOlive
+                        "SLATE_NIGHT" -> psProfile.themeSlateNight
                         else -> strings.themeSystem
                     },
-                    onClick = {
-                        val nextPref = when (darkModePref) {
-                            "SYSTEM" -> "DARK"
-                            "DARK" -> "LIGHT"
-                            else -> "SYSTEM"
-                        }
-                        viewModel.updateDarkModePref(nextPref)
-                    }
+                    onClick = { showThemePickerDialog = true }
                 )
                 HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
                 val resolvedLanguage = remember(appLanguage) { LanguageManager.findLanguage(appLanguage) }
@@ -1109,6 +1128,20 @@ fun ProfileScreen(
 
     if (showTermsDialog) {
         IosTermsOfServiceDialog(onDismissRequest = { showTermsDialog = false })
+    }
+
+    if (showThemePickerDialog) {
+        com.visentastudio.fichat.ui.tools.OutdoorThemePickerDialog(
+            currentPref = darkModePref,
+            isPremium = isPremium,
+            onSelectTheme = { pref ->
+                viewModel.updateDarkModePref(pref)
+            },
+            onRequirePremium = {
+                onOpenPaywall(psProfile.proGateNotice)
+            },
+            onDismiss = { showThemePickerDialog = false }
+        )
     }
 
     // Language Picker Dialog

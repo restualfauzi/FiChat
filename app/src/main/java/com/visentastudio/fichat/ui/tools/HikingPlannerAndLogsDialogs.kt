@@ -4,6 +4,7 @@ import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -26,7 +27,9 @@ import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.HistoryEdu
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -61,7 +64,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.visentastudio.fichat.data.pro.ProFeaturesStore
 import com.visentastudio.fichat.ui.localization.LocalHikingStrings
+import com.visentastudio.fichat.ui.localization.LocalProFeaturesStrings
 import com.visentastudio.fichat.ui.theme.FiBorder
 import com.visentastudio.fichat.ui.theme.FiMeshConnected
 import com.visentastudio.fichat.ui.theme.FiPrimary
@@ -77,9 +82,13 @@ import java.util.Locale
 @Composable
 fun PackingListDialog(
     store: HikingDataStore,
+    isPremium: Boolean = false,
+    onRequirePremium: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val hs = LocalHikingStrings.current
+    val ps = LocalProFeaturesStrings.current
+    val context = LocalContext.current
     var items by remember { mutableStateOf(store.loadPackingItems(hs.packingDefaults)) }
     var newItemText by remember { mutableStateOf("") }
 
@@ -120,11 +129,41 @@ fun PackingListDialog(
                             fontSize = 18.sp
                         )
                     }
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.testTag("packing_close_button")
-                    ) {
-                        Icon(Icons.Rounded.Close, contentDescription = hs.nightClose, tint = FiSecondaryText)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = {
+                                if (isPremium) {
+                                    val text = buildString {
+                                        appendLine(hs.packingTitle)
+                                        items.forEach { appendLine("${if (it.checked) "[x]" else "[ ]"} ${it.label}") }
+                                    }
+                                    ProFeaturesStore.sharePlainText(context, hs.packingTitle, text)
+                                } else {
+                                    onRequirePremium()
+                                }
+                            },
+                            modifier = Modifier.testTag("packing_export_button")
+                        ) {
+                            if (isPremium) {
+                                Icon(Icons.Rounded.Share, contentDescription = ps.exportShareButton, tint = IosSystemBlue, modifier = Modifier.size(19.dp))
+                            } else {
+                                Box(modifier = Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Rounded.Share, contentDescription = ps.exportShareButton, tint = FiSecondaryText, modifier = Modifier.size(18.dp))
+                                    Icon(
+                                        imageVector = Icons.Rounded.Lock,
+                                        contentDescription = "PRO",
+                                        tint = MeshAmber,
+                                        modifier = Modifier.size(11.dp).align(Alignment.BottomEnd)
+                                    )
+                                }
+                            }
+                        }
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.testTag("packing_close_button")
+                        ) {
+                            Icon(Icons.Rounded.Close, contentDescription = hs.nightClose, tint = FiSecondaryText)
+                        }
                     }
                 }
 
@@ -437,10 +476,13 @@ private fun PlannerResultRow(label: String, value: String, valueColor: Color) {
 @Composable
 fun HikeLogDialog(
     store: HikingDataStore,
+    isPremium: Boolean = false,
+    onRequirePremium: () -> Unit = {},
     onLogCountChanged: (Int) -> Unit,
     onDismiss: () -> Unit
 ) {
     val hs = LocalHikingStrings.current
+    val ps = LocalProFeaturesStrings.current
     val context = LocalContext.current
     var logs by remember { mutableStateOf(store.loadHikeLogs()) }
     var showForm by remember { mutableStateOf(false) }
@@ -489,11 +531,43 @@ fun HikeLogDialog(
                             fontSize = 18.sp
                         )
                     }
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.testTag("hike_log_close_button")
-                    ) {
-                        Icon(Icons.Rounded.Close, contentDescription = hs.nightClose, tint = FiSecondaryText)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = {
+                                if (isPremium) {
+                                    val report = buildString {
+                                        appendLine("${hs.logTitle} (${hs.logSummary(logs.size, String.format(Locale.US, "%.1f", totalKm), highestM)})")
+                                        logs.forEach { e ->
+                                            appendLine("- ${e.trailName}: ${String.format(Locale.US, "%.1f", e.distanceKm)} km, ${e.maxElevationM} m, ${String.format(Locale.US, "%.1f", e.durationHours)} h${if (e.notes.isNotBlank()) " — ${e.notes}" else ""}")
+                                        }
+                                    }
+                                    ProFeaturesStore.sharePlainText(context, hs.logTitle, report)
+                                } else {
+                                    onRequirePremium()
+                                }
+                            },
+                            modifier = Modifier.testTag("hike_log_export_button")
+                        ) {
+                            if (isPremium) {
+                                Icon(Icons.Rounded.Share, contentDescription = ps.exportShareButton, tint = IosSystemBlue, modifier = Modifier.size(19.dp))
+                            } else {
+                                Box(modifier = Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Rounded.Share, contentDescription = ps.exportShareButton, tint = FiSecondaryText, modifier = Modifier.size(18.dp))
+                                    Icon(
+                                        imageVector = Icons.Rounded.Lock,
+                                        contentDescription = "PRO",
+                                        tint = MeshAmber,
+                                        modifier = Modifier.size(11.dp).align(Alignment.BottomEnd)
+                                    )
+                                }
+                            }
+                        }
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.testTag("hike_log_close_button")
+                        ) {
+                            Icon(Icons.Rounded.Close, contentDescription = hs.nightClose, tint = FiSecondaryText)
+                        }
                     }
                 }
 

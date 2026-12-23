@@ -186,7 +186,7 @@ class ToolsViewModel(
 
     private var lastSosTime = 0L
 
-    fun broadcastSosBeacon(batteryLevel: Int, latitude: Double, longitude: Double, isCriticalSos: Boolean = false) {
+    fun broadcastSosBeacon(batteryLevel: Int, latitude: Double, longitude: Double, isCriticalSos: Boolean = false, extraTag: String = "") {
         val now = System.currentTimeMillis()
         if (now - lastSosTime < 30000) return // Rate limit: max 1 SOS per 30 seconds
 
@@ -197,7 +197,8 @@ class ToolsViewModel(
         beaconManager?.startEmergencySiren()
 
         viewModelScope.launch {
-            val content = "BATTERY:$batteryLevel|LAT:$latitude|LON:$longitude"
+            val base = "BATTERY:$batteryLevel|LAT:$latitude|LON:$longitude"
+            val content = if (extraTag.isNotBlank()) "$base|$extraTag" else base
             repository.sendMessage(
                 content = content,
                 replyToMessage = null,
