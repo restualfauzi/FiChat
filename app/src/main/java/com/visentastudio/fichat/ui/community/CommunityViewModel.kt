@@ -92,14 +92,18 @@ class CommunityViewModel(
 
     fun saveDeviceAsContact(device: MeshDevice) {
         viewModelScope.launch {
-            val contact = ContactEntity(
+            val existing = repository.getContact(device.id)
+            val contact = (existing ?: ContactEntity(
                 id = device.id,
                 name = device.name,
-                username = "@${device.name.lowercase().replace(" ", "_")}",
+                username = "@${device.name.lowercase().replace(" ", "_")}"
+            )).copy(
+                name = device.name.ifBlank { existing?.name ?: "FiChat User" },
                 lastSeenTimestamp = System.currentTimeMillis(),
                 isPendingRequest = false,
                 isOutgoingRequest = false,
-                photoUrl = device.photoUrl
+                photoUrl = device.photoUrl ?: existing?.photoUrl,
+                publicKey = existing?.publicKey
             )
             repository.saveContact(contact)
         }

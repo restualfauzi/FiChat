@@ -143,16 +143,17 @@ class MainActivity : FragmentActivity() {
         )
         super.onCreate(savedInstanceState)
 
+        com.visentastudio.fichat.data.security.CryptoManager.init(applicationContext)
         val db = FiChatDatabase.getInstance(applicationContext)
         val userPreferences = UserPreferencesRepository(applicationContext)
         val bluetoothMeshManager = BluetoothMeshManager(applicationContext)
         val cloudRepository = com.visentastudio.fichat.data.repository.CloudRepository()
-        val repository = MeshRepositoryImpl(applicationContext, db, userPreferences, bluetoothMeshManager, cloudRepository)
+        val loraHardwareManager = com.visentastudio.fichat.data.hardware.LoraHardwareManager(applicationContext)
+        val repository = MeshRepositoryImpl(applicationContext, db, userPreferences, bluetoothMeshManager, cloudRepository, loraHardwareManager)
         
         val voiceNoteManager = com.visentastudio.fichat.data.media.VoiceNoteManager(applicationContext)
         val voiceNotePlayer = com.visentastudio.fichat.data.media.VoiceNotePlayer(applicationContext)
         val emergencyBeaconManager = com.visentastudio.fichat.data.hardware.EmergencyBeaconManager(applicationContext)
-        val loraHardwareManager = com.visentastudio.fichat.data.hardware.LoraHardwareManager(applicationContext)
         val bleIntercomManager = com.visentastudio.fichat.data.media.BleIntercomManager(applicationContext)
 
         val factory = ViewModelFactory(repository, cloudRepository, voiceNoteManager, voiceNotePlayer, emergencyBeaconManager, loraHardwareManager, bleIntercomManager)

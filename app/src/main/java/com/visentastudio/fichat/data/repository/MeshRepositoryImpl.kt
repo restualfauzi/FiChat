@@ -43,7 +43,8 @@ class MeshRepositoryImpl(
     private val db: FiChatDatabase,
     private val preferencesRepository: UserPreferencesRepository,
     private val meshManager: BluetoothMeshManager,
-    private val cloudRepository: CloudRepository? = null
+    private val cloudRepository: CloudRepository? = null,
+    private val loraHardwareManager: com.visentastudio.fichat.data.hardware.LoraHardwareManager? = null
 ) : MeshRepository {
 
     private val networkMonitor = NetworkMonitor(context)
@@ -58,6 +59,7 @@ class MeshRepositoryImpl(
     )
 
     init {
+        com.visentastudio.fichat.data.security.CryptoManager.init(context)
         scope.launch {
             preferencesRepository.userProfileFlow.collect { profile ->
                 meshManager.localDeviceId = profile.id
@@ -84,11 +86,25 @@ class MeshRepositoryImpl(
                 deletedMessageIdsSet.addAll(ids)
             }
         }
+        loraHardwareManager?.let { lora ->
+            scope.launch {
+                lora.incomingPackets.collect { rawBytes ->
+                    handleIncomingLoraPacket(rawBytes)
+                }
+            }
+        }
     }
 
     override val messagesFlow: Flow<List<MeshMessage>> =
         db.messageDao().getAllMessages().map { list ->
-            list.filter { !deletedMessageIdsSet.contains(it.id) }.map { it.toDomain() }
+            list.filter { !deletedMessageIdsSet.contains(it.id) }
+                .map { it.toDomain() }
+                .filter {
+                    it.type != MessageType.FRIEND_REQUEST &&
+                    it.type != MessageType.FRIEND_ACCEPT &&
+                    it.type != MessageType.ROUTING_PING &&
+                    !it.content.contains("|PK:")
+                }
         }
 
     override val meshStatusState: StateFlow<MeshStatus> = meshManager.meshStatus
@@ -231,9 +247,13 @@ class MeshRepositoryImpl(
                         list.map { it.toDomain() }
                             .filter {
                                 it.type != MessageType.WALKIE_TALKIE &&
+                                it.type != MessageType.FRIEND_REQUEST &&
+                                it.type != MessageType.FRIEND_ACCEPT &&
+                                it.type != MessageType.ROUTING_PING &&
                                 !it.content.startsWith("PTT_FRAME:") &&
                                 !it.content.startsWith("DELETE_MSG:") &&
-                                !it.content.startsWith("REACTION")
+                                !it.content.startsWith("REACTION") &&
+                                !it.content.contains("|PK:")
                             }
                     }
                 }
@@ -639,6 +659,7 @@ class MeshRepositoryImpl(
         // Handle incoming Friend Request
         if (meshMessage.type == MessageType.FRIEND_REQUEST && isRecipientMe) {
             val existing = db.contactDao().getContactById(meshMessage.senderId)
+            val embeddedPubKey = extractPublicKeyFromControlPayload(meshMessage.content)
             val isBrandNew = existing == null
             if (existing == null || existing.isPendingRequest) {
                 val contact = ContactEntity(
@@ -649,7 +670,7 @@ class MeshRepositoryImpl(
                     isPendingRequest = true,
                     isOutgoingRequest = false,
                     photoUrl = meshMessage.senderPhotoUrl ?: existing?.photoUrl,
-                    publicKey = existing?.publicKey
+                    publicKey = embeddedPubKey ?: existing?.publicKey
                 )
                 db.contactDao().insertOrUpdateContact(contact)
                 if (isBrandNew) {
@@ -663,6 +684,8 @@ class MeshRepositoryImpl(
                         soundEnabled = soundEnabled
                     )
                 }
+            } else if (!embeddedPubKey.isNullOrBlank() && existing.publicKey != embeddedPubKey) {
+                db.contactDao().insertOrUpdateContact(existing.copy(publicKey = embeddedPubKey))
             }
             return
         }
@@ -670,12 +693,14 @@ class MeshRepositoryImpl(
         // Handle incoming Friend Accept
         if (meshMessage.type == MessageType.FRIEND_ACCEPT && isRecipientMe) {
             val existing = db.contactDao().getContactById(meshMessage.senderId)
+            val embeddedPubKey = extractPublicKeyFromControlPayload(meshMessage.content)
             val updated = if (existing != null) {
                 existing.copy(
                     isPendingRequest = false,
                     isOutgoingRequest = false,
                     name = if (meshMessage.senderName.isNotBlank() && meshMessage.senderName != "User") meshMessage.senderName else existing.name,
-                    photoUrl = meshMessage.senderPhotoUrl ?: existing.photoUrl
+                    photoUrl = meshMessage.senderPhotoUrl ?: existing.photoUrl,
+                    publicKey = embeddedPubKey ?: existing.publicKey
                 )
             } else {
                 val pendingOutList = db.contactDao().getPendingOutgoingRequestsList()
@@ -686,18 +711,56 @@ class MeshRepositoryImpl(
                     lastSeenTimestamp = System.currentTimeMillis(),
                     isPendingRequest = false,
                     isOutgoingRequest = false,
-                    photoUrl = meshMessage.senderPhotoUrl
+                    photoUrl = meshMessage.senderPhotoUrl,
+                    publicKey = embeddedPubKey
                 )
                 matched.copy(
                     id = meshMessage.senderId,
                     name = meshMessage.senderName,
                     isPendingRequest = false,
                     isOutgoingRequest = false,
-                    photoUrl = meshMessage.senderPhotoUrl ?: matched.photoUrl
+                    photoUrl = meshMessage.senderPhotoUrl ?: matched.photoUrl,
+                    publicKey = embeddedPubKey ?: matched.publicKey
                 )
             }
             db.contactDao().insertOrUpdateContact(updated)
             return
+        }
+
+        // Never persist relayed or non-addressed friend control frames into chat messages
+        if (meshMessage.type == MessageType.FRIEND_REQUEST || meshMessage.type == MessageType.FRIEND_ACCEPT) {
+            return
+        }
+
+        // Auto-learn / refresh sender's E2EE public key from incoming E2E2 private messages
+        if (meshMessage.type == MessageType.PRIVATE_ENCRYPTED &&
+            !isMe(meshMessage.senderId) &&
+            meshMessage.content.startsWith(com.visentastudio.fichat.data.security.CryptoManager.PREFIX_V2)
+        ) {
+            val senderEmbeddedKey = runCatching {
+                com.visentastudio.fichat.data.security.CryptoManager().extractEmbeddedSenderPublicKey(meshMessage.content)
+            }.getOrNull()
+            if (!senderEmbeddedKey.isNullOrBlank()) {
+                val existingSender = db.contactDao().getContactById(meshMessage.senderId)
+                if (existingSender != null && existingSender.publicKey != senderEmbeddedKey) {
+                    db.contactDao().insertOrUpdateContact(existingSender.copy(publicKey = senderEmbeddedKey))
+                } else if (existingSender == null && meshMessage.senderId.isNotBlank()) {
+                    val safeName = meshMessage.senderName.takeIf { it.isNotBlank() && it != "User" }
+                        ?: "User_${meshMessage.senderId.takeLast(4)}"
+                    db.contactDao().insertOrUpdateContact(
+                        ContactEntity(
+                            id = meshMessage.senderId,
+                            name = safeName,
+                            username = "@${safeName.lowercase().replace(" ", "_")}",
+                            lastSeenTimestamp = System.currentTimeMillis(),
+                            isPendingRequest = false,
+                            isOutgoingRequest = false,
+                            photoUrl = meshMessage.senderPhotoUrl,
+                            publicKey = senderEmbeddedKey
+                        )
+                    )
+                }
+            }
         }
 
         // Private message isolation check (Store and Forward Relay logic)
@@ -828,9 +891,12 @@ class MeshRepositoryImpl(
             isCriticalSos = isCriticalSos
         )
 
-        // Save locally & broadcast via BLE Mesh
+        // Save locally & broadcast via BLE Mesh (+ LoRa Radio if connected)
         db.messageDao().insertMessage(MessageEntity.fromDomain(newMessage))
         meshManager.sendMessage(newMessage)
+        if (!isCloud) {
+            bridgeOutboundToLora(newMessage)
+        }
 
         // Only send to Cloud if explicitly requested as a Cloud message (isCloud == true)
         if (isCloud && isOnline && cloudRepository != null) {
@@ -901,31 +967,195 @@ class MeshRepositoryImpl(
         return newMessage
     }
 
+    private fun bridgeOutboundToLora(message: MeshMessage) {
+        val lora = loraHardwareManager ?: return
+        if (!lora.isConnected.value) return
+
+        val typeCode = when (message.type) {
+            MessageType.TEXT -> "T"
+            MessageType.PRIVATE_ENCRYPTED -> "P"
+            MessageType.LOCATION -> "L"
+            MessageType.SOS_BEACON -> "S"
+            else -> return
+        }
+
+        val safeId = message.id.replace("|", "").take(12)
+        val safeSenderId = message.senderId.replace("|", "").take(24)
+        val safeSenderName = message.senderName.replace("|", "/").replace("\n", " ").replace("\r", " ").take(24)
+        val safeRecipientId = (message.recipientId ?: "").replace("|", "").take(24)
+        val safeContent = message.content.replace("\n", " ").replace("\r", " ")
+
+        val header = "FC1|$typeCode|$safeId|$safeSenderId|$safeSenderName|$safeRecipientId|"
+        val maxFrameBytes = 220
+        val headerBytes = header.toByteArray(Charsets.UTF_8)
+        val remainingBytes = (maxFrameBytes - headerBytes.size).coerceAtLeast(0)
+        if (remainingBytes == 0) return
+
+        // Trim content cleanly at character boundaries so UTF-8 payload stays within LoRa MTU
+        val contentBuilder = StringBuilder()
+        var usedBytes = 0
+        for (ch in safeContent) {
+            val chBytes = ch.toString().toByteArray(Charsets.UTF_8).size
+            if (usedBytes + chBytes > remainingBytes) break
+            contentBuilder.append(ch)
+            usedBytes += chBytes
+        }
+
+        val frameBytes = (header + contentBuilder.toString()).toByteArray(Charsets.UTF_8)
+        lora.sendPacket(frameBytes)
+    }
+
+    private suspend fun handleIncomingLoraPacket(rawBytes: ByteArray) {
+        if (rawBytes.isEmpty()) return
+        val decoded = rawBytes.toString(Charsets.UTF_8).trim()
+        if (decoded.isBlank()) return
+        // Ignore radio AT command echoes or hardware preset acknowledgements
+        if (decoded.startsWith("AT+") || decoded.startsWith("PRESET:") || decoded.equals("OK", ignoreCase = true) || decoded.equals("ERROR", ignoreCase = true)) {
+            return
+        }
+
+        val incomingMsg: MeshMessage = if (decoded.startsWith("FC1|")) {
+            val parts = decoded.split("|", limit = 7)
+            if (parts.size < 7) return
+            val typeCode = parts[1]
+            val msgIdShort = parts[2].ifBlank { UUID.randomUUID().toString().take(12) }
+            val senderId = parts[3].ifBlank { "lora_node" }
+            val senderName = parts[4].ifBlank { "LoRa Node" }
+            val recipientId = parts[5].takeIf { it.isNotBlank() }
+            val content = parts[6]
+            if (content.isBlank()) return
+
+            val type = when (typeCode) {
+                "P" -> MessageType.PRIVATE_ENCRYPTED
+                "L" -> MessageType.LOCATION
+                "S" -> MessageType.SOS_BEACON
+                else -> MessageType.TEXT
+            }
+
+            var lat: Double? = null
+            var lon: Double? = null
+            if (type == MessageType.LOCATION || content.startsWith("LAT:")) {
+                val locParts = content.split("|")
+                lat = locParts.find { it.startsWith("LAT:") }?.removePrefix("LAT:")?.toDoubleOrNull()
+                lon = locParts.find { it.startsWith("LON:") }?.removePrefix("LON:")?.toDoubleOrNull()
+            }
+
+            if (type == MessageType.SOS_BEACON) {
+                playCriticalSosAlarm()
+            }
+
+            MeshMessage(
+                id = "lora_$msgIdShort",
+                senderId = senderId,
+                senderName = senderName,
+                recipientId = recipientId,
+                content = content,
+                timestamp = System.currentTimeMillis(),
+                type = type,
+                latitude = lat,
+                longitude = lon,
+                isCloud = false,
+                isCriticalSos = type == MessageType.SOS_BEACON
+            )
+        } else {
+            // Plain-text packet from third-party Meshtastic / LoRa UART radio
+            if (!decoded.any { it.isLetterOrDigit() }) return
+            MeshMessage(
+                id = "lora_raw_${System.currentTimeMillis()}_${decoded.hashCode()}",
+                senderId = "lora_radio_node",
+                senderName = "LoRa Radio",
+                content = "[LoRa] $decoded",
+                timestamp = System.currentTimeMillis(),
+                type = MessageType.TEXT,
+                isCloud = false
+            )
+        }
+
+        try {
+            saveIncomingMessageToLocalDb(incomingMsg)
+        } catch (e: Exception) {
+            android.util.Log.w("MeshRepositoryImpl", "Failed to save incoming LoRa packet", e)
+        }
+    }
+
+    private fun isDeviceConnectedOnLocalMesh(targetId: String): Boolean {
+        val cleanTarget = targetId.trim()
+        if (cleanTarget.isEmpty()) return false
+        val targetShort = formatDisplayUid(cleanTarget)
+        return meshManager.connectedDevices.value.any { dev ->
+            if (!dev.isConnected || dev.isCloud) return@any false
+            val devId = dev.id.trim()
+            devId == cleanTarget ||
+                (devId.length >= 8 && cleanTarget.length >= 8 &&
+                    (devId.startsWith(cleanTarget) || cleanTarget.startsWith(devId) || devId.take(8) == cleanTarget.take(8))) ||
+                (targetShort != "FC-00000000" && formatDisplayUid(devId) == targetShort)
+        }
+    }
+
+    private fun resolveFallbackLastKnownLocation(): android.location.Location? {
+        return try {
+            val lm = context.getSystemService(Context.LOCATION_SERVICE) as? android.location.LocationManager ?: return null
+            val gps = runCatching { lm.getLastKnownLocation(android.location.LocationManager.GPS_PROVIDER) }.getOrNull()
+            val net = runCatching { lm.getLastKnownLocation(android.location.LocationManager.NETWORK_PROVIDER) }.getOrNull()
+            val passive = runCatching { lm.getLastKnownLocation(android.location.LocationManager.PASSIVE_PROVIDER) }.getOrNull()
+            listOfNotNull(gps, net, passive).maxByOrNull { it.time }
+        } catch (_: SecurityException) {
+            null
+        }
+    }
+
+    private fun dispatchLocationMessage(location: android.location.Location, recipientId: String?) {
+        scope.launch {
+            val content = "LAT:${location.latitude}|LON:${location.longitude}"
+            val user = cachedUserProfileState.value.takeIf { it.id.isNotBlank() } ?: userProfileFlow.first()
+            val resolvedPhotoUrl = user.photoUrl?.takeIf { it.isNotBlank() } ?: cloudRepository?.currentAuthPhotoUrl
+            val newMessage = MeshMessage(
+                id = UUID.randomUUID().toString(),
+                senderId = user.id,
+                senderName = user.name,
+                content = content,
+                timestamp = System.currentTimeMillis(),
+                type = MessageType.LOCATION,
+                recipientId = recipientId,
+                latitude = location.latitude,
+                longitude = location.longitude,
+                senderPhotoUrl = resolvedPhotoUrl
+            )
+            db.messageDao().insertMessage(MessageEntity.fromDomain(newMessage))
+            meshManager.sendMessage(newMessage)
+            bridgeOutboundToLora(newMessage)
+
+            // Deliver private chat location via Cloud RTDB when partner is remote (not on local BLE Mesh)
+            if (!recipientId.isNullOrBlank() &&
+                cloudRepository != null &&
+                cloudRepository.isSignedIn &&
+                networkMonitor.isOnline.value &&
+                !isDeviceConnectedOnLocalMesh(recipientId)
+            ) {
+                try {
+                    cloudRepository.sendCloudMessage(newMessage.copy(isCloud = true))
+                } catch (_: Exception) {}
+            }
+        }
+    }
+
     override suspend fun sendLocationMessage(recipientId: String?) {
         if (!hasLocationPermissions() || !isLocationEnabled()) return
         try {
             val fusedLocationClient = com.google.android.gms.location.LocationServices.getFusedLocationProviderClient(context)
-            fusedLocationClient.lastLocation.addOnSuccessListener { location ->
-                if (location != null) {
-                    scope.launch {
-                        val content = "LAT:${location.latitude}|LON:${location.longitude}"
-                        val user = cachedUserProfileState.value.takeIf { it.id.isNotBlank() } ?: userProfileFlow.first()
-                        val newMessage = MeshMessage(
-                            id = UUID.randomUUID().toString(),
-                            senderId = user.id,
-                            senderName = user.name,
-                            content = content,
-                            timestamp = System.currentTimeMillis(),
-                            type = MessageType.LOCATION,
-                            recipientId = recipientId,
-                            latitude = location.latitude,
-                            longitude = location.longitude
-                        )
-                        db.messageDao().insertMessage(MessageEntity.fromDomain(newMessage))
-                        meshManager.sendMessage(newMessage)
+            fusedLocationClient.lastLocation
+                .addOnSuccessListener { location ->
+                    val resolved = location ?: resolveFallbackLastKnownLocation()
+                    if (resolved != null) {
+                        dispatchLocationMessage(resolved, recipientId)
                     }
                 }
-            }
+                .addOnFailureListener {
+                    val fallback = resolveFallbackLastKnownLocation()
+                    if (fallback != null) {
+                        dispatchLocationMessage(fallback, recipientId)
+                    }
+                }
         } catch (_: SecurityException) {}
     }
 
@@ -1250,13 +1480,18 @@ class MeshRepositoryImpl(
 
         val myPhoto = user.photoUrl?.takeIf { it.isNotBlank() } ?: cloudRepository?.currentAuthPhotoUrl
 
-        // 1. Offline BLE Mesh delivery
+        // 1. Offline BLE Mesh delivery (include local E2EE public key so offline contacts can decrypt immediately)
+        val reqPayload = if (!myPubKey.isNullOrBlank()) {
+            "FRIEND_REQUEST:${user.name}|PK:$myPubKey"
+        } else {
+            "FRIEND_REQUEST:${user.name}"
+        }
         val reqMsg = MeshMessage(
             id = UUID.randomUUID().toString(),
             senderId = user.id,
             senderName = user.name,
             recipientId = cleanTargetId,
-            content = "FRIEND_REQUEST:${user.name}",
+            content = reqPayload,
             timestamp = System.currentTimeMillis(),
             type = MessageType.FRIEND_REQUEST,
             senderPhotoUrl = myPhoto
@@ -1270,6 +1505,13 @@ class MeshRepositoryImpl(
             senderPhotoUrl = myPhoto,
             senderPublicKey = myPubKey
         )
+    }
+
+    private fun extractPublicKeyFromControlPayload(content: String): String? {
+        val marker = "|PK:"
+        val idx = content.indexOf(marker)
+        if (idx < 0) return null
+        return content.substring(idx + marker.length).trim().takeIf { it.length >= 32 }
     }
 
     override suspend fun acceptFriendRequest(contactId: String) {
@@ -1290,19 +1532,32 @@ class MeshRepositoryImpl(
         }
         db.contactDao().insertOrUpdateContact(updated)
 
-        sendMessage(
-            content = "Friend Request Accepted",
-            type = MessageType.FRIEND_ACCEPT,
-            recipientId = contactId
-        )
-
+        val myPubKey = getMyPublicKeySafe()
         val myPhoto = user.photoUrl?.takeIf { it.isNotBlank() } ?: cloudRepository?.currentAuthPhotoUrl
+        val acceptPayload = if (!myPubKey.isNullOrBlank()) {
+            "Friend Request Accepted|PK:$myPubKey"
+        } else {
+            "Friend Request Accepted"
+        }
+        // Send FRIEND_ACCEPT as a silent control packet over BLE Mesh (do NOT insert into local chat history)
+        val acceptMsg = MeshMessage(
+            id = UUID.randomUUID().toString(),
+            senderId = user.id,
+            senderName = user.name,
+            recipientId = contactId,
+            content = acceptPayload,
+            timestamp = System.currentTimeMillis(),
+            type = MessageType.FRIEND_ACCEPT,
+            senderPhotoUrl = myPhoto
+        )
+        meshManager.sendMessage(acceptMsg)
+
         cloudRepository?.respondCloudFriendRequest(
             senderUserId = contactId,
             accepted = true,
             myName = user.name,
             myPhotoUrl = myPhoto,
-            myPublicKey = getMyPublicKeySafe()
+            myPublicKey = myPubKey
         )
     }
 

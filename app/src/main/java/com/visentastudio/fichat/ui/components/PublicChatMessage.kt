@@ -1426,6 +1426,7 @@ private fun isRawBase64Image(content: String): Boolean {
 
 private fun isRawBase64Cipher(text: String): Boolean {
     val trimmed = text.trim()
+    if (trimmed.startsWith("E2E1:") || trimmed.startsWith("E2E2:")) return true
     if (trimmed.length < 30) return false
     if (trimmed.startsWith("AAAA") || trimmed.startsWith("eyJ") || trimmed.startsWith("MII")) return true
     val noSpace = !trimmed.contains(" ")

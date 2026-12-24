@@ -109,6 +109,8 @@ fun ChatInput(
     onStopVoiceNote: () -> Unit = {},
     onDiscardVoiceNote: () -> Unit = {},
     onMaxVoiceNoteReached: () -> Unit = {},
+    selectedVoiceFilter: com.visentastudio.fichat.data.media.VoiceFilterType = com.visentastudio.fichat.data.media.VoiceFilterType.NORMAL,
+    onSelectVoiceFilter: (com.visentastudio.fichat.data.media.VoiceFilterType) -> Unit = {},
     onSendImage: (String) -> Unit = {},
     onSendLocation: () -> Unit = {},
     onSendFile: () -> Unit = {},
@@ -125,29 +127,93 @@ fun ChatInput(
     val mediaRequiresPro = !isPremium && (isCloud || lockMediaForPro)
     var text by remember { mutableStateOf("") }
     var showEmojiPicker by remember { mutableStateOf(false) }
+    var showVoiceFilterBar by remember { mutableStateOf(false) }
     var showAttachmentSheet by remember { mutableStateOf(false) }
     var isSelfDestructMode by remember { mutableStateOf(false) }
     val isSendEnabled = text.isNotBlank()
 
-    val imageLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
-        contract = androidx.activity.result.contract.ActivityResultContracts.GetContent()
+    var pendingCameraFile by remember { mutableStateOf<java.io.File?>(null) }
+    var pendingCameraUri by remember { mutableStateOf<android.net.Uri?>(null) }
+
+    fun handleSelectedImageUri(uri: android.net.Uri) {
+        val base64 = if (isCloud) {
+            com.visentastudio.fichat.ui.tools.ImageUtils.uriToCloudImageBase64(context, uri)
+        } else {
+            com.visentastudio.fichat.ui.tools.ImageUtils.uriToBase64(context, uri)
+        }
+        if (base64 != null) {
+            if (isCloud) {
+                android.widget.Toast.makeText(
+                    context,
+                    socialStrings.cloudImageCompressedHint,
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+            }
+            onSendImage(base64)
+        }
+    }
+
+    val galleryPickerLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()
     ) { uri: android.net.Uri? ->
         if (uri != null) {
-            val base64 = if (isCloud) {
-                com.visentastudio.fichat.ui.tools.ImageUtils.uriToCloudImageBase64(context, uri)
+            handleSelectedImageUri(uri)
+        }
+    }
+
+    val cameraLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.TakePicture()
+    ) { success: Boolean ->
+        val capturedUri = pendingCameraUri
+        val capturedFile = pendingCameraFile
+        pendingCameraUri = null
+        pendingCameraFile = null
+        try {
+            if (success && capturedUri != null) {
+                handleSelectedImageUri(capturedUri)
+            }
+        } finally {
+            runCatching { capturedFile?.delete() }
+        }
+    }
+
+    fun launchSystemCamera() {
+        try {
+            val captureDir = java.io.File(context.cacheDir, "camera_captures").apply { mkdirs() }
+            val photoFile = java.io.File(captureDir, "fichat_photo_${System.currentTimeMillis()}.jpg")
+            val photoUri = androidx.core.content.FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                photoFile
+            )
+            pendingCameraFile = photoFile
+            pendingCameraUri = photoUri
+            cameraLauncher.launch(photoUri)
+        } catch (_: Exception) {
+            pendingCameraFile?.let { runCatching { it.delete() } }
+            pendingCameraFile = null
+            pendingCameraUri = null
+            val fallbackMsg = if (languageCode == "id") {
+                "Kamera tidak tersedia di perangkat ini"
             } else {
-                com.visentastudio.fichat.ui.tools.ImageUtils.uriToBase64(context, uri)
+                "Camera is unavailable on this device"
             }
-            if (base64 != null) {
-                if (isCloud) {
-                    android.widget.Toast.makeText(
-                        context,
-                        socialStrings.cloudImageCompressedHint,
-                        android.widget.Toast.LENGTH_SHORT
-                    ).show()
-                }
-                onSendImage(base64)
+            android.widget.Toast.makeText(context, fallbackMsg, android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val cameraPermissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { granted: Boolean ->
+        if (granted) {
+            launchSystemCamera()
+        } else {
+            val deniedMsg = if (languageCode == "id") {
+                "Izin kamera diperlukan untuk mengambil foto langsung"
+            } else {
+                "Camera permission is required to take a photo"
             }
+            android.widget.Toast.makeText(context, deniedMsg, android.widget.Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -189,14 +255,26 @@ fun ChatInput(
                 if (mediaRequiresPro) {
                     onRequirePremium()
                 } else {
-                    imageLauncher.launch("image/*")
+                    val hasCameraPerm = androidx.core.content.ContextCompat.checkSelfPermission(
+                        context,
+                        android.Manifest.permission.CAMERA
+                    ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                    if (hasCameraPerm) {
+                        launchSystemCamera()
+                    } else {
+                        cameraPermissionLauncher.launch(android.Manifest.permission.CAMERA)
+                    }
                 }
             },
             onGalleryClick = {
                 if (mediaRequiresPro) {
                     onRequirePremium()
                 } else {
-                    imageLauncher.launch("image/*")
+                    galleryPickerLauncher.launch(
+                        androidx.activity.result.PickVisualMediaRequest(
+                            androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly
+                        )
+                    )
                 }
             },
             onLocationClick = {
@@ -286,6 +364,54 @@ fun ChatInput(
                         )
                     }
                 }
+            }
+        }
+
+        // Live Voice Effect Filter Bar (auto-opens during voice note recording, or toggled via FX button)
+        AnimatedVisibility(
+            visible = isRecordingVoiceNote || (showVoiceFilterBar && !isSendEnabled),
+            enter = expandVertically(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMedium
+                )
+            ) + fadeIn(tween(150)),
+            exit = shrinkVertically(tween(140)) + fadeOut(tween(120))
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(FiSurfaceVariant.copy(alpha = 0.35f))
+                    .padding(top = 6.dp, bottom = 6.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (isRecordingVoiceNote) "LIVE VOICE FX" else "VOICE NOTE FX",
+                        style = FiTypography.labelSmall,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp,
+                        color = FiSecondaryText
+                    )
+                    if (selectedVoiceFilter != com.visentastudio.fichat.data.media.VoiceFilterType.NORMAL) {
+                        VoiceFilterActivePill(
+                            filter = selectedVoiceFilter,
+                            showRogerHint = true
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                VoiceFilterChipBar(
+                    selectedFilter = selectedVoiceFilter,
+                    onSelectFilter = onSelectVoiceFilter,
+                    isLiveActive = isRecordingVoiceNote
+                )
             }
         }
 
@@ -518,10 +644,22 @@ fun ChatInput(
                             )
                         }
 
+                        if (!isSendEnabled && !mediaRequiresPro) {
+                            VoiceFilterToggleButton(
+                                selectedFilter = selectedVoiceFilter,
+                                isExpanded = showVoiceFilterBar,
+                                onClick = {
+                                    showVoiceFilterBar = !showVoiceFilterBar
+                                    if (showVoiceFilterBar) showEmojiPicker = false
+                                }
+                            )
+                        }
+
                         IconButton(
                             onClick = {
                                 com.visentastudio.fichat.ui.tools.HapticFeedbackHelper.performTick(context)
                                 showEmojiPicker = !showEmojiPicker
+                                if (showEmojiPicker) showVoiceFilterBar = false
                             },
                             modifier = Modifier.minimumInteractiveComponentSize()
                         ) {
@@ -596,7 +734,11 @@ fun ChatInput(
                                 Icon(
                                     imageVector = Icons.Default.Mic,
                                     contentDescription = "Voice Note",
-                                    tint = if (mediaRequiresPro) FiSecondaryText else FiPrimary,
+                                    tint = when {
+                                        mediaRequiresPro -> FiSecondaryText
+                                        selectedVoiceFilter != com.visentastudio.fichat.data.media.VoiceFilterType.NORMAL -> Color(selectedVoiceFilter.accentHex)
+                                        else -> FiPrimary
+                                    },
                                     modifier = Modifier.size(24.dp)
                                 )
                                 if (mediaRequiresPro) {
@@ -616,6 +758,14 @@ fun ChatInput(
                                             modifier = Modifier.size(9.dp)
                                         )
                                     }
+                                } else if (selectedVoiceFilter != com.visentastudio.fichat.data.media.VoiceFilterType.NORMAL) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(selectedVoiceFilter.accentHex))
+                                            .align(Alignment.TopEnd)
+                                    )
                                 }
                             }
                         }
@@ -784,17 +934,14 @@ private fun AttachmentSheetRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
-            modifier = Modifier
-                .size(36.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(iconTint.copy(alpha = 0.14f)),
+            modifier = Modifier.size(28.dp),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = label,
                 tint = iconTint,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(22.dp)
             )
         }
         Spacer(modifier = Modifier.width(14.dp))

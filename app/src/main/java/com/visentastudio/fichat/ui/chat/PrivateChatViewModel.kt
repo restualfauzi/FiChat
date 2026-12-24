@@ -11,11 +11,11 @@ import com.visentastudio.fichat.domain.model.UserProfile
 import com.visentastudio.fichat.domain.repository.MeshRepository
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-
-import kotlinx.coroutines.flow.map
 
 import com.visentastudio.fichat.data.repository.CloudRepository
 
@@ -72,9 +72,19 @@ class PrivateChatViewModel(
         ?: kotlinx.coroutines.flow.MutableStateFlow(false)
     val isPttReceiving: StateFlow<Boolean> = intercomManager?.isReceivingAudio
         ?: kotlinx.coroutines.flow.MutableStateFlow(false)
+    val selectedVoiceFilter: StateFlow<com.visentastudio.fichat.data.media.VoiceFilterType> =
+        voiceNoteManager?.selectedVoiceFilter
+            ?: intercomManager?.selectedVoiceFilter
+            ?: kotlinx.coroutines.flow.MutableStateFlow(com.visentastudio.fichat.data.media.VoiceFilterType.NORMAL)
+
+    fun setVoiceFilter(filter: com.visentastudio.fichat.data.media.VoiceFilterType) {
+        voiceNoteManager?.setVoiceFilter(filter)
+        intercomManager?.setVoiceFilter(filter)
+    }
 
     fun startPrivatePtt() {
         val user = userProfile.value
+        intercomManager?.setVoiceFilter(selectedVoiceFilter.value)
         intercomManager?.startTransmitting { audioBase64Frame ->
             val payload = "PTT_FRAME:PRIVATE:$contactId:$audioBase64Frame"
             repository.sendPttAudioFrame(
@@ -215,20 +225,21 @@ class PrivateChatViewModel(
         viewModelScope.launch {
             repository.markConversationAsSeen(contactId)
         }
-        // Automatically fetch friend's E2EE public key from Cloud RTDB if not stored locally yet
+        // Always refresh friend's latest E2EE public key from Cloud RTDB (fixes missing or stale keys after reinstall)
         viewModelScope.launch {
-            val existing = repository.getContact(contactId)
-            if (existing?.publicKey.isNullOrBlank() && cloudRepository.isSignedIn) {
+            if (cloudRepository.isSignedIn) {
                 cloudRepository.fetchUserPublicKey(contactId) { fetchedKey ->
                     if (!fetchedKey.isNullOrBlank()) {
                         viewModelScope.launch {
                             val current = repository.getContact(contactId)
-                            val updated = (current ?: ContactEntity(
-                                id = contactId,
-                                name = contactName.ifBlank { "User_${contactId.takeLast(4)}" },
-                                username = "@user_${contactId.takeLast(4).lowercase()}"
-                            )).copy(publicKey = fetchedKey)
-                            repository.saveContact(updated)
+                            if (current?.publicKey != fetchedKey) {
+                                val updated = (current ?: ContactEntity(
+                                    id = contactId,
+                                    name = contactName.ifBlank { "User_${contactId.takeLast(4)}" },
+                                    username = "@user_${contactId.takeLast(4).lowercase()}"
+                                )).copy(publicKey = fetchedKey)
+                                repository.saveContact(updated)
+                            }
                         }
                     }
                 }
@@ -258,37 +269,38 @@ class PrivateChatViewModel(
 
     val connectedDevices: StateFlow<List<com.visentastudio.fichat.domain.model.MeshDevice>> = repository.connectedDevicesState
 
-    val messages: StateFlow<List<MeshMessage>> = repository.getPrivateMessagesFlow(contactId)
-        .map { list ->
-            val contact = repository.getContact(contactId)
-            val publicKey = contact?.publicKey
-            if (publicKey.isNullOrBlank()) {
-                list
-            } else {
-                list.map { msg ->
-                    if (msg.type == MessageType.PRIVATE_ENCRYPTED) {
-                        val decryptedContent = try {
-                            cryptoManager.decryptMessage(msg.content, publicKey)
-                        } catch (_: Exception) {
-                            msg.content
-                        }
-                        val decryptedReplyContent = if (!msg.replyToContent.isNullOrBlank()) {
-                            try {
-                                cryptoManager.decryptMessage(msg.replyToContent, publicKey)
-                            } catch (_: Exception) {
-                                msg.replyToContent
-                            }
-                        } else {
-                            msg.replyToContent
-                        }
-                        msg.copy(content = decryptedContent, replyToContent = decryptedReplyContent)
-                    } else {
-                        msg
-                    }
+    val messages: StateFlow<List<MeshMessage>> = combine(
+        repository.getPrivateMessagesFlow(contactId),
+        repository.contactsFlow
+    ) { list, contacts ->
+        val matchedContact = contacts.find {
+            it.id == contactId ||
+                com.visentastudio.fichat.domain.model.formatDisplayUid(it.id) ==
+                com.visentastudio.fichat.domain.model.formatDisplayUid(contactId)
+        } ?: repository.getContact(contactId)
+        val publicKey = matchedContact?.publicKey.orEmpty()
+        list.map { msg ->
+            if (msg.type == MessageType.PRIVATE_ENCRYPTED) {
+                val decryptedContent = try {
+                    cryptoManager.decryptMessage(msg.content, publicKey)
+                } catch (_: Exception) {
+                    msg.content
                 }
+                val decryptedReplyContent = if (!msg.replyToContent.isNullOrBlank()) {
+                    try {
+                        cryptoManager.decryptMessage(msg.replyToContent, publicKey)
+                    } catch (_: Exception) {
+                        msg.replyToContent
+                    }
+                } else {
+                    msg.replyToContent
+                }
+                msg.copy(content = decryptedContent, replyToContent = decryptedReplyContent)
+            } else {
+                msg
             }
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val encryptedMessageIds: StateFlow<Set<String>> = repository.getPrivateMessagesFlow(contactId)
         .map { list ->
@@ -476,6 +488,25 @@ class PrivateChatViewModel(
 
     fun sendLocationMessage() {
         viewModelScope.launch {
+            val contact = repository.getContact(contactId)
+            if (contact?.isBlocked == true) return@launch
+
+            if (contact == null) {
+                val resolvedName = if (contactName.isNotBlank() && !contactName.startsWith("User ") && !contactName.startsWith("User_")) {
+                    contactName
+                } else {
+                    "User ${contactId.take(4)}"
+                }
+                repository.saveContact(
+                    ContactEntity(
+                        id = contactId,
+                        name = resolvedName,
+                        username = "@${resolvedName.lowercase().replace(" ", "_")}",
+                        isPendingRequest = false,
+                        isOutgoingRequest = false
+                    )
+                )
+            }
             repository.sendLocationMessage(recipientId = contactId)
         }
     }

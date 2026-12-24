@@ -5,6 +5,7 @@ package com.visentastudio.fichat.ui.tools
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -73,6 +74,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -146,6 +149,7 @@ fun ToolsScreen(
     val isTransmittingIntercom by viewModel.isTransmittingIntercom.collectAsState()
     val isReceivingIntercomAudio by viewModel.isReceivingIntercomAudio.collectAsState()
     val intercomChannel by viewModel.intercomChannel.collectAsState()
+    val selectedIntercomVoiceFilter by viewModel.selectedIntercomVoiceFilter.collectAsState()
 
     var showPresetDialog by remember { mutableStateOf(false) }
     var showChannelDialog by remember { mutableStateOf(false) }
@@ -214,9 +218,17 @@ fun ToolsScreen(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
     ) { isGranted ->
         if (isGranted) {
+            HapticFeedbackHelper.performPttPress(context)
             viewModel.startIntercomTransmitting()
         } else {
+            HapticFeedbackHelper.performPttDenied(context)
             android.widget.Toast.makeText(context, strings.micPermissionWalkieTalkie, android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    androidx.compose.runtime.LaunchedEffect(isReceivingIntercomAudio) {
+        if (isReceivingIntercomAudio) {
+            HapticFeedbackHelper.performPttIncomingCarrier(context)
         }
     }
 
@@ -616,15 +628,71 @@ fun ToolsScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(20.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
-                // Tactical Push-To-Talk (PTT) Button
+                // Real-time Walkie-Talkie Voice Effect Selector
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (isTransmittingIntercom) "LIVE VOICE FX" else "VOICE EFFECT",
+                        style = FiTypography.labelSmall,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp,
+                        color = FiSecondaryText
+                    )
+                    if (selectedIntercomVoiceFilter != com.visentastudio.fichat.data.media.VoiceFilterType.NORMAL) {
+                        com.visentastudio.fichat.ui.components.VoiceFilterActivePill(
+                            filter = selectedIntercomVoiceFilter,
+                            showRogerHint = true
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                com.visentastudio.fichat.ui.components.VoiceFilterChipBar(
+                    selectedFilter = selectedIntercomVoiceFilter,
+                    onSelectFilter = { viewModel.setIntercomVoiceFilter(it) },
+                    isLiveActive = isTransmittingIntercom,
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 0.dp)
+                )
+
+                Spacer(modifier = Modifier.height(18.dp))
+
+                // Tactical Push-To-Talk (PTT) Button — Hold-to-Talk or quick Tap-to-Toggle with physical HT haptics
+                var isPttPhysicallyPressed by remember { mutableStateOf(false) }
+                val latestIsPremium by androidx.compose.runtime.rememberUpdatedState(isPremium)
+                val latestIsTransmitting by androidx.compose.runtime.rememberUpdatedState(isTransmittingIntercom)
+                val pttScale by androidx.compose.animation.core.animateFloatAsState(
+                    targetValue = when {
+                        isPttPhysicallyPressed -> 0.90f
+                        isTransmittingIntercom -> 0.96f
+                        else -> 1f
+                    },
+                    animationSpec = androidx.compose.animation.core.spring(
+                        dampingRatio = androidx.compose.animation.core.Spring.DampingRatioMediumBouncy,
+                        stiffness = androidx.compose.animation.core.Spring.StiffnessMedium
+                    ),
+                    label = "walkie_ptt_press_scale"
+                )
+
                 Box(
                     modifier = Modifier
-                        .size(110.dp)
+                        .size(114.dp)
+                        .graphicsLayer {
+                            scaleX = pttScale
+                            scaleY = pttScale
+                        }
                         .clip(CircleShape)
                         .background(
-                            if (isTransmittingIntercom) Color(0xFFFF3B30).copy(alpha = 0.2f) else IosSystemBlue.copy(alpha = 0.12f)
+                            if (isTransmittingIntercom) Color(0xFFFF3B30).copy(alpha = 0.24f) else IosSystemBlue.copy(alpha = 0.12f)
+                        )
+                        .border(
+                            width = if (isTransmittingIntercom || isPttPhysicallyPressed) 2.dp else 1.dp,
+                            color = if (isTransmittingIntercom) Color(0xFFFF3B30).copy(alpha = 0.55f) else IosSystemBlue.copy(alpha = 0.25f),
+                            shape = CircleShape
                         )
                         .padding(8.dp),
                     contentAlignment = Alignment.Center
@@ -633,7 +701,11 @@ fun ToolsScreen(
                         modifier = Modifier
                             .fillMaxSize()
                             .clip(CircleShape)
-                            .shadow(8.dp, CircleShape, spotColor = if (isTransmittingIntercom) Color(0xFFFF3B30) else IosSystemBlue)
+                            .shadow(
+                                elevation = if (isPttPhysicallyPressed) 2.dp else 8.dp,
+                                shape = CircleShape,
+                                spotColor = if (isTransmittingIntercom) Color(0xFFFF3B30) else IosSystemBlue
+                            )
                             .background(
                                 if (isTransmittingIntercom) {
                                     Brush.verticalGradient(listOf(Color(0xFFFF453A), Color(0xFFD70015)))
@@ -641,22 +713,66 @@ fun ToolsScreen(
                                     Brush.verticalGradient(listOf(IosSystemBlue, Color(0xFF0051A8)))
                                 }
                             )
-                            .clickable {
-                                if (!isPremium) {
-                                    onRequirePremium(null)
-                                } else if (isTransmittingIntercom) {
-                                    viewModel.stopIntercomTransmitting()
-                                } else {
-                                    if (androidx.core.content.ContextCompat.checkSelfPermission(
+                            .pointerInput(Unit) {
+                                detectTapGestures(
+                                    onPress = {
+                                        isPttPhysicallyPressed = true
+                                        if (!latestIsPremium) {
+                                            HapticFeedbackHelper.performPttDenied(context)
+                                            try {
+                                                tryAwaitRelease()
+                                            } finally {
+                                                isPttPhysicallyPressed = false
+                                            }
+                                            onRequirePremium(null)
+                                            return@detectTapGestures
+                                        }
+
+                                        val hasMicPermission = androidx.core.content.ContextCompat.checkSelfPermission(
                                             context,
                                             android.Manifest.permission.RECORD_AUDIO
                                         ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-                                    ) {
+                                        if (!hasMicPermission) {
+                                            HapticFeedbackHelper.performPttDenied(context)
+                                            try {
+                                                tryAwaitRelease()
+                                            } finally {
+                                                isPttPhysicallyPressed = false
+                                            }
+                                            audioPermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+                                            return@detectTapGestures
+                                        }
+
+                                        if (latestIsTransmitting) {
+                                            // Already latched in live broadcast mode: release stops transmission
+                                            try {
+                                                tryAwaitRelease()
+                                            } finally {
+                                                isPttPhysicallyPressed = false
+                                            }
+                                            HapticFeedbackHelper.performPttRelease(context)
+                                            viewModel.stopIntercomTransmitting()
+                                            return@detectTapGestures
+                                        }
+
+                                        // Start transmitting immediately on press down with mechanical latch haptic
+                                        val pressStartMs = System.currentTimeMillis()
+                                        HapticFeedbackHelper.performPttPress(context)
                                         viewModel.startIntercomTransmitting()
-                                    } else {
-                                        audioPermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+                                        try {
+                                            tryAwaitRelease()
+                                        } finally {
+                                            isPttPhysicallyPressed = false
+                                        }
+
+                                        // Hold >= 260ms behaves as authentic Hold-to-Talk (release stops + roger-squelch haptic);
+                                        // Quick tap < 260ms stays latched hands-free until tapped again
+                                        if (System.currentTimeMillis() - pressStartMs >= 260L) {
+                                            HapticFeedbackHelper.performPttRelease(context)
+                                            viewModel.stopIntercomTransmitting()
+                                        }
                                     }
-                                }
+                                )
                             }
                             .testTag("tools_walkie_ptt_button"),
                         contentAlignment = Alignment.Center
@@ -1527,6 +1643,7 @@ fun ToolsScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
+                                    HapticFeedbackHelper.performChannelDetent(context)
                                     viewModel.setIntercomChannel(ch)
                                     showChannelDialog = false
                                 }
@@ -1536,6 +1653,7 @@ fun ToolsScreen(
                             RadioButton(
                                 selected = intercomChannel == ch,
                                 onClick = {
+                                    HapticFeedbackHelper.performChannelDetent(context)
                                     viewModel.setIntercomChannel(ch)
                                     showChannelDialog = false
                                 },

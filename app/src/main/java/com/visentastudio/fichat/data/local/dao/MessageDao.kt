@@ -84,7 +84,7 @@ interface MessageDao {
     suspend fun deleteMessageById(messageId: String)
 
     @Transaction
-    @Query("DELETE FROM messages WHERE messageType = 'SYSTEM' OR messageType = 'WALKIE_TALKIE' OR content LIKE 'PTT_FRAME:%' OR content LIKE 'DELETE_MSG:%' OR content LIKE 'REACTION%' OR content LIKE 'LOCATION_UPDATE:%'")
+    @Query("DELETE FROM messages WHERE messageType = 'SYSTEM' OR messageType = 'WALKIE_TALKIE' OR messageType = 'FRIEND_REQUEST' OR messageType = 'FRIEND_ACCEPT' OR messageType = 'ROUTING_PING' OR content LIKE 'PTT_FRAME:%' OR content LIKE 'DELETE_MSG:%' OR content LIKE 'REACTION%' OR content LIKE 'LOCATION_UPDATE:%' OR content LIKE '%|PK:%'")
     suspend fun purgeControlMessages()
 
     @Transaction

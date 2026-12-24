@@ -144,6 +144,18 @@ class CloudRepository {
             val senderPhotoUrl = child("senderPhotoUrl").getValue(String::class.java)?.takeIf { it.isNotBlank() }
                 ?: child("photoUrl").getValue(String::class.java)?.takeIf { it.isNotBlank() }
 
+            var latitude = child("latitude").getValue(Double::class.java)
+            var longitude = child("longitude").getValue(Double::class.java)
+            if ((latitude == null || longitude == null) && (type == MessageType.LOCATION || content.startsWith("LAT:"))) {
+                val parts = content.split("|")
+                val latStr = parts.find { it.startsWith("LAT:") }?.removePrefix("LAT:")
+                val lonStr = parts.find { it.startsWith("LON:") }?.removePrefix("LON:")
+                if (latStr != null && lonStr != null) {
+                    latitude = latStr.toDoubleOrNull()
+                    longitude = lonStr.toDoubleOrNull()
+                }
+            }
+
             MeshMessage(
                 id = id,
                 senderId = senderId,
@@ -155,6 +167,8 @@ class CloudRepository {
                 replyToId = replyToId,
                 replyToSenderName = replyToSenderName,
                 replyToContent = replyToContent,
+                latitude = latitude,
+                longitude = longitude,
                 isCloud = true,
                 senderPhotoUrl = senderPhotoUrl
             )
@@ -323,6 +337,12 @@ class CloudRepository {
         if (!message.replyToContent.isNullOrBlank()) {
             msgData["replyToContent"] = message.replyToContent
         }
+        if (message.latitude != null) {
+            msgData["latitude"] = message.latitude
+        }
+        if (message.longitude != null) {
+            msgData["longitude"] = message.longitude
+        }
 
         lastErrorWasReadError = false
         _cloudError.value = null
@@ -439,8 +459,12 @@ class CloudRepository {
         if (!resolvedPhotoUrl.isNullOrBlank()) {
             userData["photoUrl"] = resolvedPhotoUrl
         }
-        if (!publicKey.isNullOrBlank()) {
-            userData["publicKey"] = publicKey
+        val resolvedPublicKey = publicKey?.takeIf { it.isNotBlank() }
+            ?: runCatching {
+                com.visentastudio.fichat.data.security.CryptoManager().getMyPublicKeyBase64()
+            }.getOrNull()?.takeIf { it.isNotBlank() }
+        if (!resolvedPublicKey.isNullOrBlank()) {
+            userData["publicKey"] = resolvedPublicKey
         }
         when (showOnMap) {
             false -> {
@@ -483,8 +507,8 @@ class CloudRepository {
         if (!resolvedPhotoUrl.isNullOrBlank()) {
             directoryData["photoUrl"] = resolvedPhotoUrl
         }
-        if (!publicKey.isNullOrBlank()) {
-            directoryData["publicKey"] = publicKey
+        if (!resolvedPublicKey.isNullOrBlank()) {
+            directoryData["publicKey"] = resolvedPublicKey
         }
         database.getReference(REGISTERED_USERS_PATH).child(authUid)
             .updateChildren(directoryData)
@@ -1739,11 +1763,35 @@ class CloudRepository {
         database.getReference(USERS_PATH).child(safeUid).child("publicKey")
             .addListenerForSingleValueEvent(object : ValueEventListener {
                 override fun onDataChange(snapshot: DataSnapshot) {
-                    onResult(snapshot.getValue(String::class.java)?.takeIf { it.isNotBlank() })
+                    val liveKey = snapshot.getValue(String::class.java)?.trim()?.takeIf { it.isNotBlank() }
+                    if (liveKey != null) {
+                        onResult(liveKey)
+                        return
+                    }
+                    // Fallback to persistent registered_users directory (available even when peer is offline)
+                    database.getReference(REGISTERED_USERS_PATH).child(safeUid).child("publicKey")
+                        .addListenerForSingleValueEvent(object : ValueEventListener {
+                            override fun onDataChange(dirSnap: DataSnapshot) {
+                                onResult(dirSnap.getValue(String::class.java)?.trim()?.takeIf { it.isNotBlank() })
+                            }
+
+                            override fun onCancelled(error: DatabaseError) {
+                                onResult(null)
+                            }
+                        })
                 }
 
                 override fun onCancelled(error: DatabaseError) {
-                    onResult(null)
+                    database.getReference(REGISTERED_USERS_PATH).child(safeUid).child("publicKey")
+                        .addListenerForSingleValueEvent(object : ValueEventListener {
+                            override fun onDataChange(dirSnap: DataSnapshot) {
+                                onResult(dirSnap.getValue(String::class.java)?.trim()?.takeIf { it.isNotBlank() })
+                            }
+
+                            override fun onCancelled(err: DatabaseError) {
+                                onResult(null)
+                            }
+                        })
                 }
             })
     }

@@ -75,6 +75,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -151,6 +152,13 @@ fun PrivateChatScreen(
     val contactState by viewModel.contactState.collectAsState()
     val isPttTransmitting by viewModel.isPttTransmitting.collectAsState()
     val isPttReceiving by viewModel.isPttReceiving.collectAsState()
+    val selectedVoiceFilter by viewModel.selectedVoiceFilter.collectAsState()
+
+    LaunchedEffect(isPttReceiving) {
+        if (isPttReceiving) {
+            com.visentastudio.fichat.ui.tools.HapticFeedbackHelper.performPttIncomingCarrier(context)
+        }
+    }
     val socialStrings = com.visentastudio.fichat.ui.localization.LocalSocialStrings.current
     val socialExtraStrings = com.visentastudio.fichat.ui.localization.LocalSocialExtraStrings.current
     val e2eeStrings = remember(languageCode) { e2eeUiStringsFor(languageCode) }
@@ -297,10 +305,23 @@ fun PrivateChatScreen(
                     }
                 }
 
-                // Private Push-to-Talk (Hold to talk) Button
+                // Private Push-to-Talk (Hold to talk) Button with walkie-talkie press/release haptics
+                var isPrivatePttPressed by remember { mutableStateOf(false) }
+                val privatePttScale by androidx.compose.animation.core.animateFloatAsState(
+                    targetValue = if (isPrivatePttPressed || isPttTransmitting) 0.88f else 1f,
+                    animationSpec = androidx.compose.animation.core.spring(
+                        dampingRatio = androidx.compose.animation.core.Spring.DampingRatioMediumBouncy,
+                        stiffness = androidx.compose.animation.core.Spring.StiffnessMedium
+                    ),
+                    label = "private_ptt_scale"
+                )
                 Box(
                     modifier = Modifier
                         .size(48.dp)
+                        .graphicsLayer {
+                            scaleX = privatePttScale
+                            scaleY = privatePttScale
+                        }
                         .testTag("private_ptt_button")
                         .clip(androidx.compose.foundation.shape.CircleShape)
                         .background(
@@ -317,13 +338,18 @@ fun PrivateChatScreen(
                                         context, android.Manifest.permission.RECORD_AUDIO
                                     ) == android.content.pm.PackageManager.PERMISSION_GRANTED
                                     if (!hasMic) {
+                                        com.visentastudio.fichat.ui.tools.HapticFeedbackHelper.performPttDenied(context)
                                         pttPermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
                                         return@detectTapGestures
                                     }
+                                    isPrivatePttPressed = true
+                                    com.visentastudio.fichat.ui.tools.HapticFeedbackHelper.performPttPress(context)
                                     viewModel.startPrivatePtt()
                                     try {
                                         tryAwaitRelease()
                                     } finally {
+                                        isPrivatePttPressed = false
+                                        com.visentastudio.fichat.ui.tools.HapticFeedbackHelper.performPttRelease(context)
                                         viewModel.stopPrivatePtt()
                                     }
                                 }
@@ -391,6 +417,12 @@ fun PrivateChatScreen(
                         fontWeight = FontWeight.SemiBold,
                         color = if (isPttTransmitting) Color(0xFF34C759) else IosSystemBlue
                     )
+                    if (isPttTransmitting && selectedVoiceFilter != com.visentastudio.fichat.data.media.VoiceFilterType.NORMAL) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        com.visentastudio.fichat.ui.components.VoiceFilterActivePill(
+                            filter = selectedVoiceFilter
+                        )
+                    }
                 }
             }
 
@@ -508,7 +540,8 @@ fun PrivateChatScreen(
                             message
                         }
                         val isMsgE2ee = encryptedMessageIds.contains(enrichedMessage.id) ||
-                            enrichedMessage.content.startsWith("E2E1:")
+                            enrichedMessage.content.startsWith("E2E1:") ||
+                            enrichedMessage.content.startsWith("E2E2:")
                         PublicChatMessageItem(
                             message = enrichedMessage,
                             currentUserId = userProfile.id,
@@ -665,6 +698,8 @@ fun PrivateChatScreen(
             isRecordingVoiceNote = isRecordingVoiceNote,
             recordingDurationMs = recordingDurationMs,
             recordingAmplitudes = recordingAmplitudes,
+            selectedVoiceFilter = selectedVoiceFilter,
+            onSelectVoiceFilter = { viewModel.setVoiceFilter(it) },
             isCloud = false,
             isPremium = isPremium,
             languageCode = languageCode,

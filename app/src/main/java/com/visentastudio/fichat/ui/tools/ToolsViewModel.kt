@@ -28,8 +28,16 @@ class ToolsViewModel(
     val intercomChannel: StateFlow<String> = intercomManager?.intercomChannel
         ?: MutableStateFlow("CH 1 (Public Mesh)").asStateFlow()
 
+    val selectedIntercomVoiceFilter: StateFlow<com.visentastudio.fichat.data.media.VoiceFilterType> =
+        intercomManager?.selectedVoiceFilter
+            ?: MutableStateFlow(com.visentastudio.fichat.data.media.VoiceFilterType.NORMAL).asStateFlow()
+
     fun setIntercomChannel(channel: String) {
         intercomManager?.setChannel(channel)
+    }
+
+    fun setIntercomVoiceFilter(filter: com.visentastudio.fichat.data.media.VoiceFilterType) {
+        intercomManager?.setVoiceFilter(filter)
     }
 
     val userProfile = repository.userProfileFlow.stateIn(

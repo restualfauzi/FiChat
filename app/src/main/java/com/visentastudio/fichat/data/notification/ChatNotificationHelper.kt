@@ -109,6 +109,27 @@ object ChatNotificationHelper {
             MessageType.AUDIO_VOICE_NOTE -> "🎤 Voice note received"
             MessageType.LOCATION -> "📍 Location shared"
             MessageType.FILE_ATTACHMENT -> "📄 File document received"
+            MessageType.PRIVATE_ENCRYPTED -> {
+                if (message.isSelfDestruct) {
+                    "💣 Secret message (auto-delete)"
+                } else {
+                    val trimmed = message.content.trim()
+                    if (trimmed.startsWith("E2E2:")) {
+                        val decrypted = runCatching {
+                            com.visentastudio.fichat.data.security.CryptoManager().decryptMessage(trimmed, "")
+                        }.getOrDefault(trimmed)
+                        if (decrypted.startsWith("E2E2:") || decrypted.startsWith("E2E1:")) {
+                            "🔒 Encrypted message"
+                        } else {
+                            decrypted
+                        }
+                    } else if (trimmed.startsWith("E2E1:")) {
+                        "🔒 Encrypted message"
+                    } else {
+                        message.content
+                    }
+                }
+            }
             else -> if (message.isSelfDestruct) "💣 Secret message (auto-delete)" else message.content
         }
 

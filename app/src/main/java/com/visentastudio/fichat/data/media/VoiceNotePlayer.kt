@@ -51,7 +51,8 @@ class VoiceNotePlayer(private val context: Context) {
         try {
             val audioBytes = Base64.decode(base64Audio.trim(), Base64.DEFAULT)
             if (audioBytes.isEmpty()) return
-            val tempFile = File.createTempFile("playing_vn_", ".m4a", context.cacheDir)
+            val ext = detectAudioExtension(audioBytes)
+            val tempFile = File.createTempFile("playing_vn_", ext, context.cacheDir)
             FileOutputStream(tempFile).use { it.write(audioBytes) }
             currentTempFile = tempFile
 
@@ -147,7 +148,7 @@ class VoiceNotePlayer(private val context: Context) {
         return try {
             val bytes = Base64.decode(base64Audio.trim(), Base64.DEFAULT)
             if (bytes.isEmpty()) return 0L
-            tempFile = File.createTempFile("vn_dur_", ".m4a", context.cacheDir)
+            tempFile = File.createTempFile("vn_dur_", detectAudioExtension(bytes), context.cacheDir)
             FileOutputStream(tempFile).use { it.write(bytes) }
             retriever.setDataSource(tempFile.absolutePath)
             val ms = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
@@ -159,5 +160,14 @@ class VoiceNotePlayer(private val context: Context) {
             runCatching { retriever.release() }
             runCatching { tempFile?.delete() }
         }
+    }
+
+    private fun detectAudioExtension(bytes: ByteArray): String {
+        val isWav = bytes.size >= 4 &&
+            bytes[0] == 'R'.code.toByte() &&
+            bytes[1] == 'I'.code.toByte() &&
+            bytes[2] == 'F'.code.toByte() &&
+            bytes[3] == 'F'.code.toByte()
+        return if (isWav) ".wav" else ".m4a"
     }
 }

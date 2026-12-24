@@ -41,8 +41,22 @@ class BleIntercomManager(private val context: Context) {
     private val _intercomChannel = MutableStateFlow("CH 1 (Public Mesh)")
     val intercomChannel: StateFlow<String> = _intercomChannel.asStateFlow()
 
+    private val _selectedVoiceFilter = MutableStateFlow(VoiceFilterType.NORMAL)
+    val selectedVoiceFilter: StateFlow<VoiceFilterType> = _selectedVoiceFilter.asStateFlow()
+
+    @Volatile
+    private var activeSampleRate: Int = 16000
+    @Volatile
+    private var activeFrameCallback: ((String) -> Unit)? = null
+    @Volatile
+    private var framesSentInSession: Int = 0
+
     fun setChannel(channel: String) {
         _intercomChannel.value = channel
+    }
+
+    fun setVoiceFilter(filter: VoiceFilterType) {
+        _selectedVoiceFilter.value = filter
     }
 
     fun startTransmitting(onAudioFrame: (String) -> Unit) {
@@ -76,7 +90,12 @@ class BleIntercomManager(private val context: Context) {
 
             record.startRecording()
             audioRecord = record
+            activeSampleRate = rate
+            activeFrameCallback = onAudioFrame
+            framesSentInSession = 0
             _isTransmitting.value = true
+
+            val filterProcessor = RealTimeVoiceFilterProcessor(sampleRate = rate)
 
             recordingJob = scope.launch {
                 val chunkSize = rate / 5 // 200ms chunk for smooth streaming without lag
@@ -84,9 +103,17 @@ class BleIntercomManager(private val context: Context) {
                 while (_isTransmitting.value) {
                     val bytesRead = record.read(buffer, 0, buffer.size)
                     if (bytesRead > 0) {
-                        val chunk = buffer.copyOf(bytesRead)
-                        val base64Chunk = Base64.encodeToString(chunk, Base64.NO_WRAP)
-                        onAudioFrame(base64Chunk)
+                        val evenBytes = bytesRead and 0x7FFFFFFE
+                        if (evenBytes > 0) {
+                            val chunk = buffer.copyOf(evenBytes)
+                            val activeFilter = _selectedVoiceFilter.value
+                            if (activeFilter != VoiceFilterType.NORMAL) {
+                                filterProcessor.processPcm16InPlace(chunk, evenBytes, activeFilter)
+                            }
+                            val base64Chunk = Base64.encodeToString(chunk, Base64.NO_WRAP)
+                            framesSentInSession++
+                            onAudioFrame(base64Chunk)
+                        }
                     } else {
                         delay(20)
                     }
@@ -99,14 +126,32 @@ class BleIntercomManager(private val context: Context) {
     }
 
     fun stopTransmitting() {
+        val shouldEmitRogerBeep = _isTransmitting.value &&
+            _selectedVoiceFilter.value == VoiceFilterType.RADIO &&
+            framesSentInSession > 0
+        val callback = activeFrameCallback
+        val rate = activeSampleRate
+
         _isTransmitting.value = false
         recordingJob?.cancel()
         recordingJob = null
+        activeFrameCallback = null
+        framesSentInSession = 0
         try {
             audioRecord?.stop()
             audioRecord?.release()
         } catch (_: Exception) {}
         audioRecord = null
+
+        if (shouldEmitRogerBeep && callback != null) {
+            scope.launch {
+                runCatching {
+                    val beepPcm = RealTimeVoiceFilterProcessor.generateRogerBeepPcm16(rate)
+                    val base64Beep = Base64.encodeToString(beepPcm, Base64.NO_WRAP)
+                    callback(base64Beep)
+                }
+            }
+        }
     }
 
     fun receiveAndPlayAudioChunk(base64Chunk: String) {

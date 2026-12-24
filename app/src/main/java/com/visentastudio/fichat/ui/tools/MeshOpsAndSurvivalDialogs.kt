@@ -379,7 +379,8 @@ fun MeshDiagnosticsDialog(
                                 msg.type == MessageType.IMAGE_FILE -> ts.diagPreviewPhoto
                                 msg.type == MessageType.AUDIO_VOICE_NOTE -> ts.diagPreviewVoice
                                 msg.type == MessageType.SOS_BEACON -> ts.diagPreviewSos
-                                msg.type == MessageType.PRIVATE_ENCRYPTED && msg.content.startsWith("E2E1:") -> ts.diagPreviewE2ee
+                                msg.type == MessageType.PRIVATE_ENCRYPTED &&
+                                    (msg.content.startsWith("E2E1:") || msg.content.startsWith("E2E2:")) -> ts.diagPreviewE2ee
                                 else -> msg.content
                             }
                             Surface(

@@ -424,7 +424,11 @@ fun ChatScreen(
 
         allPartnerIds.mapNotNull { partnerId ->
             if (partnerId.isBlank() || idMatchesMe(partnerId)) return@mapNotNull null
-            val contact = contacts.find { it.id == partnerId }
+            val contact = contacts.find {
+                it.id == partnerId ||
+                    com.visentastudio.fichat.domain.model.formatDisplayUid(it.id) ==
+                    com.visentastudio.fichat.domain.model.formatDisplayUid(partnerId)
+            }
             val partnerMsgs = groupedByPartner[partnerId] ?: emptyList()
             val isPinned = pinnedPartnerIds.contains(partnerId)
 
@@ -436,9 +440,9 @@ fun ChatScreen(
             val hasUnread = unreadMsgs.isNotEmpty()
             val unreadCount = unreadMsgs.size
 
-            val lastMsg = if (rawLastMsg != null && rawLastMsg.type == MessageType.PRIVATE_ENCRYPTED && contact?.publicKey != null) {
+            val lastMsg = if (rawLastMsg != null && rawLastMsg.type == MessageType.PRIVATE_ENCRYPTED) {
                 try {
-                    val decrypted = cryptoManager.decryptMessage(rawLastMsg.content, contact.publicKey)
+                    val decrypted = cryptoManager.decryptMessage(rawLastMsg.content, contact?.publicKey.orEmpty())
                     rawLastMsg.copy(content = decrypted)
                 } catch (_: Exception) {
                     rawLastMsg
@@ -505,7 +509,7 @@ fun ChatScreen(
                 typingText = typingText,
                 hasE2eeKey = !contact?.publicKey.isNullOrBlank(),
                 isLastMessageEncrypted = rawLastMsg?.type == MessageType.PRIVATE_ENCRYPTED &&
-                    rawLastMsg.content.startsWith("E2E1:")
+                    cryptoManager.isEncryptedPayload(rawLastMsg.content)
             )
         }.sortedWith(
             compareByDescending<DirectConversationItemData> { it.isPinned }
@@ -1888,6 +1892,7 @@ private fun GlobalMeshChatRoomContent(
     val isRecordingVoiceNote by viewModel.isRecordingVoiceNote.collectAsState()
     val recordingDurationMs by viewModel.recordingDurationMs.collectAsState()
     val recordingAmplitudes by viewModel.recordingAmplitudes.collectAsState()
+    val selectedVoiceFilter by viewModel.selectedVoiceFilter.collectAsState()
     val playingVoiceNoteId by viewModel.playingVoiceNoteId.collectAsState()
     val playbackProgress by viewModel.playbackProgress.collectAsState()
     val playbackPositionMs by viewModel.playbackPositionMs.collectAsState()
@@ -2501,6 +2506,8 @@ private fun GlobalMeshChatRoomContent(
                             isRecordingVoiceNote = isRecordingVoiceNote,
                             recordingDurationMs = recordingDurationMs,
                             recordingAmplitudes = recordingAmplitudes,
+                            selectedVoiceFilter = selectedVoiceFilter,
+                            onSelectVoiceFilter = { viewModel.setVoiceFilter(it) },
                             isCloud = isCloud,
                             isPremium = isPremium,
                             languageCode = languageCode,
@@ -2696,8 +2703,10 @@ private fun formatConversationPreview(
 }
 
 private fun isRawBase64Payload(text: String): Boolean {
-    if (text.length < 30) return false
-    if (text.startsWith("AAAA") || text.startsWith("/9j/") || text.startsWith("iVBORw") || text.startsWith("eyJ") || text.startsWith("MII")) return true
-    val noSpace = !text.contains(" ")
-    return noSpace && text.all { it.isLetterOrDigit() || it == '+' || it == '/' || it == '=' }
+    val trimmed = text.trim()
+    if (trimmed.startsWith("E2E1:") || trimmed.startsWith("E2E2:")) return true
+    if (trimmed.length < 30) return false
+    if (trimmed.startsWith("AAAA") || trimmed.startsWith("/9j/") || trimmed.startsWith("iVBORw") || trimmed.startsWith("eyJ") || trimmed.startsWith("MII")) return true
+    val noSpace = !trimmed.contains(" ")
+    return noSpace && trimmed.all { it.isLetterOrDigit() || it == '+' || it == '/' || it == '=' }
 }

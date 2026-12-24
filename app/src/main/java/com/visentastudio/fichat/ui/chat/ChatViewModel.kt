@@ -193,10 +193,15 @@ class ChatViewModel(
     val isRecordingVoiceNote: StateFlow<Boolean> = voiceNoteManager.isRecording
     val recordingDurationMs: StateFlow<Long> = voiceNoteManager.recordingDurationMs
     val recordingAmplitudes: StateFlow<List<Float>> = voiceNoteManager.recordingAmplitudes
+    val selectedVoiceFilter: StateFlow<com.visentastudio.fichat.data.media.VoiceFilterType> = voiceNoteManager.selectedVoiceFilter
     val playingVoiceNoteId: StateFlow<String?> = voiceNotePlayer.playingMessageId
     val playbackProgress: StateFlow<Float> = voiceNotePlayer.playbackProgress
     val playbackPositionMs: StateFlow<Long> = voiceNotePlayer.playbackPositionMs
     val playbackDurationMs: StateFlow<Long> = voiceNotePlayer.playbackDurationMs
+
+    fun setVoiceFilter(filter: com.visentastudio.fichat.data.media.VoiceFilterType) {
+        voiceNoteManager.setVoiceFilter(filter)
+    }
 
     fun startRecordingVoiceNote(): Boolean {
         return voiceNoteManager.startRecording()
