@@ -1,12 +1,19 @@
 package com.visentastudio.fichat.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -18,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.rememberCoroutineScope
@@ -216,10 +224,26 @@ fun MainScreen(
     }
 
     Scaffold(
+        contentWindowInsets = if (showBottomBar) {
+            ScaffoldDefaults.contentWindowInsets
+        } else {
+            WindowInsets(0, 0, 0, 0)
+        },
         floatingActionButton = {
-            if (showBottomBar && currentTabRoute != BottomNavItem.Maps.route) {
+            AnimatedVisibility(
+                visible = showBottomBar && currentTabRoute != BottomNavItem.Maps.route,
+                enter = scaleIn(
+                    initialScale = 0.78f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMedium
+                    )
+                ) + fadeIn(tween(180)),
+                exit = scaleOut(targetScale = 0.78f, animationSpec = tween(140)) + fadeOut(tween(140))
+            ) {
                 FloatingActionButton(
                     onClick = {
+                        com.visentastudio.fichat.ui.tools.HapticFeedbackHelper.performClick(appContext)
                         navController.navigate(Screen.OfflineAiChat.route) {
                             launchSingleTop = true
                         }
@@ -299,7 +323,13 @@ fun MainScreen(
                             else -> 0
                         }
                         coroutineScope.launch {
-                            pagerState.scrollToPage(targetIndex)
+                            pagerState.animateScrollToPage(
+                                page = targetIndex,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = Spring.StiffnessMediumLow
+                                )
+                            )
                         }
                         if (currentRoute !in BottomNavItem.items.map { it.route }) {
                             navController.popBackStack(BottomNavItem.Chat.route, false)
@@ -324,10 +354,30 @@ fun MainScreen(
                 NavHost(
                     navController = navController,
                     startDestination = BottomNavItem.Chat.route,
-                    enterTransition = { slideInHorizontally(initialOffsetX = { it / 4 }, animationSpec = tween(280)) + fadeIn(animationSpec = tween(280)) },
-                    exitTransition = { slideOutHorizontally(targetOffsetX = { -it / 4 }, animationSpec = tween(280)) + fadeOut(animationSpec = tween(280)) },
-                    popEnterTransition = { slideInHorizontally(initialOffsetX = { -it / 4 }, animationSpec = tween(280)) + fadeIn(animationSpec = tween(280)) },
-                    popExitTransition = { slideOutHorizontally(targetOffsetX = { it / 4 }, animationSpec = tween(280)) + fadeOut(animationSpec = tween(280)) }
+                    enterTransition = {
+                        slideInHorizontally(
+                            initialOffsetX = { it / 5 },
+                            animationSpec = tween(260, easing = FastOutSlowInEasing)
+                        ) + fadeIn(animationSpec = tween(220, easing = FastOutSlowInEasing))
+                    },
+                    exitTransition = {
+                        scaleOut(
+                            targetScale = 0.96f,
+                            animationSpec = tween(240, easing = FastOutSlowInEasing)
+                        ) + fadeOut(animationSpec = tween(200, easing = FastOutSlowInEasing))
+                    },
+                    popEnterTransition = {
+                        scaleIn(
+                            initialScale = 0.96f,
+                            animationSpec = tween(240, easing = FastOutSlowInEasing)
+                        ) + fadeIn(animationSpec = tween(220, easing = FastOutSlowInEasing))
+                    },
+                    popExitTransition = {
+                        slideOutHorizontally(
+                            targetOffsetX = { it / 4 },
+                            animationSpec = tween(240, easing = FastOutSlowInEasing)
+                        ) + fadeOut(animationSpec = tween(200, easing = FastOutSlowInEasing))
+                    }
                 ) {
                     composable(BottomNavItem.Chat.route) {
                         HorizontalPager(
@@ -343,6 +393,11 @@ fun MainScreen(
                                     },
                                     onNavigateToPrivateChat = { contactId, contactName ->
                                         navController.navigate(Screen.PrivateChat.createRoute(contactId, contactName))
+                                    },
+                                    onOpenPublicChat = { isCloud ->
+                                        navController.navigate(Screen.PublicChat.createRoute(isCloud)) {
+                                            launchSingleTop = true
+                                        }
                                     },
                                     onNavigateToOfflineAi = {
                                         navController.navigate(Screen.OfflineAiChat.route)
@@ -403,6 +458,21 @@ fun MainScreen(
                             onNavigateBack = { navController.popBackStack() },
                             isPremium = billingState.isPremium,
                             onRequirePremium = openPaywall
+                        )
+                    }
+                    composable(Screen.PublicChat.route) { backStackEntry ->
+                        val isCloud = backStackEntry.arguments?.getString("isCloud")?.toBooleanStrictOrNull() ?: false
+                        com.visentastudio.fichat.ui.chat.PublicChatRoomScreen(
+                            viewModel = chatViewModel,
+                            isCloud = isCloud,
+                            onNavigateBack = { navController.popBackStack() },
+                            onNavigateToPrivateChat = { contactId, contactName ->
+                                navController.navigate(Screen.PrivateChat.createRoute(contactId, contactName))
+                            },
+                            isPremium = billingState.isPremium,
+                            onRequirePremium = openPaywall,
+                            onGoogleSignIn = onGoogleSignIn,
+                            languageCode = appLanguage
                         )
                     }
                 composable(Screen.PrivateChat.route) { backStackEntry ->

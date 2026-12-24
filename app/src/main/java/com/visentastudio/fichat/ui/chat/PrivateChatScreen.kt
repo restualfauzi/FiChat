@@ -1,6 +1,17 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package com.visentastudio.fichat.ui.chat
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -9,12 +20,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imeNestedScroll
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
@@ -23,6 +37,11 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import com.visentastudio.fichat.ui.components.ChatDateHeaderItem
 import com.visentastudio.fichat.ui.components.formatDateHeader
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -177,6 +196,10 @@ fun PrivateChatScreen(
     var isSelfDestructMode by remember { mutableStateOf(false) }
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
+    val coroutineScope = rememberCoroutineScope()
+    val showScrollToBottom by remember {
+        derivedStateOf { listState.canScrollForward }
+    }
 
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) {
@@ -190,14 +213,14 @@ fun PrivateChatScreen(
         modifier = modifier
             .fillMaxSize()
             .background(FiBackground)
-            .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
     ) {
         // iOS Style Top Bar for Private Chat
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(FiSurfaceVariant)
-                .statusBarsPadding()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
         ) {
             Row(
                 modifier = Modifier
@@ -232,11 +255,10 @@ fun PrivateChatScreen(
                         fontSize = 17.sp
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        androidx.compose.foundation.layout.Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .clip(androidx.compose.foundation.shape.CircleShape)
-                                .background(if (isConnected) Color(0xFF34C759) else Color(0xFF8E8E93))
+                        com.visentastudio.fichat.ui.components.PulsingHaloDot(
+                            color = if (isConnected) Color(0xFF34C759) else Color(0xFF8E8E93),
+                            size = 8.dp,
+                            pulseActive = isConnected
                         )
                         Spacer(modifier = Modifier.width(6.dp))
 
@@ -442,7 +464,9 @@ fun PrivateChatScreen(
             } else {
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .imeNestedScroll(),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 8.dp)
                 ) {
                     item(key = "e2ee_security_banner") {
@@ -489,6 +513,13 @@ fun PrivateChatScreen(
                             message = enrichedMessage,
                             currentUserId = userProfile.id,
                             secondaryUserId = cloudUserId,
+                            modifier = Modifier.animateItem(
+                                fadeInSpec = tween(220),
+                                placementSpec = spring(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = Spring.StiffnessMediumLow
+                                )
+                            ),
                             playingMessageId = playingVoiceNoteId,
                             playbackProgress = playbackProgress,
                             playbackPositionMs = playbackPositionMs,
@@ -498,6 +529,13 @@ fun PrivateChatScreen(
                             onSeekVoiceNote = { msgId, progress -> viewModel.seekVoiceNote(msgId, progress) },
                             resolveVoiceNoteDurationMs = { msgId, base64Audio -> viewModel.resolveVoiceNoteDurationMs(msgId, base64Audio) },
                             onReply = { msg -> replyingToMessage = msg },
+                            onQuickReact = { targetMsg, emoji ->
+                                viewModel.sendMessage(
+                                    content = emoji,
+                                    replyToMessage = targetMsg,
+                                    isSelfDestruct = isSelfDestructMode
+                                )
+                            },
                             onDeleteForMe = { messageId -> viewModel.deleteMessageForMe(messageId) },
                             onDeleteForEveryone = { messageId -> viewModel.deleteMessageForEveryone(messageId) },
                             partnerLastReadTimestamp = partnerLastReadTimestamp,
@@ -506,9 +544,62 @@ fun PrivateChatScreen(
                         )
                     }
                 }
+
+                // Floating Scroll-to-Bottom Button
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = showScrollToBottom,
+                    enter = scaleIn(
+                        initialScale = 0.78f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessMedium
+                        )
+                    ) + fadeIn(tween(160)),
+                    exit = scaleOut(targetScale = 0.78f, animationSpec = tween(140)) + fadeOut(tween(140)),
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 14.dp, bottom = 12.dp)
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = FiSurface,
+                        shadowElevation = 4.dp,
+                        border = BorderStroke(0.5.dp, FiBorder)
+                    ) {
+                        IconButton(
+                            onClick = {
+                                com.visentastudio.fichat.ui.tools.HapticFeedbackHelper.performTick(context)
+                                coroutineScope.launch {
+                                    if (messages.isNotEmpty()) {
+                                        listState.animateScrollToItem(messages.size - 1)
+                                    }
+                                }
+                            },
+                            modifier = Modifier.testTag("private_chat_scroll_bottom_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.KeyboardArrowDown,
+                                contentDescription = strings.back,
+                                tint = FiPrimary
+                            )
+                        }
+                    }
+                }
             }
         }
 
+        Surface(
+            color = FiSurface,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .windowInsetsPadding(
+                        WindowInsets.navigationBars.union(WindowInsets.ime)
+                            .only(WindowInsetsSides.Bottom)
+                    )
+            ) {
         androidx.compose.animation.AnimatedVisibility(visible = isPartnerTyping) {
             com.visentastudio.fichat.ui.components.TypingIndicatorBubble(
                 label = socialStrings.typingOne(contactName)
@@ -626,6 +717,8 @@ fun PrivateChatScreen(
             },
             onDiscardVoiceNote = { viewModel.discardVoiceNote() }
         )
+            }
+        }
     }
 
     // Delete Conversation Dialog

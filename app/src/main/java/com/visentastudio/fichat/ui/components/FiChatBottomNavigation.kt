@@ -1,14 +1,20 @@
 package com.visentastudio.fichat.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +22,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -60,6 +67,7 @@ fun FiChatBottomNavigation(
     Box(
         modifier = modifier
             .fillMaxWidth()
+            .navigationBarsPadding()
             .padding(horizontal = 14.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -114,19 +122,26 @@ fun FiChatBottomNavigation(
                             BottomNavItem.Profile -> strings.navProfile
                         }
 
-                        // Fast Snappy Scale for Tab Item
+                        val interactionSource = remember { MutableInteractionSource() }
+                        val isPressed by interactionSource.collectIsPressedAsState()
+
+                        // Spring press-scale + subtle selected lift
                         val scaleState by animateFloatAsState(
-                            targetValue = if (selected) 1.04f else 1.0f,
+                            targetValue = when {
+                                isPressed -> 0.92f
+                                selected -> 1.04f
+                                else -> 1.0f
+                            },
                             animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                stiffness = Spring.StiffnessHigh
+                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                stiffness = Spring.StiffnessMedium
                             ),
                             label = "liquidScale"
                         )
 
                         val itemColor by animateColorAsState(
                             targetValue = if (selected) activeColor else FiSecondaryText,
-                            animationSpec = tween(durationMillis = 100),
+                            animationSpec = tween(durationMillis = 160),
                             label = "itemColor"
                         )
 
@@ -166,7 +181,7 @@ fun FiChatBottomNavigation(
                                     shape = RoundedCornerShape(22.dp)
                                 )
                                 .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
+                                    interactionSource = interactionSource,
                                     indication = null
                                 ) {
                                     com.visentastudio.fichat.ui.tools.HapticFeedbackHelper.performTick(context)
@@ -213,11 +228,21 @@ fun FiChatBottomNavigation(
                                             modifier = Modifier.size(20.dp)
                                         )
                                     }
-                                    if (badgeCount > 0) {
+                                    androidx.compose.animation.AnimatedVisibility(
+                                        visible = badgeCount > 0,
+                                        enter = scaleIn(
+                                            animationSpec = spring(
+                                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                                stiffness = Spring.StiffnessMedium
+                                            )
+                                        ) + fadeIn(tween(150)),
+                                        exit = scaleOut(tween(120)) + fadeOut(tween(120)),
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(start = 10.dp)
+                                    ) {
                                         Box(
                                             modifier = Modifier
-                                                .align(Alignment.TopEnd)
-                                                .padding(start = 10.dp)
                                                 .size(if (badgeCount > 9) 16.dp else 14.dp)
                                                 .clip(androidx.compose.foundation.shape.CircleShape)
                                                 .background(Color(0xFFFF3B30)),

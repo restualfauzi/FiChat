@@ -45,7 +45,7 @@ fun MeshConnectionCard(
             .clip(RoundedCornerShape(18.dp))
             .background(FiSurface)
             .border(0.5.dp, FiBorder, RoundedCornerShape(18.dp))
-            .clickable { onClick() }
+            .bounceClick(scaleDown = 0.97f, showRipple = true) { onClick() }
             .padding(horizontal = 16.dp, vertical = 14.dp)
     ) {
         Row(

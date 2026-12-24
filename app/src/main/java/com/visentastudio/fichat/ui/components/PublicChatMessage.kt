@@ -5,6 +5,8 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -112,7 +114,8 @@ fun PublicChatMessageItem(
     readByCount: Int = 0,
     isGroupChat: Boolean = false,
     isE2eeEncrypted: Boolean = false,
-    showMeshIndicator: Boolean = false
+    showMeshIndicator: Boolean = false,
+    onQuickReact: ((MeshMessage, String) -> Unit)? = null
 ) {
     val isCurrentUser = (currentUserId.isNotBlank() && message.senderId == currentUserId) ||
         (!secondaryUserId.isNullOrBlank() && message.senderId == secondaryUserId)
@@ -139,7 +142,8 @@ fun PublicChatMessageItem(
             readByCount = readByCount,
             isGroupChat = isGroupChat,
             isE2eeEncrypted = isE2eeEncrypted,
-            showMeshIndicator = showMeshIndicator
+            showMeshIndicator = showMeshIndicator,
+            onQuickReact = onQuickReact
         )
     } else {
         OtherUserMessageItem(
@@ -157,7 +161,8 @@ fun PublicChatMessageItem(
             onSeekVoiceNote = onSeekVoiceNote,
             resolveVoiceNoteDurationMs = resolveVoiceNoteDurationMs,
             isE2eeEncrypted = isE2eeEncrypted,
-            showMeshIndicator = showMeshIndicator
+            showMeshIndicator = showMeshIndicator,
+            onQuickReact = onQuickReact
         )
     }
 }
@@ -199,7 +204,8 @@ private fun OtherUserMessageItem(
     onSeekVoiceNote: (String, Float) -> Unit = { _, _ -> },
     resolveVoiceNoteDurationMs: (String, String) -> Long = { _, _ -> 0L },
     isE2eeEncrypted: Boolean = false,
-    showMeshIndicator: Boolean = false
+    showMeshIndicator: Boolean = false,
+    onQuickReact: ((MeshMessage, String) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val commonStrings = com.visentastudio.fichat.ui.localization.LocalCommonUiStrings.current
@@ -232,6 +238,7 @@ private fun OtherUserMessageItem(
             onReply = { onReply(message) },
             onCopy = { copyToClipboard(context, message.content, commonStrings.messageCopied) },
             onPrivateMessage = { onPrivateMessage(message.senderId, message.senderName) },
+            onQuickReact = onQuickReact?.let { cb -> { emoji -> cb(message, emoji) } },
             onDeleteClick = { showDeleteDialog = true }
         )
     }
@@ -357,7 +364,10 @@ private fun OtherUserMessageItem(
                     )
                     .combinedClickable(
                         onClick = { showContextMenu = true },
-                        onLongClick = { showContextMenu = true }
+                        onLongClick = {
+                            com.visentastudio.fichat.ui.tools.HapticFeedbackHelper.performTick(context)
+                            showContextMenu = true
+                        }
                     )
                     .padding(horizontal = 12.dp, vertical = 8.dp)
             ) {
@@ -389,7 +399,10 @@ private fun OtherUserMessageItem(
                     } else if (message.type == MessageType.IMAGE_FILE || isRawBase64Image(message.content)) {
                         ImageMessageBubble(
                             content = message.content,
-                            onLongClick = { showContextMenu = true },
+                            onLongClick = {
+                                com.visentastudio.fichat.ui.tools.HapticFeedbackHelper.performTick(context)
+                                showContextMenu = true
+                            },
                             onDeleteClick = { showDeleteDialog = true }
                         )
                     } else if (message.type == MessageType.PRIVATE_ENCRYPTED && isRawBase64Cipher(message.content)) {
@@ -433,7 +446,8 @@ private fun CurrentUserMessageItem(
     readByCount: Int = 0,
     isGroupChat: Boolean = false,
     isE2eeEncrypted: Boolean = false,
-    showMeshIndicator: Boolean = false
+    showMeshIndicator: Boolean = false,
+    onQuickReact: ((MeshMessage, String) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val commonStrings = com.visentastudio.fichat.ui.localization.LocalCommonUiStrings.current
@@ -466,6 +480,7 @@ private fun CurrentUserMessageItem(
             onReply = { onReply(message) },
             onCopy = { copyToClipboard(context, message.content, commonStrings.messageCopied) },
             onPrivateMessage = {},
+            onQuickReact = onQuickReact?.let { cb -> { emoji -> cb(message, emoji) } },
             onDeleteClick = { showDeleteDialog = true }
         )
     }
@@ -609,7 +624,10 @@ private fun CurrentUserMessageItem(
                     )
                     .combinedClickable(
                         onClick = { showContextMenu = true },
-                        onLongClick = { showContextMenu = true }
+                        onLongClick = {
+                            com.visentastudio.fichat.ui.tools.HapticFeedbackHelper.performTick(context)
+                            showContextMenu = true
+                        }
                     )
                     .padding(horizontal = 12.dp, vertical = 8.dp)
             ) {
@@ -641,7 +659,10 @@ private fun CurrentUserMessageItem(
                     } else if (message.type == MessageType.IMAGE_FILE || isRawBase64Image(message.content)) {
                         ImageMessageBubble(
                             content = message.content,
-                            onLongClick = { showContextMenu = true },
+                            onLongClick = {
+                                com.visentastudio.fichat.ui.tools.HapticFeedbackHelper.performTick(context)
+                                showContextMenu = true
+                            },
                             onDeleteClick = { showDeleteDialog = true }
                         )
                     } else if (message.type == MessageType.PRIVATE_ENCRYPTED && isRawBase64Cipher(message.content)) {
@@ -1027,9 +1048,11 @@ private fun SwipeToReplyContainer(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
+    val context = LocalContext.current
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val offsetX = remember { Animatable(0f) }
+    var hapticTriggered by remember { mutableStateOf(false) }
 
     val triggerThresholdPx = with(density) { 56.dp.toPx() }
     val maxDragPx = with(density) { 90.dp.toPx() }
@@ -1041,6 +1064,14 @@ private fun SwipeToReplyContainer(
         // Icon Indicator behind content (Left side)
         val progress = (offsetX.value / triggerThresholdPx).coerceIn(0f, 1f)
         val isTriggered = offsetX.value >= triggerThresholdPx
+        val popScale by animateFloatAsState(
+            targetValue = if (isTriggered) 1.15f else 0.55f + (progress * 0.45f),
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMedium
+            ),
+            label = "swipeReplyPopScale"
+        )
 
         if (progress > 0f) {
             Box(
@@ -1048,8 +1079,8 @@ private fun SwipeToReplyContainer(
                     .padding(start = 16.dp)
                     .size(36.dp)
                     .graphicsLayer {
-                        scaleX = 0.5f + (progress * 0.5f)
-                        scaleY = 0.5f + (progress * 0.5f)
+                        scaleX = popScale
+                        scaleY = popScale
                         alpha = progress
                     }
                     .clip(CircleShape)
@@ -1076,19 +1107,39 @@ private fun SwipeToReplyContainer(
                             if (offsetX.value >= triggerThresholdPx) {
                                 onSwipeToReply()
                             }
+                            hapticTriggered = false
                             scope.launch {
-                                offsetX.animateTo(0f, spring())
+                                offsetX.animateTo(
+                                    0f,
+                                    spring(
+                                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                                        stiffness = Spring.StiffnessMedium
+                                    )
+                                )
                             }
                         },
                         onDragCancel = {
+                            hapticTriggered = false
                             scope.launch {
-                                offsetX.animateTo(0f, spring())
+                                offsetX.animateTo(
+                                    0f,
+                                    spring(
+                                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                                        stiffness = Spring.StiffnessMedium
+                                    )
+                                )
                             }
                         },
                         onHorizontalDrag = { change, dragAmount ->
                             if ((dragAmount > 0) || (offsetX.value > 0)) {
                                 change.consume()
                                 val newOffset = (offsetX.value + dragAmount).coerceIn(0f, maxDragPx)
+                                if (newOffset >= triggerThresholdPx && !hapticTriggered) {
+                                    hapticTriggered = true
+                                    com.visentastudio.fichat.ui.tools.HapticFeedbackHelper.performTick(context)
+                                } else if (newOffset < triggerThresholdPx * 0.85f) {
+                                    hapticTriggered = false
+                                }
                                 scope.launch {
                                     offsetX.snapTo(newOffset)
                                 }

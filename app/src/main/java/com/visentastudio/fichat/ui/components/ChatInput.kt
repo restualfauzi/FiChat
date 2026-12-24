@@ -38,11 +38,26 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -204,57 +219,72 @@ fun ChatInput(
     ) {
         HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
 
-        // Reply Banner
-        if (replyingToMessage != null) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(FiBorder.copy(alpha = 0.2f))
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+        // Reply Banner (smooth spring reveal)
+        AnimatedVisibility(
+            visible = replyingToMessage != null,
+            enter = expandVertically(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMedium
+                )
+            ) + fadeIn(tween(150)),
+            exit = shrinkVertically(tween(140)) + fadeOut(tween(120))
+        ) {
+            val activeReply = replyingToMessage
+            if (activeReply != null) {
                 Row(
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(FiBorder.copy(alpha = 0.2f))
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .width(3.dp)
-                            .height(28.dp)
-                            .background(FiPrimary, RoundedCornerShape(2.dp))
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Column(
-                        modifier = Modifier.weight(1f, fill = false)
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "${strings.replyingTo} ${replyingToMessage.senderName}",
-                            style = FiTypography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = FiPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                        Box(
+                            modifier = Modifier
+                                .width(3.dp)
+                                .height(28.dp)
+                                .background(FiPrimary, RoundedCornerShape(2.dp))
                         )
-                        Text(
-                            text = replyingToMessage.content,
-                            style = FiTypography.bodySmall,
-                            color = FiSecondaryText,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column(
+                            modifier = Modifier.weight(1f, fill = false)
+                        ) {
+                            Text(
+                                text = "${strings.replyingTo} ${activeReply.senderName}",
+                                style = FiTypography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = FiPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = activeReply.content,
+                                style = FiTypography.bodySmall,
+                                color = FiSecondaryText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = {
+                            com.visentastudio.fichat.ui.tools.HapticFeedbackHelper.performTick(context)
+                            onCancelReply()
+                        },
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = strings.cancel,
+                            tint = FiSecondaryText,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
-                }
-                IconButton(
-                    onClick = onCancelReply,
-                    modifier = Modifier.minimumInteractiveComponentSize()
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = strings.cancel,
-                        tint = FiSecondaryText,
-                        modifier = Modifier.size(18.dp)
-                    )
                 }
             }
         }
@@ -400,7 +430,10 @@ fun ChatInput(
             ) {
                 // Attachment Plus Button (+) — always accessible in both Mesh and Cloud, no idle background box
                 IconButton(
-                    onClick = { showAttachmentSheet = true },
+                    onClick = {
+                        com.visentastudio.fichat.ui.tools.HapticFeedbackHelper.performTick(context)
+                        showAttachmentSheet = true
+                    },
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
                         .then(
@@ -486,7 +519,10 @@ fun ChatInput(
                         }
 
                         IconButton(
-                            onClick = { showEmojiPicker = !showEmojiPicker },
+                            onClick = {
+                                com.visentastudio.fichat.ui.tools.HapticFeedbackHelper.performTick(context)
+                                showEmojiPicker = !showEmojiPicker
+                            },
                             modifier = Modifier.minimumInteractiveComponentSize()
                         ) {
                             Icon(
@@ -501,18 +537,21 @@ fun ChatInput(
 
                 Spacer(modifier = Modifier.width(2.dp))
 
-                // Send / Voice Note button — always visible on both Mesh & Cloud, no grey idle circle
+                // Send / Voice Note button — smooth spring morph + haptic feedback
                 IconButton(
                     onClick = {
                         if (isSendEnabled) {
+                            com.visentastudio.fichat.ui.tools.HapticFeedbackHelper.performClick(context)
                             onSendMessage(text, isSelfDestructMode)
                             text = ""
                             onTextChanged("")
                             showEmojiPicker = false
                             isSelfDestructMode = false
                         } else if (mediaRequiresPro) {
+                            com.visentastudio.fichat.ui.tools.HapticFeedbackHelper.performTick(context)
                             onRequirePremium()
                         } else {
+                            com.visentastudio.fichat.ui.tools.HapticFeedbackHelper.performHeavyClick(context)
                             onStartVoiceNote()
                         }
                     },
@@ -520,48 +559,63 @@ fun ChatInput(
                         .minimumInteractiveComponentSize()
                         .testTag(if (isSendEnabled) "chat_send_button" else "chat_voice_note_button")
                 ) {
-                    if (isSendEnabled) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(if (isSelfDestructMode) Color(0xFFFF3B30) else FiButtonContainer),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                painter = painterResource(id = R.drawable.send),
-                                contentDescription = "Send",
-                                tint = if (isSelfDestructMode) Color.White else FiButtonContent,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    } else {
-                        Box(
-                            modifier = Modifier.size(30.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Mic,
-                                contentDescription = "Voice Note",
-                                tint = if (mediaRequiresPro) FiSecondaryText else FiPrimary,
-                                modifier = Modifier.size(24.dp)
-                            )
-                            if (mediaRequiresPro) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(14.dp)
-                                        .clip(CircleShape)
-                                        .background(FiSurfaceVariant)
-                                        .border(0.75.dp, FiBorder, CircleShape)
-                                        .align(Alignment.TopEnd),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Lock,
-                                        contentDescription = "PRO",
-                                        tint = FiPrimary,
-                                        modifier = Modifier.size(9.dp)
-                                    )
+                    AnimatedContent(
+                        targetState = isSendEnabled,
+                        transitionSpec = {
+                            (scaleIn(
+                                initialScale = 0.72f,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                                    stiffness = Spring.StiffnessMedium
+                                )
+                            ) + fadeIn(tween(140))) togetherWith
+                                (scaleOut(targetScale = 0.72f, animationSpec = tween(110)) + fadeOut(tween(110)))
+                        },
+                        label = "sendOrMicMorph"
+                    ) { sendActive ->
+                        if (sendActive) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isSelfDestructMode) Color(0xFFFF3B30) else FiButtonContainer),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    painter = painterResource(id = R.drawable.send),
+                                    contentDescription = "Send",
+                                    tint = if (isSelfDestructMode) Color.White else FiButtonContent,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        } else {
+                            Box(
+                                modifier = Modifier.size(30.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Mic,
+                                    contentDescription = "Voice Note",
+                                    tint = if (mediaRequiresPro) FiSecondaryText else FiPrimary,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                                if (mediaRequiresPro) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(14.dp)
+                                            .clip(CircleShape)
+                                            .background(FiSurfaceVariant)
+                                            .border(0.75.dp, FiBorder, CircleShape)
+                                            .align(Alignment.TopEnd),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Lock,
+                                            contentDescription = "PRO",
+                                            tint = FiPrimary,
+                                            modifier = Modifier.size(9.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -570,10 +624,20 @@ fun ChatInput(
             }
         }
 
-        // iOS Emoji Picker Panel
-        if (showEmojiPicker) {
+        // iOS Emoji Picker Panel (smooth spring reveal)
+        AnimatedVisibility(
+            visible = showEmojiPicker,
+            enter = expandVertically(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            ) + fadeIn(tween(160)),
+            exit = shrinkVertically(tween(150)) + fadeOut(tween(120))
+        ) {
             IosEmojiPicker(
                 onEmojiSelected = { emoji ->
+                    com.visentastudio.fichat.ui.tools.HapticFeedbackHelper.performTick(context)
                     text += emoji
                 },
                 onBackspace = {
@@ -586,6 +650,7 @@ fun ChatInput(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun IosAttachmentSheet(
     isSelfDestructActive: Boolean,
@@ -599,225 +664,152 @@ private fun IosAttachmentSheet(
     onLocationClick: () -> Unit,
     onFileClick: () -> Unit
 ) {
-    val context = LocalContext.current
     val strings = LocalAppStrings.current
-    androidx.compose.ui.window.Dialog(
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
         onDismissRequest = onDismissRequest,
-        properties = androidx.compose.ui.window.DialogProperties(
-            dismissOnBackPress = true,
-            dismissOnClickOutside = true
-        )
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = FiSurface,
+        contentColor = FiPrimary
     ) {
-        Surface(
+        Column(
             modifier = Modifier
-                .width(280.dp)
-                .shadow(24.dp, RoundedCornerShape(20.dp))
-                .clip(RoundedCornerShape(20.dp))
-                .border(0.5.dp, FiBorder, RoundedCornerShape(20.dp)),
-            color = FiSurface
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 18.dp, vertical = 4.dp)
         ) {
-            Column {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 12.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = strings.shareAttachmentsTitle,
-                        style = FiTypography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = FiSecondaryText
-                    )
-                }
+            Text(
+                text = strings.shareAttachmentsTitle,
+                style = FiTypography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = FiPrimary,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
+            )
 
-                HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
+            Spacer(modifier = Modifier.height(6.dp))
 
-                // Option 1: Camera
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .border(0.5.dp, FiBorder, RoundedCornerShape(20.dp)),
+                color = FiSurfaceVariant.copy(alpha = 0.55f)
+            ) {
+                Column {
+                    AttachmentSheetRow(
+                        icon = Icons.Default.CameraAlt,
+                        iconTint = IosSystemBlue,
+                        label = strings.cameraAndPhotos,
+                        locked = lockMedia,
+                        onClick = {
+                            onDismissRequest()
                             onCameraClick()
-                            onDismissRequest()
                         }
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.CameraAlt,
-                        contentDescription = "Camera",
-                        tint = FiPrimary,
-                        modifier = Modifier.size(22.dp)
                     )
-                    Spacer(modifier = Modifier.width(14.dp))
-                    Text(
-                        text = strings.cameraAndPhotos,
-                        style = FiTypography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = FiPrimary,
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (lockMedia) {
-                        com.visentastudio.fichat.ui.subscription.PremiumLockBadge(
-                            label = "PRO",
-                            compact = true
-                        )
-                    }
-                }
+                    HorizontalDivider(color = FiBorder.copy(alpha = 0.6f), thickness = 0.5.dp)
 
-                HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
-
-                // Option 2: Photo Gallery
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
+                    AttachmentSheetRow(
+                        icon = Icons.Default.Image,
+                        iconTint = Color(0xFF10B981),
+                        label = strings.photoGallery,
+                        locked = lockMedia,
+                        onClick = {
+                            onDismissRequest()
                             onGalleryClick()
+                        }
+                    )
+                    HorizontalDivider(color = FiBorder.copy(alpha = 0.6f), thickness = 0.5.dp)
+
+                    AttachmentSheetRow(
+                        icon = Icons.Default.LocationOn,
+                        iconTint = Color(0xFFF59E0B),
+                        label = strings.sharePreciseLocation,
+                        locked = false,
+                        onClick = {
                             onDismissRequest()
-                        }
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Image,
-                        contentDescription = strings.photoGallery,
-                        tint = FiPrimary,
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Spacer(modifier = Modifier.width(14.dp))
-                    Text(
-                        text = strings.photoGallery,
-                        style = FiTypography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = FiPrimary,
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (lockMedia) {
-                        com.visentastudio.fichat.ui.subscription.PremiumLockBadge(
-                            label = "PRO",
-                            compact = true
-                        )
-                    }
-                }
-
-                if (!isCloud) {
-                    HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
-
-                    // Option 3: Secret Message (Self Destruct)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                onToggleSelfDestruct()
-                                onDismissRequest()
-                            }
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.LocalFireDepartment,
-                            contentDescription = strings.secretMessageAutoDelete,
-                            tint = Color(0xFFFF3B30),
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Spacer(modifier = Modifier.width(14.dp))
-                        Text(
-                            text = if (isSelfDestructActive) strings.turnOffSecretMessage else strings.secretMessageAutoDelete,
-                            style = FiTypography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color(0xFFFF3B30),
-                            modifier = Modifier.weight(1f)
-                        )
-                        if (!isPremium) {
-                            com.visentastudio.fichat.ui.subscription.PremiumLockBadge(
-                                label = "PRO",
-                                compact = true
-                            )
-                        }
-                    }
-                }
-
-                HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
-
-                // Option 4: Share Location
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
                             onLocationClick()
-                            onDismissRequest()
                         }
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.LocationOn,
-                        contentDescription = strings.sharePreciseLocation,
-                        tint = IosSystemBlue,
-                        modifier = Modifier.size(22.dp)
                     )
-                    Spacer(modifier = Modifier.width(14.dp))
-                    Text(
-                        text = strings.sharePreciseLocation,
-                        style = FiTypography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = FiPrimary
-                    )
-                }
+                    HorizontalDivider(color = FiBorder.copy(alpha = 0.6f), thickness = 0.5.dp)
 
-                HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
-
-                // Option 5: Documents & Files
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
+                    AttachmentSheetRow(
+                        icon = Icons.AutoMirrored.Filled.InsertDriveFile,
+                        iconTint = FiPrimary,
+                        label = strings.documentsAndFiles,
+                        locked = lockMedia,
+                        onClick = {
+                            onDismissRequest()
                             onFileClick()
-                            onDismissRequest()
                         }
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.InsertDriveFile,
-                        contentDescription = strings.documentsAndFiles,
-                        tint = FiPrimary,
-                        modifier = Modifier.size(22.dp)
                     )
-                    Spacer(modifier = Modifier.width(14.dp))
-                    Text(
-                        text = strings.documentsAndFiles,
-                        style = FiTypography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = FiPrimary,
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (lockMedia) {
-                        com.visentastudio.fichat.ui.subscription.PremiumLockBadge(
-                            label = "PRO",
-                            compact = true
+
+                    if (!isCloud) {
+                        HorizontalDivider(color = FiBorder.copy(alpha = 0.6f), thickness = 0.5.dp)
+                        AttachmentSheetRow(
+                            icon = Icons.Default.LocalFireDepartment,
+                            iconTint = Color(0xFFFF3B30),
+                            label = if (isSelfDestructActive) strings.turnOffSecretMessage else strings.secretMessageAutoDelete,
+                            labelColor = Color(0xFFFF3B30),
+                            locked = !isPremium,
+                            onClick = {
+                                onDismissRequest()
+                                onToggleSelfDestruct()
+                            }
                         )
                     }
-                }
-
-                HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
-
-                // Cancel Button
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onDismissRequest() }
-                        .padding(vertical = 12.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = strings.cancel,
-                        style = FiTypography.bodyMedium,
-                        color = FiSecondaryText
-                    )
                 }
             }
+
+            Spacer(modifier = Modifier.height(14.dp))
+        }
+    }
+}
+
+@Composable
+private fun AttachmentSheetRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    iconTint: Color,
+    label: String,
+    labelColor: Color = FiPrimary,
+    locked: Boolean = false,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .bounceClick(scaleDown = 0.98f, showRipple = true, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(iconTint.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = iconTint,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        Spacer(modifier = Modifier.width(14.dp))
+        Text(
+            text = label,
+            style = FiTypography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = labelColor,
+            modifier = Modifier.weight(1f)
+        )
+        if (locked) {
+            com.visentastudio.fichat.ui.subscription.PremiumLockBadge(
+                label = "PRO",
+                compact = true
+            )
         }
     }
 }

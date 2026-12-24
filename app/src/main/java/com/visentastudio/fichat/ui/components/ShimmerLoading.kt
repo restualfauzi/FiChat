@@ -116,3 +116,53 @@ fun ShimmerChatList(count: Int = 5, modifier: Modifier = Modifier) {
         }
     }
 }
+
+@Composable
+fun ShimmerMessageList(count: Int = 6, modifier: Modifier = Modifier) {
+    val brush = shimmerBrush()
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        repeat(count) { index ->
+            val isRight = index % 2 == 1
+            val bubbleWidth = when (index % 3) {
+                0 -> 0.68f
+                1 -> 0.52f
+                else -> 0.78f
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = if (isRight) Arrangement.End else Arrangement.Start,
+                verticalAlignment = Alignment.Bottom
+            ) {
+                if (!isRight) {
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .background(brush)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(bubbleWidth)
+                        .height(if (index % 3 == 2) 56.dp else 40.dp)
+                        .clip(
+                            RoundedCornerShape(
+                                topStart = 18.dp,
+                                topEnd = 18.dp,
+                                bottomStart = if (isRight) 18.dp else 6.dp,
+                                bottomEnd = if (isRight) 6.dp else 18.dp
+                            )
+                        )
+                        .background(brush)
+                )
+            }
+        }
+    }
+}
+

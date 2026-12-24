@@ -1,5 +1,11 @@
 package com.visentastudio.fichat.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,14 +35,20 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -65,9 +77,14 @@ fun IosMessageContextMenu(
     onReply: () -> Unit,
     onCopy: () -> Unit,
     onPrivateMessage: () -> Unit = {},
+    onQuickReact: ((String) -> Unit)? = null,
     onDeleteClick: () -> Unit
 ) {
     val strings = LocalAppStrings.current
+    val context = LocalContext.current
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { visible = true }
+
     Dialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(
@@ -79,7 +96,7 @@ fun IosMessageContextMenu(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.35f))
+                .background(Color.Black.copy(alpha = 0.38f))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null
@@ -88,12 +105,59 @@ fun IosMessageContextMenu(
                 },
             contentAlignment = Alignment.Center
         ) {
+            AnimatedVisibility(
+                visible = visible,
+                enter = scaleIn(
+                    initialScale = 0.88f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMedium
+                    )
+                ) + fadeIn(tween(150))
+            ) {
             Column(
                 modifier = Modifier
-                    .widthIn(max = 300.dp)
+                    .widthIn(max = 310.dp)
                     .padding(16.dp),
                 horizontalAlignment = if (isCurrentUser) Alignment.End else Alignment.Start
             ) {
+                if (onQuickReact != null) {
+                    val quickEmojis = remember { listOf("❤️", "😂", "👍", "🔥", "😮", "🙏") }
+                    Surface(
+                        modifier = Modifier
+                            .shadow(14.dp, RoundedCornerShape(28.dp))
+                            .clip(RoundedCornerShape(28.dp))
+                            .border(0.5.dp, FiBorder, RoundedCornerShape(28.dp)),
+                        color = FiSurface
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            quickEmojis.forEach { emoji ->
+                                Box(
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clip(CircleShape)
+                                        .bounceClick(scaleDown = 0.82f, enableHaptics = false) {
+                                            com.visentastudio.fichat.ui.tools.HapticFeedbackHelper.performTick(context)
+                                            onDismissRequest()
+                                            onQuickReact(emoji)
+                                        }
+                                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = emoji,
+                                        fontSize = 21.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                }
 
                 // Message Preview Bubble (iOS Glass Effect)
                 Surface(
@@ -197,6 +261,7 @@ fun IosMessageContextMenu(
                         )
                     }
                 }
+            }
             }
         }
     }

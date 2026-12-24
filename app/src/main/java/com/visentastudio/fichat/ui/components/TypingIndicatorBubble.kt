@@ -1,5 +1,6 @@
 package com.visentastudio.fichat.ui.components
 
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -37,21 +39,30 @@ fun TypingIndicatorBubble(
 ) {
     val transition = rememberInfiniteTransition(label = "typing_dots")
     val dot1 by transition.animateFloat(
-        initialValue = 0.25f,
+        initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(520, delayMillis = 0), RepeatMode.Reverse),
+        animationSpec = infiniteRepeatable(
+            tween(durationMillis = 480, delayMillis = 0, easing = FastOutSlowInEasing),
+            RepeatMode.Reverse
+        ),
         label = "dot1"
     )
     val dot2 by transition.animateFloat(
-        initialValue = 0.25f,
+        initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(520, delayMillis = 160), RepeatMode.Reverse),
+        animationSpec = infiniteRepeatable(
+            tween(durationMillis = 480, delayMillis = 150, easing = FastOutSlowInEasing),
+            RepeatMode.Reverse
+        ),
         label = "dot2"
     )
     val dot3 by transition.animateFloat(
-        initialValue = 0.25f,
+        initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(520, delayMillis = 320), RepeatMode.Reverse),
+        animationSpec = infiniteRepeatable(
+            tween(durationMillis = 480, delayMillis = 300, easing = FastOutSlowInEasing),
+            RepeatMode.Reverse
+        ),
         label = "dot3"
     )
 
@@ -64,31 +75,20 @@ fun TypingIndicatorBubble(
             color = FiSurfaceVariant
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .alpha(dot1)
-                        .clip(CircleShape)
-                        .background(IosSystemBlue)
-                )
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .alpha(dot2)
-                        .clip(CircleShape)
-                        .background(IosSystemBlue)
-                )
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .alpha(dot3)
-                        .clip(CircleShape)
-                        .background(IosSystemBlue)
-                )
+                listOf(dot1, dot2, dot3).forEach { progress ->
+                    Box(
+                        modifier = Modifier
+                            .offset(y = (-3f * progress).dp)
+                            .size(6.dp)
+                            .alpha(0.35f + 0.65f * progress)
+                            .clip(CircleShape)
+                            .background(IosSystemBlue)
+                    )
+                }
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = label,

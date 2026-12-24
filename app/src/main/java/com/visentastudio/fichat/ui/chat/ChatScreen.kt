@@ -1,6 +1,7 @@
 @file:OptIn(
     androidx.compose.material3.ExperimentalMaterial3Api::class,
-    androidx.compose.foundation.ExperimentalFoundationApi::class
+    androidx.compose.foundation.ExperimentalFoundationApi::class,
+    androidx.compose.foundation.layout.ExperimentalLayoutApi::class
 )
 
 package com.visentastudio.fichat.ui.chat
@@ -10,8 +11,14 @@ import androidx.compose.ui.platform.LocalContext
 import com.visentastudio.fichat.data.local.entity.ContactEntity
 import com.visentastudio.fichat.data.security.CryptoManager
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -23,8 +30,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import android.view.ViewGroup
-import android.view.WindowManager
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
@@ -32,21 +38,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imeNestedScroll
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.runtime.SideEffect
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.window.DialogWindowProvider
-import androidx.core.view.WindowCompat
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -165,6 +166,7 @@ fun ChatScreen(
     onNavigateToContactList: () -> Unit,
     onNavigateToPrivateChat: (contactId: String, contactName: String) -> Unit,
     modifier: Modifier = Modifier,
+    onOpenPublicChat: (isCloud: Boolean) -> Unit = {},
     onNavigateToOfflineAi: () -> Unit = {},
     offlineAiReady: Boolean = false,
     offlineAiLanguage: String = "system",
@@ -347,8 +349,6 @@ fun ChatScreen(
         connectedDevices.associateBy { it.id }
     }
 
-    var showGlobalChatRoom by remember { mutableStateOf(false) }
-    var showGlobalCloudChatRoom by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
 
     val cloudMessages by viewModel.cloudMessages.collectAsState()
@@ -728,20 +728,36 @@ fun ChatScreen(
                         .padding(3.dp)
                 ) {
                     listOf(chatsTabLabels.tabOffline, chatsTabLabels.tabOnline).forEachIndexed { index, title ->
+                        val isSelected = selectedTabIndex == index
+                        val tabBg by animateColorAsState(
+                            targetValue = if (isSelected) FiSurface else Color.Transparent,
+                            animationSpec = tween(180),
+                            label = "segmentedTabBg"
+                        )
+                        val tabTextColor by animateColorAsState(
+                            targetValue = if (isSelected) FiPrimary else FiSecondaryText,
+                            animationSpec = tween(180),
+                            label = "segmentedTabText"
+                        )
                         androidx.compose.foundation.layout.Box(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(if (selectedTabIndex == index) FiSurface else Color.Transparent)
-                                .clickable { selectedTabIndex = index }
+                                .background(tabBg)
+                                .clickable {
+                                    if (!isSelected) {
+                                        com.visentastudio.fichat.ui.tools.HapticFeedbackHelper.performTick(context)
+                                        selectedTabIndex = index
+                                    }
+                                }
                                 .padding(vertical = 8.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = title,
                                 style = FiTypography.bodySmall,
-                                fontWeight = if (selectedTabIndex == index) FontWeight.Bold else FontWeight.Medium,
-                                color = if (selectedTabIndex == index) FiPrimary else FiSecondaryText
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                color = tabTextColor
                             )
                         }
                     }
@@ -768,11 +784,11 @@ fun ChatScreen(
                         .fillMaxWidth()
                         .shadow(2.dp, RoundedCornerShape(20.dp))
                         .clip(RoundedCornerShape(20.dp))
-                        .clickable {
+                        .bounceClick(scaleDown = 0.97f, showRipple = true) {
                             if (!isCloudTab) {
-                                showGlobalChatRoom = true
+                                onOpenPublicChat(false)
                             } else if (isPremium) {
-                                showGlobalCloudChatRoom = true
+                                onOpenPublicChat(true)
                             } else {
                                 onRequirePremium(socialStrings.cloudProOnlyDesc)
                             }
@@ -1277,45 +1293,6 @@ fun ChatScreen(
         }
     }
 
-    // Full Public Global Offline Mesh Chat Room Sheet/Dialog
-    if (showGlobalChatRoom) {
-        GlobalMeshChatRoomDialog(
-            title = chatsTabLabels.offlineRoomTitle,
-            viewModel = viewModel,
-            publicMessages = offlineMeshMessages,
-            userProfileId = userProfile.id,
-            connectedCount = connectedDevices.size,
-            onDismissRequest = { showGlobalChatRoom = false },
-            onNavigateToPrivateChat = onNavigateToPrivateChat,
-            isPremium = isPremium,
-            onRequirePremium = onRequirePremium,
-            onGoogleSignIn = onGoogleSignIn,
-            myLocation = myLocation,
-            cloudStrings = cloudStrings,
-            e2eeStrings = e2eeStrings,
-            languageCode = offlineAiLanguage
-        )
-    }
-
-    if (showGlobalCloudChatRoom) {
-        GlobalMeshChatRoomDialog(
-            title = chatsTabLabels.onlineRoomTitle,
-            viewModel = viewModel,
-            publicMessages = filteredCloudMessages,
-            userProfileId = userProfile.id,
-            connectedCount = cloudUsers.size,
-            onDismissRequest = { showGlobalCloudChatRoom = false },
-            isCloud = true,
-            onNavigateToPrivateChat = onNavigateToPrivateChat,
-            isPremium = isPremium,
-            onRequirePremium = onRequirePremium,
-            onGoogleSignIn = onGoogleSignIn,
-            myLocation = myLocation,
-            cloudStrings = cloudStrings,
-            languageCode = offlineAiLanguage
-        )
-    }
-
     // Delete Conversation Confirmation Dialog
     if (deletingConversationPartnerId != null) {
         val (partnerId, partnerName) = deletingConversationPartnerId!!
@@ -1769,7 +1746,78 @@ private fun PrivateConversationRowItem(
 }
 
 @Composable
-private fun GlobalMeshChatRoomDialog(
+fun PublicChatRoomScreen(
+    viewModel: ChatViewModel,
+    isCloud: Boolean,
+    onNavigateBack: () -> Unit,
+    onNavigateToPrivateChat: (String, String) -> Unit = { _, _ -> },
+    isPremium: Boolean = false,
+    onRequirePremium: (String?) -> Unit = {},
+    onGoogleSignIn: () -> Unit = {},
+    languageCode: String = "SYSTEM"
+) {
+    val context = LocalContext.current
+    val chatsTabLabels = com.visentastudio.fichat.ui.localization.LocalChatsTabLabels.current
+    val cloudStrings = remember(languageCode) { cloudChatStringsFor(languageCode) }
+    val e2eeStrings = remember(languageCode) {
+        com.visentastudio.fichat.ui.components.e2eeUiStringsFor(languageCode)
+    }
+    val messages by viewModel.messages.collectAsState()
+    val cloudMessages by viewModel.cloudMessages.collectAsState()
+    val connectedDevices by viewModel.connectedDevices.collectAsState()
+    val cloudUsers by viewModel.cloudUsers.collectAsState()
+    val userProfile by viewModel.userProfile.collectAsState()
+    var myLocation by remember { mutableStateOf<android.location.Location?>(null) }
+
+    LaunchedEffect(Unit) {
+        try {
+            val locationManager = context.getSystemService(Context.LOCATION_SERVICE) as? android.location.LocationManager
+            val gpsLoc = locationManager?.getLastKnownLocation(android.location.LocationManager.GPS_PROVIDER)
+            val netLoc = locationManager?.getLastKnownLocation(android.location.LocationManager.NETWORK_PROVIDER)
+            myLocation = listOfNotNull(gpsLoc, netLoc).maxByOrNull { it.time }
+        } catch (_: SecurityException) {}
+    }
+
+    val offlineMeshMessages = remember(messages) {
+        messages.filter { msg ->
+            msg.recipientId.isNullOrBlank() &&
+                !msg.isCloud &&
+                msg.type != MessageType.CLOUD_PUBLIC &&
+                msg.type != MessageType.PRIVATE_ENCRYPTED &&
+                msg.type != MessageType.WALKIE_TALKIE &&
+                !msg.content.startsWith("PTT_FRAME:") &&
+                !msg.content.startsWith("DELETE_MSG:") &&
+                !msg.content.startsWith("REACTION")
+        }
+    }
+
+    val filteredCloudMessages = remember(cloudMessages) {
+        cloudMessages.filter { msg ->
+            msg.type != MessageType.WALKIE_TALKIE && !msg.content.startsWith("PTT_FRAME:")
+        }
+    }
+
+    GlobalMeshChatRoomContent(
+        title = if (isCloud) chatsTabLabels.onlineRoomTitle else chatsTabLabels.offlineRoomTitle,
+        viewModel = viewModel,
+        publicMessages = if (isCloud) filteredCloudMessages else offlineMeshMessages,
+        userProfileId = userProfile.id,
+        connectedCount = if (isCloud) cloudUsers.size else connectedDevices.size,
+        onDismissRequest = onNavigateBack,
+        isCloud = isCloud,
+        onNavigateToPrivateChat = onNavigateToPrivateChat,
+        isPremium = isPremium,
+        onRequirePremium = onRequirePremium,
+        onGoogleSignIn = onGoogleSignIn,
+        myLocation = myLocation,
+        cloudStrings = cloudStrings,
+        e2eeStrings = e2eeStrings,
+        languageCode = languageCode
+    )
+}
+
+@Composable
+private fun GlobalMeshChatRoomContent(
     title: String,
     viewModel: ChatViewModel,
     publicMessages: List<MeshMessage>,
@@ -1893,54 +1941,29 @@ private fun GlobalMeshChatRoomDialog(
         }
     }
 
-    Dialog(
-        onDismissRequest = onDismissRequest,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false
-        )
-    ) {
-        // Ensure Dialog's separate Android Window properly resizes for the soft keyboard (IME)
-        // and spans full screen across all OEMs and Android versions.
-        val dialogView = LocalView.current
-        val dialogWindow = (dialogView.parent as? DialogWindowProvider)?.window
-        val isLightSurface = FiBackground.luminance() > 0.5f
-        SideEffect {
-            dialogWindow?.let { window ->
-                WindowCompat.setDecorFitsSystemWindows(window, false)
-                @Suppress("DEPRECATION")
-                window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-                window.setLayout(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT
-                )
-                @Suppress("DEPRECATION")
-                window.statusBarColor = android.graphics.Color.TRANSPARENT
-                @Suppress("DEPRECATION")
-                window.navigationBarColor = android.graphics.Color.TRANSPARENT
-                val controller = WindowCompat.getInsetsController(window, dialogView)
-                controller.isAppearanceLightStatusBars = isLightSurface
-                controller.isAppearanceLightNavigationBars = isLightSurface
-            }
-        }
+    BackHandler { onDismissRequest() }
 
-        Surface(
-            modifier = Modifier.fillMaxSize(),
-            color = FiBackground
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = FiBackground
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(FiBackground)
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(FiBackground)
-                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+            // Seamless Edge-to-Edge Top App Bar
+            Surface(
+                color = FiSurface,
+                shadowElevation = 0.dp,
+                modifier = Modifier.fillMaxWidth()
             ) {
-                // Seamless Edge-to-Edge Top App Bar
-                Surface(
-                    color = FiSurface,
-                    shadowElevation = 0.dp,
-                    modifier = Modifier.fillMaxWidth()
+                Column(
+                    modifier = Modifier.windowInsetsPadding(
+                        WindowInsets.safeDrawing.only(WindowInsetsSides.Top)
+                    )
                 ) {
-                    Column(modifier = Modifier.statusBarsPadding()) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -2239,7 +2262,12 @@ private fun GlobalMeshChatRoomDialog(
                         .weight(1f)
                         .fillMaxWidth()
                 ) {
-                    if (publicMessages.isEmpty()) {
+                    if (publicMessages.isEmpty() && isCloud && isCloudSignedIn && !isCloudConnected) {
+                        com.visentastudio.fichat.ui.components.ShimmerMessageList(
+                            count = 6,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else if (publicMessages.isEmpty()) {
                         Column(
                             modifier = Modifier
                                 .align(Alignment.Center)
@@ -2318,7 +2346,9 @@ private fun GlobalMeshChatRoomDialog(
                     } else {
                         LazyColumn(
                             state = listState,
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .imeNestedScroll(),
                             contentPadding = PaddingValues(horizontal = 4.dp, vertical = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
@@ -2359,6 +2389,13 @@ private fun GlobalMeshChatRoomDialog(
                                     message = enrichedMessage,
                                     currentUserId = if (isCloud) (cloudUserId ?: userProfileId) else userProfileId,
                                     secondaryUserId = userProfileId,
+                                    modifier = Modifier.animateItem(
+                                        fadeInSpec = tween(220),
+                                        placementSpec = spring(
+                                            dampingRatio = Spring.DampingRatioNoBouncy,
+                                            stiffness = Spring.StiffnessMediumLow
+                                        )
+                                    ),
                                     playingMessageId = playingVoiceNoteId,
                                     playbackProgress = playbackProgress,
                                     playbackPositionMs = playbackPositionMs,
@@ -2368,6 +2405,17 @@ private fun GlobalMeshChatRoomDialog(
                                     onSeekVoiceNote = { msgId, progress -> viewModel.seekVoiceNote(msgId, progress) },
                                     resolveVoiceNoteDurationMs = { msgId, base64Audio -> viewModel.resolveVoiceNoteDurationMs(msgId, base64Audio) },
                                     onReply = { msg -> replyingToMessage = msg },
+                                    onQuickReact = { targetMsg, emoji ->
+                                        if (isCloud) {
+                                            if (!isCloudSignedIn) {
+                                                onGoogleSignIn()
+                                            } else {
+                                                viewModel.sendCloudMessage(content = emoji, replyToMessage = targetMsg)
+                                            }
+                                        } else {
+                                            viewModel.sendMessage(content = emoji, replyToMessage = targetMsg)
+                                        }
+                                    },
                                     onDeleteForMe = { messageId -> viewModel.deleteMessageForMe(messageId, isCloud = isCloud) },
                                     onDeleteForEveryone = { messageId -> viewModel.deleteMessageForEveryone(messageId, isCloud = isCloud) },
                                     onPrivateMessage = { senderId, senderName ->
@@ -2384,8 +2432,14 @@ private fun GlobalMeshChatRoomDialog(
                         // Floating Scroll-to-Bottom Button
                         androidx.compose.animation.AnimatedVisibility(
                             visible = showScrollToBottom,
-                            enter = fadeIn(),
-                            exit = fadeOut(),
+                            enter = scaleIn(
+                                initialScale = 0.78f,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                                    stiffness = Spring.StiffnessMedium
+                                )
+                            ) + fadeIn(tween(160)),
+                            exit = scaleOut(targetScale = 0.78f, animationSpec = tween(140)) + fadeOut(tween(140)),
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
                                 .padding(end = 14.dp, bottom = 12.dp)
@@ -2398,6 +2452,7 @@ private fun GlobalMeshChatRoomDialog(
                             ) {
                                 IconButton(
                                     onClick = {
+                                        com.visentastudio.fichat.ui.tools.HapticFeedbackHelper.performTick(context)
                                         coroutineScope.launch {
                                             if (publicMessages.isNotEmpty()) {
                                                 listState.animateScrollToItem(publicMessages.size - 1)
@@ -2426,7 +2481,10 @@ private fun GlobalMeshChatRoomDialog(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
+                            .windowInsetsPadding(
+                                WindowInsets.navigationBars.union(WindowInsets.ime)
+                                    .only(WindowInsetsSides.Bottom)
+                            )
                     ) {
                         AnimatedVisibility(visible = isCloud && publicTypingUsers.isNotEmpty()) {
                             val label = if (publicTypingUsers.size == 1) {
@@ -2580,7 +2638,6 @@ private fun GlobalMeshChatRoomDialog(
                 }
             }
         }
-    }
 }
 
 private fun isDeviceMatchingPartner(
