@@ -14,5 +14,6 @@ data class MeshDevice(
     val lastSeen: Long = System.currentTimeMillis(),
     val isMesh: Boolean = true,
     val isCloud: Boolean = false,
-    val photoUrl: String? = null
+    val photoUrl: String? = null,
+    val isLocationHidden: Boolean = false
 )

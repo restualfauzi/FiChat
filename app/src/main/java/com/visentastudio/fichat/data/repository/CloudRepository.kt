@@ -422,13 +422,14 @@ class CloudRepository {
         photoUrl: String? = null,
         latitude: Double? = null,
         longitude: Double? = null,
-        publicKey: String? = null
+        publicKey: String? = null,
+        showOnMap: Boolean? = null
     ) {
         val authUid = auth.currentUser?.uid ?: return
         val resolvedName = userName.ifBlank { auth.currentUser?.displayName ?: "FiChat User" }
         val userRef = database.getReference(USERS_PATH).child(authUid)
 
-        val userData = hashMapOf<String, Any>(
+        val userData = hashMapOf<String, Any?>(
             "userId" to authUid,
             "userName" to resolvedName,
             "lastActive" to System.currentTimeMillis()
@@ -441,9 +442,25 @@ class CloudRepository {
         if (!publicKey.isNullOrBlank()) {
             userData["publicKey"] = publicKey
         }
-        if (latitude != null && longitude != null && latitude != 0.0 && longitude != 0.0) {
-            userData["latitude"] = latitude
-            userData["longitude"] = longitude
+        when (showOnMap) {
+            false -> {
+                userData["showOnMap"] = false
+                userData["latitude"] = null
+                userData["longitude"] = null
+            }
+            true -> {
+                userData["showOnMap"] = true
+                if (latitude != null && longitude != null && latitude != 0.0 && longitude != 0.0) {
+                    userData["latitude"] = latitude
+                    userData["longitude"] = longitude
+                }
+            }
+            null -> {
+                if (latitude != null && longitude != null && latitude != 0.0 && longitude != 0.0) {
+                    userData["latitude"] = latitude
+                    userData["longitude"] = longitude
+                }
+            }
         }
 
         userRef.updateChildren(userData).addOnSuccessListener {
@@ -476,8 +493,33 @@ class CloudRepository {
             }
     }
 
+    fun setUserMapVisibility(
+        showOnMap: Boolean,
+        latitude: Double? = null,
+        longitude: Double? = null
+    ) {
+        val authUid = auth.currentUser?.uid ?: return
+        val userRef = database.getReference(USERS_PATH).child(authUid)
+        val updates = hashMapOf<String, Any?>(
+            "showOnMap" to showOnMap,
+            "lastActive" to System.currentTimeMillis()
+        )
+        if (!showOnMap) {
+            updates["latitude"] = null
+            updates["longitude"] = null
+        } else if (latitude != null && longitude != null && latitude != 0.0 && longitude != 0.0) {
+            updates["latitude"] = latitude
+            updates["longitude"] = longitude
+        }
+        userRef.updateChildren(updates)
+            .addOnFailureListener { e ->
+                Log.w("CloudRepository", "Failed updating map visibility in RTDB: ${e.message}")
+            }
+    }
+
     fun getCloudUsersFlow(): Flow<List<MeshDevice>> = callbackFlow {
         val userMap = mutableMapOf<String, MeshDevice>()
+        val hiddenLocationUids = mutableSetOf<String>()
 
         fun emitUsers() {
             trySend(userMap.values.toList())
@@ -513,25 +555,36 @@ class CloudRepository {
                             ?: child.child("timestamp").getValue(Long::class.java) ?: System.currentTimeMillis()
                         val photoUrl = child.child("photoUrl").getValue(String::class.java)?.takeIf { it.isNotBlank() }
                             ?: child.child("senderPhotoUrl").getValue(String::class.java)?.takeIf { it.isNotBlank() }
-                        val lat = child.child("latitude").getValue(Double::class.java)
-                        val lon = child.child("longitude").getValue(Double::class.java)
+                        val showOnMap = child.child("showOnMap").getValue(Boolean::class.java) ?: true
+                        val rawLat = child.child("latitude").getValue(Double::class.java)
+                        val rawLon = child.child("longitude").getValue(Double::class.java)
 
                         if (uid.isNotBlank() && (currentTime - lastActive <= activeCutoff)) {
                             val existing = userMap[uid]
+                            if (!showOnMap) {
+                                hiddenLocationUids.add(uid)
+                            } else {
+                                hiddenLocationUids.remove(uid)
+                            }
+                            val resolvedLat = if (showOnMap && rawLat != null && rawLon != null && rawLat != 0.0 && rawLon != 0.0) rawLat else null
+                            val resolvedLon = if (showOnMap && rawLat != null && rawLon != null && rawLat != 0.0 && rawLon != 0.0) rawLon else null
+
                             userMap[uid] = MeshDevice(
                                 id = uid,
                                 name = name,
                                 rssi = -50,
                                 distanceKm = 0.0,
-                                latitude = lat ?: existing?.latitude,
-                                longitude = lon ?: existing?.longitude,
+                                latitude = resolvedLat,
+                                longitude = resolvedLon,
                                 isConnected = true,
                                 lastSeen = lastActive,
                                 isMesh = existing?.isMesh ?: false,
                                 isCloud = true,
-                                photoUrl = photoUrl?.takeIf { it.isNotBlank() } ?: existing?.photoUrl
+                                photoUrl = photoUrl?.takeIf { it.isNotBlank() } ?: existing?.photoUrl,
+                                isLocationHidden = !showOnMap
                             )
                         } else if (uid.isNotBlank() && (currentTime - lastActive > activeCutoff)) {
+                            hiddenLocationUids.remove(uid)
                             userMap.remove(uid)
                         }
                     }
@@ -553,9 +606,10 @@ class CloudRepository {
                             ?: child.child("photoUrl").getValue(String::class.java)?.takeIf { it.isNotBlank() }
                         val content = child.child("content").getValue(String::class.java) ?: ""
 
-                        var lat = child.child("latitude").getValue(Double::class.java)
-                        var lon = child.child("longitude").getValue(Double::class.java)
-                        if (lat == null || lon == null) {
+                        val isHidden = senderId in hiddenLocationUids
+                        var lat = if (isHidden) null else child.child("latitude").getValue(Double::class.java)
+                        var lon = if (isHidden) null else child.child("longitude").getValue(Double::class.java)
+                        if (!isHidden && (lat == null || lon == null)) {
                             val parts = content.split("|")
                             val latStr = parts.find { it.startsWith("LAT:") }?.removePrefix("LAT:")
                             val lonStr = parts.find { it.startsWith("LON:") }?.removePrefix("LON:")
@@ -573,21 +627,24 @@ class CloudRepository {
                                     name = senderName,
                                     rssi = -50,
                                     distanceKm = 0.0,
-                                    latitude = lat,
-                                    longitude = lon,
+                                    latitude = if (isHidden) null else lat,
+                                    longitude = if (isHidden) null else lon,
                                     isConnected = true,
                                     lastSeen = ts,
                                     isMesh = false,
                                     isCloud = true,
-                                    photoUrl = photoUrl
+                                    photoUrl = photoUrl,
+                                    isLocationHidden = isHidden
                                 )
                             } else {
+                                val effectiveHidden = isHidden || existing.isLocationHidden
                                 userMap[senderId] = existing.copy(
                                     isCloud = true,
-                                    latitude = lat ?: existing.latitude,
-                                    longitude = lon ?: existing.longitude,
+                                    latitude = if (effectiveHidden) null else (lat ?: existing.latitude),
+                                    longitude = if (effectiveHidden) null else (lon ?: existing.longitude),
                                     lastSeen = maxOf(existing.lastSeen, ts),
-                                    photoUrl = photoUrl ?: existing.photoUrl
+                                    photoUrl = photoUrl ?: existing.photoUrl,
+                                    isLocationHidden = effectiveHidden
                                 )
                             }
                         }

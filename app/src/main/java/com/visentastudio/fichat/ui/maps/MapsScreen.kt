@@ -145,6 +145,8 @@ fun MapsScreen(
     val meshStatus by viewModel.meshStatus.collectAsState()
     val userLocation by viewModel.userLocation.collectAsState()
     val showOnMapEnabled by viewModel.showOnMapEnabled.collectAsState()
+    val currentUserId by viewModel.currentUserId.collectAsState()
+    val currentAuthUid by viewModel.currentAuthUid.collectAsState()
 
     val offlineStore = remember(context) { MapOfflineStore(context) }
     var waypoints by remember { mutableStateOf(offlineStore.loadWaypoints()) }
@@ -163,27 +165,52 @@ fun MapsScreen(
 
     val activeCenter = userLocation ?: DEFAULT_CENTER
 
-    val allActiveDevices = remember(connectedDevices, cloudUsers, cloudMessages) {
+    val allActiveDevices = remember(connectedDevices, cloudUsers, cloudMessages, currentUserId, currentAuthUid) {
+        val myIds = buildSet {
+            val local = currentUserId.trim()
+            val auth = currentAuthUid.orEmpty().trim()
+            if (local.isNotBlank()) {
+                add(local)
+                val shortLocal = com.visentastudio.fichat.domain.model.formatDisplayUid(local)
+                if (shortLocal != "FC-00000000") add(shortLocal)
+            }
+            if (auth.isNotBlank()) {
+                add(auth)
+                val shortAuth = com.visentastudio.fichat.domain.model.formatDisplayUid(auth)
+                if (shortAuth != "FC-00000000") add(shortAuth)
+            }
+        }
+        fun isSelf(id: String): Boolean {
+            val clean = id.trim()
+            if (clean.isBlank() || myIds.isEmpty()) return false
+            if (clean in myIds) return true
+            val shortClean = com.visentastudio.fichat.domain.model.formatDisplayUid(clean)
+            return shortClean != "FC-00000000" && shortClean in myIds
+        }
+
         val map = LinkedHashMap<String, MeshDevice>()
         val now = System.currentTimeMillis()
         connectedDevices.forEach { dev ->
-            if (dev.isConnected && dev.id.isNotBlank()) map[dev.id.trim()] = dev
+            if (dev.isConnected && dev.id.isNotBlank() && !isSelf(dev.id)) {
+                map[dev.id.trim()] = dev
+            }
         }
         cloudUsers.forEach { user ->
-            if ((now - user.lastSeen) <= ACTIVE_CUTOFF_MS && user.id.isNotBlank()) {
+            if ((now - user.lastSeen) <= ACTIVE_CUTOFF_MS && user.id.isNotBlank() && !isSelf(user.id)) {
                 val key = user.id.trim()
                 val existing = map[key]
                 map[key] = if (existing == null) user else existing.copy(
                     isCloud = true,
-                    latitude = user.latitude ?: existing.latitude,
-                    longitude = user.longitude ?: existing.longitude,
+                    isLocationHidden = user.isLocationHidden,
+                    latitude = if (user.isLocationHidden) null else (user.latitude ?: existing.latitude),
+                    longitude = if (user.isLocationHidden) null else (user.longitude ?: existing.longitude),
                     photoUrl = user.photoUrl?.takeIf { it.isNotBlank() } ?: existing.photoUrl
                 )
             }
         }
         cloudMessages.forEach { msg ->
             val senderId = msg.senderId.trim()
-            if ((now - msg.timestamp) <= ACTIVE_CUTOFF_MS && senderId.isNotBlank()) {
+            if ((now - msg.timestamp) <= ACTIVE_CUTOFF_MS && senderId.isNotBlank() && !isSelf(senderId)) {
                 val coords = extractCoords(msg)
                 val existing = map[senderId]
                 if (existing == null) {
@@ -200,7 +227,7 @@ fun MapsScreen(
                         isCloud = true,
                         photoUrl = msg.senderPhotoUrl
                     )
-                } else if (coords != null) {
+                } else if (coords != null && !existing.isLocationHidden) {
                     map[senderId] = existing.copy(
                         latitude = coords.first,
                         longitude = coords.second,
@@ -361,23 +388,25 @@ fun MapsScreen(
                     )
                 )
 
-                // Radar waves around user position
-                mapView.overlays.add(
-                    Polygon(mapView).apply {
-                        points = Polygon.pointsAsCircle(center, 110.0)
-                        fillPaint.color = android.graphics.Color.argb(22, 0, 122, 255)
-                        outlinePaint.color = android.graphics.Color.argb(55, 0, 122, 255)
-                        outlinePaint.strokeWidth = 2f
-                    }
-                )
-                mapView.overlays.add(
-                    Polygon(mapView).apply {
-                        points = Polygon.pointsAsCircle(center, 50.0)
-                        fillPaint.color = android.graphics.Color.argb(36, 0, 122, 255)
-                        outlinePaint.color = android.graphics.Color.argb(75, 0, 122, 255)
-                        outlinePaint.strokeWidth = 2f
-                    }
-                )
+                // Radar waves around user position (respects privacy toggle)
+                if (showOnMapEnabled) {
+                    mapView.overlays.add(
+                        Polygon(mapView).apply {
+                            points = Polygon.pointsAsCircle(center, 110.0)
+                            fillPaint.color = android.graphics.Color.argb(22, 0, 122, 255)
+                            outlinePaint.color = android.graphics.Color.argb(55, 0, 122, 255)
+                            outlinePaint.strokeWidth = 2f
+                        }
+                    )
+                    mapView.overlays.add(
+                        Polygon(mapView).apply {
+                            points = Polygon.pointsAsCircle(center, 50.0)
+                            fillPaint.color = android.graphics.Color.argb(36, 0, 122, 255)
+                            outlinePaint.color = android.graphics.Color.argb(75, 0, 122, 255)
+                            outlinePaint.strokeWidth = 2f
+                        }
+                    )
+                }
 
                 // Breadcrumb track polyline
                 if (trackPoints.size >= 2) {
@@ -624,7 +653,9 @@ fun MapsScreen(
                 IconButton(
                     onClick = {
                         val pts = buildList {
-                            userLocation?.let { add(it) }
+                            if (showOnMapEnabled) {
+                                userLocation?.let { add(it) }
+                            }
                             allActiveDevices.forEach {
                                 if (it.latitude != null && it.longitude != null && it.latitude != 0.0 && it.longitude != 0.0) {
                                     add(GeoPoint(it.latitude, it.longitude))

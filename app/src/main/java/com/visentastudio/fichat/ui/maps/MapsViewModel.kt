@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.osmdroid.util.GeoPoint
@@ -49,15 +50,49 @@ class MapsViewModel(
         initialValue = true
     )
 
+    val currentUserId: StateFlow<String> = repository.userProfileFlow
+        .map { it.id }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = ""
+        )
+
+    val currentAuthUid: StateFlow<String?> = cloudRepository.currentAuthUidFlow()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = cloudRepository.currentAuthUid
+        )
+
     private val _userLocation = MutableStateFlow<GeoPoint?>(null)
     val userLocation: StateFlow<GeoPoint?> = _userLocation.asStateFlow()
 
     fun updateUserLocation(lat: Double, lng: Double) {
         _userLocation.value = GeoPoint(lat, lng)
         viewModelScope.launch {
+            val isVisibleOnMap = repository.showOnMapEnabledFlow.first()
             val user = repository.userProfileFlow.first()
             if (user.id.isNotBlank()) {
-                cloudRepository.updateUserPresence(user.id, user.name, user.photoUrl, lat, lng)
+                if (isVisibleOnMap) {
+                    cloudRepository.updateUserPresence(
+                        userId = user.id,
+                        userName = user.name,
+                        photoUrl = user.photoUrl,
+                        latitude = lat,
+                        longitude = lng,
+                        showOnMap = true
+                    )
+                } else {
+                    cloudRepository.updateUserPresence(
+                        userId = user.id,
+                        userName = user.name,
+                        photoUrl = user.photoUrl,
+                        latitude = null,
+                        longitude = null,
+                        showOnMap = false
+                    )
+                }
             }
         }
     }
@@ -65,6 +100,29 @@ class MapsViewModel(
     fun setShowOnMapEnabled(enabled: Boolean) {
         viewModelScope.launch {
             repository.setShowOnMapEnabled(enabled)
+            val user = repository.userProfileFlow.first()
+            val loc = _userLocation.value
+            if (user.id.isNotBlank()) {
+                if (enabled && loc != null) {
+                    cloudRepository.updateUserPresence(
+                        userId = user.id,
+                        userName = user.name,
+                        photoUrl = user.photoUrl,
+                        latitude = loc.latitude,
+                        longitude = loc.longitude,
+                        showOnMap = true
+                    )
+                } else if (!enabled) {
+                    cloudRepository.updateUserPresence(
+                        userId = user.id,
+                        userName = user.name,
+                        photoUrl = user.photoUrl,
+                        latitude = null,
+                        longitude = null,
+                        showOnMap = false
+                    )
+                }
+            }
         }
     }
 

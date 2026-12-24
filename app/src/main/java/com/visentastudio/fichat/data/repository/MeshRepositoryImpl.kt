@@ -465,14 +465,16 @@ class MeshRepositoryImpl(
             }
         }
 
-        // Location Broadcasting
+        // Location Broadcasting (respects both Auto GPS toggle and Show on Map privacy toggle)
         scope.launch {
-            autoGpsBroadcastFlow.combine(gpsIntervalMinutesFlow) { auto, interval ->
-                Pair(auto, interval)
-            }.collect { (auto, interval) ->
-                // It's a simple loop, but collect will get called on every preference change.
-                // It will cancel the previous suspension (delay) and restart.
-                while (auto && isLocationEnabled() && hasLocationPermissions()) {
+            combine(
+                autoGpsBroadcastFlow,
+                gpsIntervalMinutesFlow,
+                showOnMapEnabledFlow
+            ) { auto, interval, showOnMap ->
+                Triple(auto, interval, showOnMap)
+            }.collect { (auto, interval, showOnMap) ->
+                while (auto && showOnMap && isLocationEnabled() && hasLocationPermissions()) {
                     delay((interval * 60 * 1000).toLong())
                     broadcastCurrentLocation()
                 }
@@ -571,6 +573,24 @@ class MeshRepositoryImpl(
                         existingDevice.copy(
                             latitude = meshMessage.latitude,
                             longitude = meshMessage.longitude,
+                            lastSeen = meshMessage.timestamp
+                        )
+                    )
+                }
+            }
+            return
+        }
+
+        // Handle incoming Location Hide Command (Clear cached map coordinates for peer)
+        if (meshMessage.type == MessageType.SYSTEM && meshMessage.content == "LOCATION_HIDE") {
+            val senderId = meshMessage.senderId
+            if (senderId.isNotBlank()) {
+                val existingDevice = db.meshDeviceDao().getMeshDeviceById(senderId)
+                if (existingDevice != null) {
+                    db.meshDeviceDao().insertOrUpdateDevice(
+                        existingDevice.copy(
+                            latitude = null,
+                            longitude = null,
                             lastSeen = meshMessage.timestamp
                         )
                     )
@@ -1154,6 +1174,23 @@ class MeshRepositoryImpl(
 
     override suspend fun setShowOnMapEnabled(enabled: Boolean) {
         preferencesRepository.setShowOnMapEnabled(enabled)
+        cloudRepository?.setUserMapVisibility(showOnMap = enabled)
+        if (!enabled) {
+            runCatching {
+                val user = cachedUserProfileState.value.takeIf { it.id.isNotBlank() } ?: userProfileFlow.first()
+                if (user.id.isNotBlank()) {
+                    val hideMsg = MeshMessage(
+                        id = UUID.randomUUID().toString(),
+                        senderId = user.id,
+                        senderName = user.name,
+                        content = "LOCATION_HIDE",
+                        timestamp = System.currentTimeMillis(),
+                        type = MessageType.SYSTEM
+                    )
+                    meshManager.sendMessage(hideMsg)
+                }
+            }
+        }
     }
 
     override suspend fun setGpsIntervalMinutes(minutes: Int) {
@@ -1357,6 +1394,7 @@ class MeshRepositoryImpl(
     }
 
     private suspend fun broadcastCurrentLocation() {
+        if (!showOnMapEnabledFlow.first()) return
         if (!hasLocationPermissions() || !isLocationEnabled()) return
         try {
             val fusedLocationClient = com.google.android.gms.location.LocationServices.getFusedLocationProviderClient(context)
