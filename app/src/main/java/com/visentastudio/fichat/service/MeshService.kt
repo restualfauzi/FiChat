@@ -19,12 +19,19 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.visentastudio.fichat.R
 import com.visentastudio.fichat.ui.activities.MainActivity
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
 class MeshService : Service() {
 
     private var wakeLock: PowerManager.WakeLock? = null
     private var isForegroundStarted = false
     private var activeServiceType = 0
+    private val serviceScope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO
+    )
+    private var safetyMonitorJob: kotlinx.coroutines.Job? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -36,6 +43,29 @@ class MeshService : Service() {
             isForegroundStarted = promoteToForeground(initialType, allowDataSyncFallback = false)
         }
         acquireWakeLock()
+        startBackgroundSafetyMonitor()
+    }
+
+    private fun startBackgroundSafetyMonitor() {
+        safetyMonitorJob?.cancel()
+        safetyMonitorJob = serviceScope.launch {
+            while (kotlinx.coroutines.currentCoroutineContext().isActive) {
+                runCatching {
+                    val hikingStore = com.visentastudio.fichat.ui.tools.HikingDataStore(applicationContext)
+                    val target = hikingStore.loadCheckInTargetEpochMs()
+                    if (target > 0L && System.currentTimeMillis() >= target) {
+                        val autoSos = hikingStore.loadCheckInAutoSos()
+                        com.visentastudio.fichat.data.worker.BackgroundSafetyScheduler
+                            .dispatchBackgroundCheckInSos(applicationContext, target, autoSos)
+                    }
+                }
+                runCatching {
+                    com.visentastudio.fichat.data.worker.BackgroundSafetyScheduler
+                        .dispatchBackgroundRepeaterIfDue(applicationContext)
+                }
+                kotlinx.coroutines.delay(15_000L)
+            }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -66,6 +96,8 @@ class MeshService : Service() {
     }
 
     override fun onDestroy() {
+        safetyMonitorJob?.cancel()
+        serviceScope.cancel()
         isRunning = false
         isForegroundStarted = false
         activeServiceType = 0

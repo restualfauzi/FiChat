@@ -35,6 +35,17 @@ class CommunityViewModel(
         started = SharingStarted.Eagerly,
         initialValue = emptyList()
     )
+    val registeredUsers: StateFlow<List<com.visentastudio.fichat.domain.model.RegisteredUser>> =
+        cloudRepository.getRegisteredUsersFlow().stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = emptyList()
+        )
+    val cloudUserId: StateFlow<String?> = cloudRepository.currentAuthUidFlow().stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = cloudRepository.currentAuthUid
+    )
     val cloudPhotoUrls: StateFlow<Map<String, String>> = cloudRepository.getCloudUserPhotosFlow().stateIn(
         scope = viewModelScope,
         started = SharingStarted.Eagerly,

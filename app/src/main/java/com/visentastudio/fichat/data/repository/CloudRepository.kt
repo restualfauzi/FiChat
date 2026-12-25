@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.launch
+import kotlin.coroutines.resume
 
 enum class CloudErrorType {
     SIGN_IN_REQUIRED,
@@ -158,6 +159,8 @@ class CloudRepository {
                 }
             }
 
+            val isSelfDestruct = child("isSelfDestruct").getValue(Boolean::class.java) ?: false
+
             MeshMessage(
                 id = id,
                 senderId = senderId,
@@ -171,6 +174,7 @@ class CloudRepository {
                 replyToContent = replyToContent,
                 latitude = latitude,
                 longitude = longitude,
+                isSelfDestruct = isSelfDestruct,
                 isCloud = true,
                 senderPhotoUrl = senderPhotoUrl
             )
@@ -183,7 +187,7 @@ class CloudRepository {
     fun getCloudMessagesFlow(): Flow<List<MeshMessage>> = callbackFlow {
         val query = database.getReference(MESSAGES_PATH)
             .orderByChild("timestamp")
-            .limitToLast(50) // Low-bandwidth optimization: limit to last 50 messages
+            .limitToLast(120)
 
         var listener: ValueEventListener? = null
 
@@ -197,15 +201,45 @@ class CloudRepository {
             runCatching { query.keepSynced(true) }
             val valueListener = object : ValueEventListener {
                 override fun onDataChange(snapshot: DataSnapshot) {
-                    val messages = snapshot.children.mapNotNull { child ->
+                    val allRaw = snapshot.children.mapNotNull { child ->
                         val msg = child.toMeshMessage()
                         if (msg != null && msg.recipientId.isNullOrBlank()) msg else null
                     }.sortedBy { it.timestamp }
+
+                    val reactionsByTarget = mutableMapOf<String, MutableMap<String, String>>()
+                    val chatMessages = mutableListOf<MeshMessage>()
+                    allRaw.forEach { msg ->
+                        if (msg.content.startsWith("REACTION:")) {
+                            val payload = msg.content.removePrefix("REACTION:")
+                            val sepIdx = payload.indexOf('|')
+                            if (sepIdx > 0) {
+                                val targetId = payload.substring(0, sepIdx).trim()
+                                val emoji = payload.substring(sepIdx + 1).trim()
+                                val reactorId = msg.senderId.trim()
+                                if (targetId.isNotBlank() && reactorId.isNotBlank()) {
+                                    val targetMap = reactionsByTarget.getOrPut(targetId) { mutableMapOf() }
+                                    if (emoji.isBlank()) {
+                                        targetMap.remove(reactorId)
+                                    } else {
+                                        targetMap[reactorId] = emoji
+                                    }
+                                }
+                            }
+                        } else {
+                            chatMessages.add(msg)
+                        }
+                    }
+
+                    val enrichedMessages = chatMessages.map { msg ->
+                        val attached = reactionsByTarget[msg.id]
+                        if (attached.isNullOrEmpty()) msg else msg.copy(reactions = attached.toMap())
+                    }
+
                     if (lastErrorWasReadError) {
                         lastErrorWasReadError = false
                         _cloudError.value = null
                     }
-                    trySend(messages)
+                    trySend(enrichedMessages)
                 }
 
                 override fun onCancelled(error: DatabaseError) {
@@ -238,7 +272,7 @@ class CloudRepository {
     fun getPrivateCloudMessagesFlow(): Flow<List<MeshMessage>> = callbackFlow {
         val query = database.getReference(PRIVATE_MESSAGES_PATH)
             .orderByChild("timestamp")
-            .limitToLast(200)
+            .limitToLast(250)
 
         var listener: ValueEventListener? = null
 
@@ -257,7 +291,15 @@ class CloudRepository {
                     }
                     val messages = snapshot.children.mapNotNull { child ->
                         child.toMeshMessage()
-                    }
+                    }.sortedWith(
+                        compareBy<MeshMessage> {
+                            when {
+                                it.content.startsWith("DELETE_MSG:") -> 2
+                                it.content.startsWith("REACTION:") -> 1
+                                else -> 0
+                            }
+                        }.thenBy { it.timestamp }
+                    )
                     trySend(messages)
                 }
 
@@ -345,6 +387,9 @@ class CloudRepository {
         if (message.longitude != null) {
             msgData["longitude"] = message.longitude
         }
+        if (message.isSelfDestruct) {
+            msgData["isSelfDestruct"] = true
+        }
 
         lastErrorWasReadError = false
         _cloudError.value = null
@@ -361,33 +406,146 @@ class CloudRepository {
             }
     }
 
+    /**
+     * Sends or updates a lightweight emoji reaction control entry in RTDB using a deterministic key
+     * per (targetMessageId, senderUid), so toggling or changing a reaction overwrites in-place
+     * and stays fully compatible with strict senderId == auth.uid security rules.
+     */
+    fun sendCloudReaction(
+        targetMessageId: String,
+        emoji: String,
+        recipientId: String? = null,
+        senderName: String = "",
+        onResult: (Result<Unit>) -> Unit = {}
+    ) {
+        val currentUser = auth.currentUser
+        if (currentUser == null || targetMessageId.isBlank()) {
+            onResult(Result.failure(IllegalStateException("Google sign-in required")))
+            return
+        }
+        val isPrivate = !recipientId.isNullOrBlank()
+        val targetPath = if (isPrivate) PRIVATE_MESSAGES_PATH else MESSAGES_PATH
+        val safeTarget = targetMessageId.trim().replace(Regex("[.#$\\[\\]/]"), "_")
+        val safeSender = currentUser.uid.replace(Regex("[.#$\\[\\]/]"), "_")
+        val reactionKey = "react_${safeTarget}_${safeSender}"
+
+        val resolvedSenderName = senderName.ifBlank {
+            currentUser.displayName?.takeIf { it.isNotBlank() } ?: "FiChat User"
+        }
+        val payload = hashMapOf<String, Any>(
+            "senderId" to currentUser.uid,
+            "senderName" to resolvedSenderName,
+            "content" to "REACTION:${targetMessageId.trim()}|${emoji.trim()}",
+            "timestamp" to System.currentTimeMillis(),
+            "type" to MessageType.SYSTEM.name
+        )
+        if (!recipientId.isNullOrBlank()) {
+            payload["recipientId"] = recipientId.trim()
+        }
+
+        database.getReference(targetPath).child(reactionKey)
+            .setValue(payload)
+            .addOnSuccessListener {
+                onResult(Result.success(Unit))
+            }
+            .addOnFailureListener { e ->
+                Log.w("CloudRepository", "Error sending cloud reaction", e)
+                onResult(Result.failure(e))
+            }
+    }
+
     fun deleteCloudMessage(messageId: String, isPrivate: Boolean = false) {
-        if (messageId.isBlank() || !isSignedIn) return
+        val myUid = auth.currentUser?.uid
+        if (messageId.isBlank() || myUid.isNullOrBlank()) return
         if (isPrivate) {
             deletePrivateCloudMessage(messageId)
             return
         }
-        database.getReference(MESSAGES_PATH).child(messageId).removeValue()
-            .addOnSuccessListener {
-                Log.d("CloudRepository", "Public cloud message deleted: $messageId")
+        val ref = database.getReference(MESSAGES_PATH).child(messageId)
+        ref.addListenerForSingleValueEvent(object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                if (!snapshot.exists()) return
+                val sender = snapshot.child("senderId").getValue(String::class.java)
+                if (sender != myUid) return
+                ref.removeValue()
+                    .addOnSuccessListener {
+                        Log.d("CloudRepository", "Public cloud message deleted: $messageId")
+                    }
+                    .addOnFailureListener { e ->
+                        Log.w("CloudRepository", "Error deleting public cloud message", e)
+                        lastErrorWasReadError = false
+                        _cloudError.value = classifyDatabaseError(e.message)
+                    }
             }
-            .addOnFailureListener { e ->
-                Log.w("CloudRepository", "Error deleting public cloud message", e)
-                lastErrorWasReadError = false
-                _cloudError.value = classifyDatabaseError(e.message)
+
+            override fun onCancelled(error: DatabaseError) {
+                Log.w("CloudRepository", "Skipped public message delete check: ${error.message}")
             }
+        })
     }
 
     fun deletePrivateCloudMessage(messageId: String) {
-        if (messageId.isBlank() || !isSignedIn) return
-        database.getReference(PRIVATE_MESSAGES_PATH).child(messageId).removeValue()
-            .addOnSuccessListener {
-                Log.d("CloudRepository", "Private cloud message deleted: $messageId")
+        val myUid = auth.currentUser?.uid
+        if (messageId.isBlank() || myUid.isNullOrBlank()) return
+        val ref = database.getReference(PRIVATE_MESSAGES_PATH).child(messageId)
+        ref.addListenerForSingleValueEvent(object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                // Skip non-existent nodes (e.g. offline BLE-only messages) so RTDB security rules
+                // never reject a removeValue() on an empty path with PERMISSION_DENIED
+                if (!snapshot.exists()) return
+                val sender = snapshot.child("senderId").getValue(String::class.java)
+                val recipient = snapshot.child("recipientId").getValue(String::class.java)
+                if (sender != myUid && recipient != myUid) return
+                ref.removeValue()
+                    .addOnSuccessListener {
+                        Log.d("CloudRepository", "Private cloud message deleted: $messageId")
+                    }
+                    .addOnFailureListener { e ->
+                        Log.w("CloudRepository", "Error deleting private cloud message: $messageId", e)
+                        lastErrorWasReadError = false
+                        _cloudError.value = classifyDatabaseError(e.message)
+                    }
             }
+
+            override fun onCancelled(error: DatabaseError) {
+                Log.w("CloudRepository", "Skipped private message delete check: ${error.message}")
+            }
+        })
+    }
+
+    /**
+     * Broadcasts a lightweight DELETE_MSG control entry to the remote peer's private cloud feed
+     * so "Delete for Everyone" immediately removes the message from the peer's local Room DB
+     * even if they are far away (not on Bluetooth) or currently offline.
+     */
+    fun sendPrivateCloudDeleteCommand(
+        targetMessageId: String,
+        recipientId: String,
+        senderName: String = ""
+    ) {
+        val currentUser = auth.currentUser ?: return
+        val cleanTarget = targetMessageId.trim()
+        val cleanRecipient = recipientId.trim()
+        if (cleanTarget.isBlank() || cleanRecipient.isBlank()) return
+
+        val safeTarget = cleanTarget.replace(Regex("[.#$\\[\\]/]"), "_")
+        val safeSender = currentUser.uid.replace(Regex("[.#$\\[\\]/]"), "_")
+        val deleteKey = "del_${safeTarget}_${safeSender}"
+        val resolvedName = senderName.ifBlank {
+            currentUser.displayName?.takeIf { it.isNotBlank() } ?: "FiChat User"
+        }
+        val payload = hashMapOf<String, Any>(
+            "senderId" to currentUser.uid,
+            "senderName" to resolvedName,
+            "recipientId" to cleanRecipient,
+            "content" to "DELETE_MSG:$cleanTarget",
+            "timestamp" to System.currentTimeMillis(),
+            "type" to MessageType.SYSTEM.name
+        )
+        database.getReference(PRIVATE_MESSAGES_PATH).child(deleteKey)
+            .setValue(payload)
             .addOnFailureListener { e ->
-                Log.w("CloudRepository", "Error deleting private cloud message: $messageId", e)
-                lastErrorWasReadError = false
-                _cloudError.value = classifyDatabaseError(e.message)
+                Log.w("CloudRepository", "Error sending private cloud delete command: ${e.message}")
             }
     }
 
@@ -426,16 +584,32 @@ class CloudRepository {
     }
 
     fun clearAllCloudMessages() {
-        if (!isSignedIn) return
-        database.getReference(MESSAGES_PATH).removeValue()
-            .addOnSuccessListener {
-                Log.d("CloudRepository", "All public cloud messages cleared in RTDB")
+        val myUid = auth.currentUser?.uid ?: return
+        val ref = database.getReference(MESSAGES_PATH)
+        ref.addListenerForSingleValueEvent(object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                val updates = hashMapOf<String, Any?>()
+                snapshot.children.forEach { child ->
+                    val sender = child.child("senderId").getValue(String::class.java) ?: ""
+                    if (sender == myUid) {
+                        child.key?.let { updates[it] = null }
+                    }
+                }
+                if (updates.isNotEmpty()) {
+                    ref.updateChildren(updates)
+                        .addOnSuccessListener {
+                            Log.d("CloudRepository", "Cleared ${updates.size} own public cloud messages")
+                        }
+                        .addOnFailureListener { e ->
+                            Log.w("CloudRepository", "Error clearing own public cloud messages", e)
+                        }
+                }
             }
-            .addOnFailureListener { e ->
-                Log.w("CloudRepository", "Error clearing public cloud messages in RTDB", e)
-                lastErrorWasReadError = false
-                _cloudError.value = classifyDatabaseError(e.message)
+
+            override fun onCancelled(error: DatabaseError) {
+                Log.w("CloudRepository", "Error reading public messages for clear: ${error.message}")
             }
+        })
     }
 
     fun updateUserPresence(
@@ -445,7 +619,8 @@ class CloudRepository {
         latitude: Double? = null,
         longitude: Double? = null,
         publicKey: String? = null,
-        showOnMap: Boolean? = null
+        showOnMap: Boolean? = null,
+        username: String? = null
     ) {
         if (isAccountDeletionInProgress) return
         val authUid = auth.currentUser?.uid ?: return
@@ -498,17 +673,21 @@ class CloudRepository {
 
         // Best-effort upsert into persistent registered_users directory so offline accounts remain searchable
         val shortUid = com.visentastudio.fichat.domain.model.formatDisplayUid(authUid)
-        val username = com.visentastudio.fichat.domain.model.buildUserHandle(resolvedName, authUid)
         val directoryData = hashMapOf<String, Any?>(
             "uid" to authUid,
             "userId" to authUid,
             "userName" to resolvedName,
-            "username" to username,
             "shortUid" to shortUid,
             "lastActive" to System.currentTimeMillis(),
             "deleted" to null,
             "deletedAt" to null
         )
+        val cleanCustomHandle = username?.trim()?.takeIf { it.isNotBlank() }?.let {
+            if (it.startsWith("@")) it else "@$it"
+        }
+        if (!cleanCustomHandle.isNullOrBlank()) {
+            directoryData["username"] = cleanCustomHandle
+        }
         if (!resolvedPhotoUrl.isNullOrBlank()) {
             directoryData["photoUrl"] = resolvedPhotoUrl
         }
@@ -520,6 +699,146 @@ class CloudRepository {
             .addOnFailureListener { e ->
                 Log.d("CloudRepository", "Optional registered_users upsert skipped: ${e.message}")
             }
+    }
+
+    fun updateRegisteredUserProfile(
+        name: String,
+        username: String,
+        photoUrl: String? = null
+    ) {
+        if (isAccountDeletionInProgress) return
+        val authUid = auth.currentUser?.uid ?: return
+        val cleanName = name.trim().ifBlank { return }
+        val normalizedUsername = username.trim().let { raw ->
+            if (raw.isBlank()) "" else if (raw.startsWith("@")) raw else "@$raw"
+        }
+        val shortUid = com.visentastudio.fichat.domain.model.formatDisplayUid(authUid)
+        val now = System.currentTimeMillis()
+        val directoryUpdates = hashMapOf<String, Any?>(
+            "uid" to authUid,
+            "userId" to authUid,
+            "userName" to cleanName,
+            "shortUid" to shortUid,
+            "lastActive" to now,
+            "deleted" to null,
+            "deletedAt" to null
+        )
+        if (normalizedUsername.isNotBlank()) {
+            directoryUpdates["username"] = normalizedUsername
+        }
+        if (!photoUrl.isNullOrBlank()) {
+            directoryUpdates["photoUrl"] = photoUrl
+        } else if (photoUrl == "") {
+            directoryUpdates["photoUrl"] = currentAuthPhotoUrl
+        }
+        database.getReference(REGISTERED_USERS_PATH).child(authUid)
+            .updateChildren(directoryUpdates)
+            .addOnFailureListener { e ->
+                Log.d("CloudRepository", "registered_users profile sync skipped: ${e.message}")
+            }
+        val activeUpdates = hashMapOf<String, Any?>(
+            "userName" to cleanName,
+            "lastActive" to now
+        )
+        if (!photoUrl.isNullOrBlank()) {
+            activeUpdates["photoUrl"] = photoUrl
+        } else if (photoUrl == "") {
+            activeUpdates["photoUrl"] = currentAuthPhotoUrl
+        }
+        database.getReference(USERS_PATH).child(authUid)
+            .updateChildren(activeUpdates)
+            .addOnFailureListener { e ->
+                Log.d("CloudRepository", "active_users profile sync skipped: ${e.message}")
+            }
+    }
+
+    suspend fun isUsernameAvailable(
+        username: String,
+        excludeUserIds: Set<String> = emptySet()
+    ): Boolean {
+        val currentUser = auth.currentUser ?: return true
+        val normalizedTarget = username.trim().removePrefix("@").lowercase()
+        if (normalizedTarget.isBlank()) return false
+
+        val selfIds = buildSet {
+            add(currentUser.uid.trim())
+            val authShort = com.visentastudio.fichat.domain.model.formatDisplayUid(currentUser.uid)
+            if (authShort != "FC-00000000") add(authShort)
+            excludeUserIds.forEach { raw ->
+                val clean = raw.trim()
+                if (clean.isNotBlank()) {
+                    add(clean)
+                    val s = com.visentastudio.fichat.domain.model.formatDisplayUid(clean)
+                    if (s != "FC-00000000") add(s)
+                }
+            }
+        }
+
+        return kotlinx.coroutines.withTimeoutOrNull(4500L) {
+            kotlinx.coroutines.suspendCancellableCoroutine { cont ->
+                database.getReference(REGISTERED_USERS_PATH)
+                    .addListenerForSingleValueEvent(object : ValueEventListener {
+                        override fun onDataChange(snapshot: DataSnapshot) {
+                            var taken = false
+                            for (child in snapshot.children) {
+                                val deletedFlag = child.child("deleted").getValue(Boolean::class.java) == true
+                                if (deletedFlag) continue
+
+                                val key = child.key.orEmpty().trim()
+                                val uid = child.child("uid").getValue(String::class.java).orEmpty().trim()
+                                val userId = child.child("userId").getValue(String::class.java).orEmpty().trim()
+                                val shortUid = child.child("shortUid").getValue(String::class.java).orEmpty().trim()
+
+                                val belongsToSelf = key in selfIds ||
+                                    (uid.isNotBlank() && uid in selfIds) ||
+                                    (userId.isNotBlank() && userId in selfIds) ||
+                                    (shortUid.isNotBlank() && shortUid in selfIds)
+                                if (belongsToSelf) continue
+
+                                val existingHandle = child.child("username").getValue(String::class.java)
+                                    .orEmpty()
+                                    .trim()
+                                    .removePrefix("@")
+                                    .lowercase()
+                                if (existingHandle.isNotBlank() && existingHandle == normalizedTarget) {
+                                    taken = true
+                                    break
+                                }
+                            }
+                            if (cont.isActive) cont.resume(!taken)
+                        }
+
+                        override fun onCancelled(error: DatabaseError) {
+                            Log.w("CloudRepository", "Username availability query cancelled: ${error.message}")
+                            if (cont.isActive) cont.resume(true)
+                        }
+                    })
+            }
+        } ?: true
+    }
+
+    suspend fun measureCloudPingMs(targetUserId: String? = null): Long? {
+        val currentUser = auth.currentUser ?: return null
+        val ref = if (!targetUserId.isNullOrBlank()) {
+            database.getReference(USERS_PATH).child(targetUserId.trim()).child("lastActive")
+        } else {
+            database.getReference(USERS_PATH).child(currentUser.uid).child("lastActive")
+        }
+        val startMs = android.os.SystemClock.elapsedRealtime()
+        return kotlinx.coroutines.withTimeoutOrNull(3500L) {
+            kotlinx.coroutines.suspendCancellableCoroutine { cont ->
+                ref.addListenerForSingleValueEvent(object : ValueEventListener {
+                    override fun onDataChange(snapshot: DataSnapshot) {
+                        val rtt = (android.os.SystemClock.elapsedRealtime() - startMs).coerceAtLeast(1L)
+                        if (cont.isActive) cont.resume(rtt)
+                    }
+
+                    override fun onCancelled(error: DatabaseError) {
+                        if (cont.isActive) cont.resume(null)
+                    }
+                })
+            }
+        }
     }
 
     fun setUserMapVisibility(

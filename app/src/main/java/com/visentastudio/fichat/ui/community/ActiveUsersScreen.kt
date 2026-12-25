@@ -1,6 +1,11 @@
 package com.visentastudio.fichat.ui.community
 
 import android.content.Context
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -16,6 +21,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -58,8 +65,11 @@ import com.visentastudio.fichat.domain.model.MeshStatus
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.ui.platform.testTag
 import com.visentastudio.fichat.data.local.entity.ContactEntity
+import com.visentastudio.fichat.ui.components.AnimatedStatusText
+import com.visentastudio.fichat.ui.components.ScrollReactiveHeaderDivider
 import com.visentastudio.fichat.ui.components.UserAvatar
 import com.visentastudio.fichat.ui.components.MeshConnectionCard
+import com.visentastudio.fichat.ui.components.bounceClick
 import com.visentastudio.fichat.ui.localization.LocalAppStrings
 import com.visentastudio.fichat.ui.localization.LocalSocialStrings
 import com.visentastudio.fichat.ui.theme.FiBackground
@@ -82,6 +92,8 @@ fun ActiveUsersScreen(
     val connectedDevices by viewModel.connectedDevices.collectAsState()
     val cloudMessages by viewModel.cloudMessages.collectAsState()
     val cloudUsers by viewModel.cloudUsers.collectAsState()
+    val registeredUsers by viewModel.registeredUsers.collectAsState()
+    val cloudUserId by viewModel.cloudUserId.collectAsState()
     val cloudPhotoUrls by viewModel.cloudPhotoUrls.collectAsState()
     val meshStatus by viewModel.meshStatus.collectAsState()
     val allContacts by viewModel.allContacts.collectAsState()
@@ -104,16 +116,26 @@ fun ActiveUsersScreen(
     // Filter index: 0 = Semua, 1 = Cloud Online, 2 = Mesh Nearby, 3 = Offline Users
     var selectedFilterIndex by remember { mutableIntStateOf(0) }
 
-    // Combine active connected devices (Cloud/BLE) and offline saved contacts into deduplicated list
-    val allDisplayDevices = remember(connectedDevices, cloudMessages, cloudUsers, cloudPhotoUrls, allContacts, currentUser) {
+    // Combine active connected devices (Cloud/BLE), registered directory users (online & offline), and saved contacts
+    val allDisplayDevices = remember(connectedDevices, cloudMessages, cloudUsers, registeredUsers, cloudPhotoUrls, allContacts, currentUser, cloudUserId) {
         val myId = currentUser.id.trim()
         val myDisplayUid = formatDisplayUid(myId)
+        val myCloudId = cloudUserId.orEmpty().trim()
+        val myCloudDisplayUid = formatDisplayUid(myCloudId)
         val ignoredNames = setOf("user", "fichat user", "cloud user", "google user", "unknown")
+        val blockedIds = allContacts.filter { it.isBlocked }.map { it.id.trim() }.toSet()
 
-        fun isSelf(id: String, name: String): Boolean {
-            if (myId.isBlank()) return false
-            if (id.isBlank()) return false
-            return id.trim() == myId || (myDisplayUid.isNotBlank() && myDisplayUid != "00000000" && formatDisplayUid(id) == myDisplayUid)
+        fun isSelf(id: String): Boolean {
+            val clean = id.trim()
+            if (clean.isBlank()) return false
+            if (myId.isNotBlank() && clean == myId) return true
+            if (myCloudId.isNotBlank() && clean == myCloudId) return true
+            val shortUid = formatDisplayUid(clean)
+            if (shortUid.isNotBlank() && shortUid != "00000000") {
+                if (myDisplayUid.isNotBlank() && myDisplayUid != "00000000" && shortUid == myDisplayUid) return true
+                if (myCloudDisplayUid.isNotBlank() && myCloudDisplayUid != "00000000" && shortUid == myCloudDisplayUid) return true
+            }
+            return false
         }
 
         fun resolvePhoto(id: String, name: String, primary: String? = null): String? {
@@ -152,7 +174,7 @@ fun ActiveUsersScreen(
 
         // 1. Connected devices (Mesh Bluetooth)
         connectedDevices.forEach { dev ->
-            if (!isSelf(dev.id, dev.name)) {
+            if (!isSelf(dev.id) && dev.id.trim() !in blockedIds) {
                 map[dev.id.trim()] = dev.copy(
                     isMesh = true,
                     isCloud = dev.isCloud,
@@ -163,7 +185,7 @@ fun ActiveUsersScreen(
 
         // 1.b. Realtime Active Cloud Users from RTDB (Cloud Wifi)
         cloudUsers.forEach { user ->
-            if (!isSelf(user.id, user.name)) {
+            if (!isSelf(user.id) && user.id.trim() !in blockedIds) {
                 val isStillOnline = user.lastSeen >= fiveMinsAgo
                 val existingKey = findExistingKey(map, user.id, user.name)
                 if (existingKey == null) {
@@ -188,40 +210,73 @@ fun ActiveUsersScreen(
             }
         }
 
-        // 1.c. Connected devices (Cloud Messages Senders)
-        cloudMessages.forEach { msg ->
-            if (!isSelf(msg.senderId, msg.senderName)) {
-                val isStillOnline = msg.timestamp >= fiveMinsAgo
-                val existingKey = findExistingKey(map, msg.senderId, msg.senderName)
+        // 1.c. Persistent Registered Cloud Users (includes ALL offline registered accounts, excludes deleted users)
+        registeredUsers.forEach { reg ->
+            if (reg.uid.isNotBlank() && !isSelf(reg.uid) && reg.uid.trim() !in blockedIds) {
+                val isOnlineNow = reg.isOnline || reg.lastActive >= fiveMinsAgo
+                val existingKey = findExistingKey(map, reg.uid, reg.name)
                 if (existingKey == null) {
-                    map[msg.senderId.trim()] = MeshDevice(
-                        id = msg.senderId,
-                        name = msg.senderName,
-                        rssi = -50,
+                    map[reg.uid.trim()] = MeshDevice(
+                        id = reg.uid,
+                        name = reg.name.ifBlank { "User ${reg.shortUid}" },
+                        rssi = if (isOnlineNow) -55 else -100,
                         distanceKm = 0.0,
-                        isConnected = isStillOnline,
-                        lastSeen = msg.timestamp,
+                        isConnected = isOnlineNow,
+                        lastSeen = reg.lastActive,
                         isMesh = false,
-                        isCloud = true,
-                        photoUrl = resolvePhoto(msg.senderId, msg.senderName, msg.senderPhotoUrl)
+                        isCloud = isOnlineNow,
+                        photoUrl = resolvePhoto(reg.uid, reg.name, reg.photoUrl)
                     )
                 } else {
                     val existing = map[existingKey]!!
-                    val maxLastSeen = maxOf(existing.lastSeen, msg.timestamp)
+                    val maxLastSeen = maxOf(existing.lastSeen, reg.lastActive)
                     map[existingKey] = existing.copy(
-                        isCloud = true,
-                        isConnected = existing.isMesh || maxLastSeen >= fiveMinsAgo,
+                        isCloud = existing.isCloud || isOnlineNow,
+                        isConnected = existing.isConnected || isOnlineNow,
                         lastSeen = maxLastSeen,
-                        photoUrl = resolvePhoto(msg.senderId, msg.senderName, msg.senderPhotoUrl)
+                        photoUrl = resolvePhoto(reg.uid, reg.name, reg.photoUrl)
                             ?: resolvePhoto(existing.id, existing.name, existing.photoUrl)
                     )
                 }
             }
         }
 
-        // 2. Offline contacts (also backfill photoUrl onto matching existing cards)
+        // 1.d. Fallback from Cloud Messages ONLY when registeredUsers directory hasn't populated yet
+        if (registeredUsers.isEmpty()) {
+            cloudMessages.forEach { msg ->
+                if (!isSelf(msg.senderId) && msg.senderId.trim() !in blockedIds) {
+                    val isStillOnline = msg.timestamp >= fiveMinsAgo
+                    val existingKey = findExistingKey(map, msg.senderId, msg.senderName)
+                    if (existingKey == null) {
+                        map[msg.senderId.trim()] = MeshDevice(
+                            id = msg.senderId,
+                            name = msg.senderName,
+                            rssi = -50,
+                            distanceKm = 0.0,
+                            isConnected = isStillOnline,
+                            lastSeen = msg.timestamp,
+                            isMesh = false,
+                            isCloud = isStillOnline,
+                            photoUrl = resolvePhoto(msg.senderId, msg.senderName, msg.senderPhotoUrl)
+                        )
+                    } else {
+                        val existing = map[existingKey]!!
+                        val maxLastSeen = maxOf(existing.lastSeen, msg.timestamp)
+                        map[existingKey] = existing.copy(
+                            isCloud = existing.isCloud || isStillOnline,
+                            isConnected = existing.isMesh || maxLastSeen >= fiveMinsAgo,
+                            lastSeen = maxLastSeen,
+                            photoUrl = resolvePhoto(msg.senderId, msg.senderName, msg.senderPhotoUrl)
+                                ?: resolvePhoto(existing.id, existing.name, existing.photoUrl)
+                        )
+                    }
+                }
+            }
+        }
+
+        // 2. Offline saved contacts (also backfill photoUrl onto matching existing cards)
         allContacts.forEach { contact ->
-            if (!contact.isBlocked && !isSelf(contact.id, contact.name)) {
+            if (!contact.isBlocked && !isSelf(contact.id)) {
                 val existingKey = findExistingKey(map, contact.id, contact.name)
                 if (existingKey == null) {
                     map[contact.id.trim()] = MeshDevice(
@@ -247,19 +302,24 @@ fun ActiveUsersScreen(
             }
         }
 
-        map.values.toList()
+        map.values.sortedWith(
+            compareByDescending<MeshDevice> { it.isConnected }
+                .thenByDescending { it.isMesh }
+                .thenByDescending { it.lastSeen }
+                .thenBy { it.name.lowercase() }
+        )
     }
 
-    val meshCount = remember(allDisplayDevices) { allDisplayDevices.count { it.isConnected && !it.isCloud } }
+    val onlineCount = remember(allDisplayDevices) { allDisplayDevices.count { it.isConnected } }
+    val meshCount = remember(allDisplayDevices) { allDisplayDevices.count { it.isConnected && it.isMesh } }
     val cloudCount = remember(allDisplayDevices) { allDisplayDevices.count { it.isConnected && it.isCloud } }
     val offlineCount = remember(allDisplayDevices) { allDisplayDevices.count { !it.isConnected } }
 
-    val filteredDevices = remember(allDisplayDevices, currentUser, searchQuery, selectedFilterIndex) {
+    val filteredDevices = remember(allDisplayDevices, currentUser, cloudUserId, searchQuery, selectedFilterIndex) {
         allDisplayDevices.filter { device ->
-            val isNotSelf = currentUser.id.isBlank() || (
-                device.id != currentUser.id &&
-                !device.name.equals(currentUser.name, ignoreCase = true)
-            )
+            val cleanId = device.id.trim()
+            val isNotSelf = (currentUser.id.isBlank() || cleanId != currentUser.id.trim()) &&
+                (cloudUserId.isNullOrBlank() || cleanId != cloudUserId!!.trim())
 
             val matchesQuery = searchQuery.isEmpty() ||
                     device.name.contains(searchQuery, ignoreCase = true) ||
@@ -268,7 +328,7 @@ fun ActiveUsersScreen(
 
             val matchesFilter = when (selectedFilterIndex) {
                 1 -> device.isConnected && device.isCloud // Cloud Online
-                2 -> device.isConnected && !device.isCloud // Mesh Offline (Nearby)
+                2 -> device.isConnected && device.isMesh  // Mesh Nearby
                 3 -> !device.isConnected // Disconnected/Offline
                 else -> true             // Semua
             }
@@ -282,6 +342,13 @@ fun ActiveUsersScreen(
             .fillMaxSize()
             .background(FiBackground)
     ) {
+        val usersListState = rememberLazyListState()
+        val isUsersListScrolled by remember {
+            derivedStateOf {
+                usersListState.firstVisibleItemIndex > 0 || usersListState.firstVisibleItemScrollOffset > 8
+            }
+        }
+
         // Title Bar
         Row(
             modifier = Modifier
@@ -299,9 +366,8 @@ fun ActiveUsersScreen(
                     color = FiPrimary,
                     letterSpacing = (-0.5).sp
                 )
-                Text(
-                    text = "${allDisplayDevices.size} (${meshCount} ${strings.online} • $offlineCount ${strings.offline})",
-                    style = FiTypography.bodySmall,
+                AnimatedStatusText(
+                    text = "${allDisplayDevices.size} ($onlineCount ${strings.online} • $offlineCount ${strings.offline})",
                     color = FiSecondaryText,
                     fontSize = 12.sp
                 )
@@ -312,7 +378,9 @@ fun ActiveUsersScreen(
                 modifier = Modifier
                     .clip(CircleShape)
                     .background(IosSystemBlue.copy(alpha = 0.12f))
-                    .clickable { viewModel.rescanMesh() }
+                    .bounceClick(scaleDown = 0.90f, enableHaptics = true, showRipple = true) {
+                        viewModel.rescanMesh()
+                    }
                     .padding(12.dp),
                 contentAlignment = Alignment.Center
             ) {
@@ -324,6 +392,10 @@ fun ActiveUsersScreen(
                 )
             }
         }
+        ScrollReactiveHeaderDivider(
+            isScrolled = isUsersListScrolled,
+            borderColor = FiBorder
+        )
 
         Column(
             modifier = Modifier
@@ -380,12 +452,24 @@ fun ActiveUsersScreen(
 
                 filters.forEachIndexed { index, title ->
                     val isSelected = selectedFilterIndex == index
+                    val pillBg by animateColorAsState(
+                        targetValue = if (isSelected) FiSurface else Color.Transparent,
+                        animationSpec = tween(180),
+                        label = "userFilterPillBg"
+                    )
+                    val pillTextColor by animateColorAsState(
+                        targetValue = if (isSelected) FiPrimary else FiSecondaryText,
+                        animationSpec = tween(180),
+                        label = "userFilterPillText"
+                    )
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(if (isSelected) FiSurface else Color.Transparent)
-                            .clickable { selectedFilterIndex = index }
+                            .background(pillBg)
+                            .bounceClick(scaleDown = 0.95f, enableHaptics = true) {
+                                selectedFilterIndex = index
+                            }
                             .padding(vertical = 8.dp),
                         contentAlignment = Alignment.Center
                     ) {
@@ -393,7 +477,7 @@ fun ActiveUsersScreen(
                             text = title,
                             fontSize = 11.sp,
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (isSelected) FiPrimary else FiSecondaryText,
+                            color = pillTextColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -515,6 +599,7 @@ fun ActiveUsersScreen(
                 )
 
                 LazyColumn(
+                    state = usersListState,
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
@@ -533,6 +618,13 @@ fun ActiveUsersScreen(
                             device = device,
                             matchedContact = matchedContact,
                             myLocation = myLocation,
+                            modifier = Modifier.animateItem(
+                                fadeInSpec = tween(200),
+                                placementSpec = spring(
+                                    dampingRatio = Spring.DampingRatioLowBouncy,
+                                    stiffness = Spring.StiffnessMediumLow
+                                )
+                            ),
                             onAddFriend = { viewModel.sendFriendRequest(device) },
                             onAcceptFriend = { contactId -> viewModel.acceptFriendRequest(contactId) },
                             onChatClick = {
@@ -555,6 +647,7 @@ private fun ActiveUserCardItem(
     device: MeshDevice,
     matchedContact: ContactEntity? = null,
     myLocation: android.location.Location? = null,
+    modifier: Modifier = Modifier,
     onAddFriend: () -> Unit = {},
     onAcceptFriend: (String) -> Unit = {},
     onChatClick: () -> Unit
@@ -587,11 +680,12 @@ private fun ActiveUserCardItem(
     }
 
     Surface(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .shadow(2.dp, RoundedCornerShape(18.dp))
             .clip(RoundedCornerShape(18.dp))
-            .clickable { onChatClick() },
+            .animateContentSize()
+            .bounceClick(scaleDown = 0.98f, enableHaptics = true, showRipple = true) { onChatClick() },
         color = FiSurface
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -638,11 +732,19 @@ private fun ActiveUserCardItem(
 
                     val displayUid = remember(device.id) { formatDisplayUid(device.id) }
                     val timeAgoStr = remember(device.lastSeen) {
-                        val diffMins = ((System.currentTimeMillis() - device.lastSeen) / 60000L).coerceAtLeast(1)
-                        if (diffMins < 60) "${diffMins}m ago" else "${diffMins / 60}h ago"
+                        if (device.lastSeen <= 0L) {
+                            ""
+                        } else {
+                            val diffMins = ((System.currentTimeMillis() - device.lastSeen) / 60000L).coerceAtLeast(1)
+                            when {
+                                diffMins < 60 -> "${diffMins}m ago"
+                                diffMins < 60 * 24 -> "${diffMins / 60}h ago"
+                                else -> "${diffMins / (60 * 24)}d ago"
+                            }
+                        }
                     }
                     val subtitleText = if (!device.isConnected) {
-                        "ID: $displayUid • Offline ($timeAgoStr)"
+                        if (timeAgoStr.isNotEmpty()) "ID: $displayUid • Offline ($timeAgoStr)" else "ID: $displayUid • Offline"
                     } else if (device.isCloud && device.isMesh) {
                         "ID: $displayUid • Dual (Mesh & Cloud)"
                     } else if (device.isCloud) {

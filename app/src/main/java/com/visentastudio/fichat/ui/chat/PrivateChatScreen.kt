@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imeNestedScroll
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.padding
@@ -43,6 +44,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import com.visentastudio.fichat.ui.components.ChatDateHeaderItem
+import com.visentastudio.fichat.ui.components.ChatScrollToBottomFab
 import com.visentastudio.fichat.ui.components.formatDateHeader
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -67,6 +69,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -100,6 +103,7 @@ import com.visentastudio.fichat.ui.theme.FiTypography
 import com.visentastudio.fichat.ui.theme.IosSystemBlue
 import com.visentastudio.fichat.ui.theme.IosSystemRed
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun PrivateChatScreen(
     contactId: String,
@@ -208,11 +212,35 @@ fun PrivateChatScreen(
     val showScrollToBottom by remember {
         derivedStateOf { listState.canScrollForward }
     }
+    var unreadWhileScrolled by remember { mutableIntStateOf(0) }
+    var lastObservedMsgCount by remember { mutableIntStateOf(0) }
+    var hasInitialScrolled by remember { mutableStateOf(false) }
+
+    LaunchedEffect(showScrollToBottom) {
+        if (!showScrollToBottom) {
+            unreadWhileScrolled = 0
+        }
+    }
 
     LaunchedEffect(messages.size) {
-        if (messages.isNotEmpty()) {
-            listState.animateScrollToItem(messages.size - 1)
+        if (messages.isEmpty()) {
+            lastObservedMsgCount = 0
+            unreadWhileScrolled = 0
+            return@LaunchedEffect
         }
+        val latest = messages.last()
+        val isMine = (userProfile.id.isNotBlank() && latest.senderId == userProfile.id) ||
+            (!cloudUserId.isNullOrBlank() && latest.senderId == cloudUserId)
+        val addedCount = (messages.size - lastObservedMsgCount).coerceAtLeast(0)
+
+        if (!hasInitialScrolled || !showScrollToBottom || isMine) {
+            hasInitialScrolled = true
+            unreadWhileScrolled = 0
+            listState.animateScrollToItem(messages.size - 1)
+        } else if (addedCount > 0) {
+            unreadWhileScrolled += addedCount
+        }
+        lastObservedMsgCount = messages.size
     }
 
     BackHandler { onNavigateBack() }
@@ -563,10 +591,9 @@ fun PrivateChatScreen(
                             resolveVoiceNoteDurationMs = { msgId, base64Audio -> viewModel.resolveVoiceNoteDurationMs(msgId, base64Audio) },
                             onReply = { msg -> replyingToMessage = msg },
                             onQuickReact = { targetMsg, emoji ->
-                                viewModel.sendMessage(
-                                    content = emoji,
-                                    replyToMessage = targetMsg,
-                                    isSelfDestruct = isSelfDestructMode
+                                viewModel.reactToMessage(
+                                    targetMessage = targetMsg,
+                                    emoji = emoji
                                 )
                             },
                             onDeleteForMe = { messageId -> viewModel.deleteMessageForMe(messageId) },
@@ -578,46 +605,28 @@ fun PrivateChatScreen(
                     }
                 }
 
-                // Floating Scroll-to-Bottom Button
-                androidx.compose.animation.AnimatedVisibility(
+                // Floating Scroll-to-Bottom Button with bouncing unread badge
+                ChatScrollToBottomFab(
                     visible = showScrollToBottom,
-                    enter = scaleIn(
-                        initialScale = 0.78f,
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                            stiffness = Spring.StiffnessMedium
-                        )
-                    ) + fadeIn(tween(160)),
-                    exit = scaleOut(targetScale = 0.78f, animationSpec = tween(140)) + fadeOut(tween(140)),
+                    unreadCount = unreadWhileScrolled,
+                    contentDescription = strings.back,
+                    testTagName = "private_chat_scroll_bottom_button",
+                    surfaceColor = FiSurface,
+                    borderColor = FiBorder,
+                    iconTint = FiPrimary,
+                    accentColor = IosSystemBlue,
+                    onClick = {
+                        unreadWhileScrolled = 0
+                        coroutineScope.launch {
+                            if (messages.isNotEmpty()) {
+                                listState.animateScrollToItem(messages.size - 1)
+                            }
+                        }
+                    },
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(end = 14.dp, bottom = 12.dp)
-                ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = FiSurface,
-                        shadowElevation = 4.dp,
-                        border = BorderStroke(0.5.dp, FiBorder)
-                    ) {
-                        IconButton(
-                            onClick = {
-                                com.visentastudio.fichat.ui.tools.HapticFeedbackHelper.performTick(context)
-                                coroutineScope.launch {
-                                    if (messages.isNotEmpty()) {
-                                        listState.animateScrollToItem(messages.size - 1)
-                                    }
-                                }
-                            },
-                            modifier = Modifier.testTag("private_chat_scroll_bottom_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.KeyboardArrowDown,
-                                contentDescription = strings.back,
-                                tint = FiPrimary
-                            )
-                        }
-                    }
-                }
+                )
             }
         }
 
@@ -629,7 +638,9 @@ fun PrivateChatScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .windowInsetsPadding(
-                        WindowInsets.navigationBars.union(WindowInsets.ime)
+                        WindowInsets.navigationBars
+                            .union(WindowInsets.navigationBarsIgnoringVisibility)
+                            .union(WindowInsets.ime)
                             .only(WindowInsetsSides.Bottom)
                     )
             ) {

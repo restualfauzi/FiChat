@@ -2,9 +2,13 @@
 
 package com.visentastudio.fichat.ui.tools
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import com.visentastudio.fichat.ui.components.ScrollReactiveHeaderDivider
+import com.visentastudio.fichat.ui.components.SpringDialogContainer
+import com.visentastudio.fichat.ui.components.bounceClick
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -253,19 +257,18 @@ fun ToolsScreen(
                 .background(FiBackground),
             contentAlignment = Alignment.TopCenter
         ) {
+        val scrollState = rememberScrollState()
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 840.dp)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .widthIn(max = 840.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
         if (showTitle) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 4.dp, vertical = 8.dp),
+                    .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 10.dp),
                 horizontalArrangement = Arrangement.Start
             ) {
                 Text(
@@ -276,8 +279,20 @@ fun ToolsScreen(
                     color = FiPrimary
                 )
             }
-            Spacer(modifier = Modifier.height(8.dp))
+            ScrollReactiveHeaderDivider(
+                isScrolled = scrollState.value > 8,
+                borderColor = FiBorder
+            )
         }
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(scrollState)
+                .animateContentSize()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
 
         // Offline AI Assistant Quick Card
         val aiStrings = remember(offlineAiLanguage) {
@@ -293,7 +308,9 @@ fun ToolsScreen(
                     color = FiBorder,
                     shape = RoundedCornerShape(18.dp)
                 )
-                .clickable { onNavigateToOfflineAi() }
+                .bounceClick(scaleDown = 0.98f, enableHaptics = true, showRipple = true) {
+                    onNavigateToOfflineAi()
+                }
                 .testTag("tools_offline_ai_card"),
             color = FiSurface
         ) {
@@ -1550,13 +1567,14 @@ fun ToolsScreen(
     // Preset Modem Selection Dialog
     if (showPresetDialog) {
         Dialog(onDismissRequest = { showPresetDialog = false }) {
-            Surface(
-                modifier = Modifier
-                    .width(300.dp)
-                    .shadow(24.dp, RoundedCornerShape(20.dp))
-                    .clip(RoundedCornerShape(20.dp)),
-                color = FiSurface
-            ) {
+            SpringDialogContainer {
+                Surface(
+                    modifier = Modifier
+                        .width(300.dp)
+                        .shadow(24.dp, RoundedCornerShape(20.dp))
+                        .clip(RoundedCornerShape(20.dp)),
+                    color = FiSurface
+                ) {
                 Column(
                     modifier = Modifier.padding(20.dp),
                     horizontalAlignment = Alignment.Start
@@ -1605,19 +1623,21 @@ fun ToolsScreen(
                     }
                 }
             }
+            }
         }
     }
 
     // Walkie-Talkie Radio Channel Dialog
     if (showChannelDialog) {
         Dialog(onDismissRequest = { showChannelDialog = false }) {
-            Surface(
-                modifier = Modifier
-                    .width(300.dp)
-                    .shadow(24.dp, RoundedCornerShape(20.dp))
-                    .clip(RoundedCornerShape(20.dp)),
-                color = FiSurface
-            ) {
+            SpringDialogContainer {
+                Surface(
+                    modifier = Modifier
+                        .width(300.dp)
+                        .shadow(24.dp, RoundedCornerShape(20.dp))
+                        .clip(RoundedCornerShape(20.dp)),
+                    color = FiSurface
+                ) {
                 Column(
                     modifier = Modifier.padding(20.dp),
                     horizontalAlignment = Alignment.Start
@@ -1668,7 +1688,9 @@ fun ToolsScreen(
                     }
                 }
             }
+            }
         }
+    }
     }
     }
     }
@@ -1700,7 +1722,7 @@ private fun ToolLauncherRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .bounceClick(scaleDown = 0.98f, enableHaptics = true, showRipple = true, onClick = onClick)
             .testTag(testTag)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically

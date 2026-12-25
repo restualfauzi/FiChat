@@ -173,22 +173,16 @@ class ToolsViewModel(
     }
 
     fun pingAllDevices() {
-        if (_isPinging.value || connectedDevices.value.isEmpty()) return
+        val targets = connectedDevices.value
+        if (_isPinging.value || targets.isEmpty()) return
 
         viewModelScope.launch {
             _isPinging.value = true
-            val currentResults = mutableMapOf<String, String>()
-            
-            connectedDevices.value.forEach { device ->
-                val timeDiff = (System.currentTimeMillis() - device.lastSeen).coerceAtLeast(12)
-                val latency = if (device.isConnected) "${timeDiff}ms" else "Timeout"
-                currentResults[device.id] = latency
+            try {
+                _pingResults.value = repository.pingDevices(targets)
+            } finally {
+                _isPinging.value = false
             }
-            
-            kotlinx.coroutines.delay(400)
-            
-            _pingResults.value = currentResults
-            _isPinging.value = false
         }
     }
 

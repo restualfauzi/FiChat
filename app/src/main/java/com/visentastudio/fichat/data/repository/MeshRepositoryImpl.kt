@@ -54,6 +54,7 @@ class MeshRepositoryImpl(
     private val deletedCloudUidsSet = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val autoRepliedMessageIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val lastAutoReplyBySender = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val activePingSessions = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.ConcurrentHashMap<String, Long>>()
 
     private fun isLikelyFirebaseUid(id: String): Boolean {
         val trimmed = id.trim()
@@ -255,6 +256,7 @@ class MeshRepositoryImpl(
     override val gpsIntervalMinutesFlow: Flow<Int> = preferencesRepository.gpsIntervalMinutesFlow
     override val messageExpirationDaysFlow: Flow<Int> = preferencesRepository.messageExpirationDaysFlow
     override val pinnedChatPartnerIdsFlow: Flow<Set<String>> = preferencesRepository.pinnedChatPartnerIdsFlow
+    override val deletedMessageIdsFlow: Flow<Set<String>> = preferencesRepository.deletedMessageIdsFlow
 
     @OptIn(ExperimentalCoroutinesApi::class)
     override fun getPrivateMessagesFlow(contactId: String): Flow<List<MeshMessage>> {
@@ -357,7 +359,11 @@ class MeshRepositoryImpl(
                         if (!cloudMsg.recipientId.isNullOrBlank()) {
                             val alreadySaved = db.messageDao().exists(cloudMsg.id)
                             saveIncomingMessageToLocalDb(cloudMsg)
-                            if (!alreadySaved) {
+                            if (!alreadySaved &&
+                                cloudMsg.type != MessageType.SYSTEM &&
+                                !cloudMsg.content.startsWith("REACTION:") &&
+                                !cloudMsg.content.startsWith("DELETE_MSG:")
+                            ) {
                                 maybeTriggerAutoResponder(cloudMsg, viaCloud = true)
                             }
                         }
@@ -681,11 +687,19 @@ class MeshRepositoryImpl(
         if (meshMessage.type == MessageType.SYSTEM && meshMessage.content.startsWith("DELETE_MSG:")) {
             val targetMsgId = meshMessage.content.removePrefix("DELETE_MSG:").trim()
             if (targetMsgId.isNotBlank()) {
-                deletedMessageIdsSet.add(targetMsgId)
-                scope.launch {
-                    preferencesRepository.recordDeletedMessageId(targetMsgId)
+                val existingTarget = db.messageDao().getMessageById(targetMsgId)
+                val senderClean = meshMessage.senderId.trim()
+                val senderShort = formatDisplayUid(senderClean)
+                val canDelete = existingTarget == null ||
+                    existingTarget.senderId.trim() == senderClean ||
+                    (senderShort != "FC-00000000" && formatDisplayUid(existingTarget.senderId) == senderShort)
+                if (canDelete) {
+                    deletedMessageIdsSet.add(targetMsgId)
+                    scope.launch {
+                        preferencesRepository.recordDeletedMessageId(targetMsgId)
+                    }
+                    db.messageDao().deleteMessageById(targetMsgId)
                 }
-                db.messageDao().deleteMessageById(targetMsgId)
             }
             return
         }
@@ -697,6 +711,77 @@ class MeshRepositoryImpl(
                 val existing = db.messageDao().getMessageById(targetMsgId)
                 if (existing != null && existing.seenTimestamp == null) {
                     db.messageDao().markMessageAsSeen(targetMsgId, meshMessage.timestamp)
+                }
+            }
+            return
+        }
+
+        // Handle incoming Routing Ping / Pong packets for real Mesh RTT measurement
+        if (meshMessage.type == MessageType.ROUTING_PING) {
+            val content = meshMessage.content.trim()
+            val myProfile = userProfileFlow.first()
+            val myId = myProfile.id
+            if (content.startsWith("PING:")) {
+                val parts = content.split(":")
+                if (parts.size >= 3 && meshMessage.senderId != myId) {
+                    val pingId = parts[1]
+                    val sentTs = parts[2]
+                    val pongMsg = MeshMessage(
+                        id = UUID.randomUUID().toString(),
+                        senderId = myId,
+                        senderName = myProfile.name,
+                        content = "PONG:$pingId:$sentTs",
+                        timestamp = System.currentTimeMillis(),
+                        type = MessageType.ROUTING_PING,
+                        recipientId = meshMessage.senderId
+                    )
+                    meshManager.sendMessage(pongMsg)
+                }
+            } else if (content.startsWith("PONG:")) {
+                val parts = content.split(":")
+                if (parts.size >= 3) {
+                    val pingId = parts[1]
+                    val sentTs = parts[2].toLongOrNull()
+                    if (sentTs != null) {
+                        val rttMs = (System.currentTimeMillis() - sentTs).coerceAtLeast(1L)
+                        activePingSessions[pingId]?.let { sessionMap ->
+                            val responderId = meshMessage.senderId.trim()
+                            if (responderId.isNotBlank()) {
+                                sessionMap[responderId] = rttMs
+                                val shortId = formatDisplayUid(responderId)
+                                if (shortId != "FC-00000000") {
+                                    sessionMap[shortId] = rttMs
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            return
+        }
+
+        // Handle incoming Emoji Reaction Command ("REACTION:<targetMsgId>|<emoji>")
+        if (meshMessage.content.startsWith("REACTION:")) {
+            val payload = meshMessage.content.removePrefix("REACTION:")
+            val sepIdx = payload.indexOf('|')
+            if (sepIdx > 0) {
+                val targetMsgId = payload.substring(0, sepIdx).trim()
+                val emoji = payload.substring(sepIdx + 1).trim()
+                val reactorId = meshMessage.senderId.trim()
+                if (targetMsgId.isNotBlank() && reactorId.isNotBlank()) {
+                    val targetMsg = db.messageDao().getMessageById(targetMsgId)
+                    if (targetMsg != null) {
+                        val updatedReactions = MessageEntity.parseReactions(targetMsg.reactionsJson).toMutableMap()
+                        if (emoji.isBlank()) {
+                            updatedReactions.remove(reactorId)
+                        } else {
+                            updatedReactions[reactorId] = emoji
+                        }
+                        db.messageDao().updateMessageReactions(
+                            targetMsgId,
+                            MessageEntity.serializeReactions(updatedReactions)
+                        )
+                    }
                 }
             }
             return
@@ -879,8 +964,12 @@ class MeshRepositoryImpl(
             return
         }
 
-        // Auto-learn / refresh sender's E2EE public key from incoming E2E2 private messages
-        if (meshMessage.type == MessageType.PRIVATE_ENCRYPTED &&
+        // Auto-learn / refresh sender's E2EE public key from incoming E2E2 private messages & media
+        val isE2eeCapableType = meshMessage.type == MessageType.PRIVATE_ENCRYPTED ||
+            meshMessage.type == MessageType.IMAGE_FILE ||
+            meshMessage.type == MessageType.FILE_ATTACHMENT ||
+            meshMessage.type == MessageType.AUDIO_VOICE_NOTE
+        if (isE2eeCapableType &&
             !isMe(meshMessage.senderId) &&
             meshMessage.content.startsWith(com.visentastudio.fichat.data.security.CryptoManager.PREFIX_V2)
         ) {
@@ -1338,6 +1427,101 @@ class MeshRepositoryImpl(
         db.messageDao().markConversationAsSeen(partnerId, now)
     }
 
+    override suspend fun toggleMessageReaction(
+        targetMessageId: String,
+        emoji: String,
+        recipientId: String?,
+        isCloud: Boolean,
+        currentReactions: Map<String, String>
+    ) {
+        val cleanTargetId = targetMessageId.trim()
+        val cleanEmoji = emoji.trim()
+        if (cleanTargetId.isBlank() || cleanEmoji.isBlank()) return
+
+        val user = cachedUserProfileState.value.takeIf { it.id.isNotBlank() }
+            ?: preferencesRepository.userProfileFlow.first()
+        val cloudUid = cloudRepository?.currentAuthUid?.trim().orEmpty()
+        val cleanRecipient = recipientId?.trim()?.takeIf { it.isNotBlank() }
+
+        val existingEntity = db.messageDao().getMessageById(cleanTargetId)
+        val mergedReactions = if (existingEntity != null) {
+            MessageEntity.parseReactions(existingEntity.reactionsJson).toMutableMap()
+        } else {
+            currentReactions.toMutableMap()
+        }
+
+        val actorId = when {
+            isCloud && cloudUid.isNotBlank() -> cloudUid
+            cleanRecipient != null && cloudUid.isNotBlank() && !isDeviceConnectedOnLocalMesh(cleanRecipient) -> cloudUid
+            else -> user.id.ifBlank { cloudUid }
+        }
+        if (actorId.isBlank()) return
+
+        val previousEmoji = mergedReactions[actorId]
+            ?: mergedReactions[user.id]
+            ?: cloudUid.takeIf { it.isNotBlank() }?.let { mergedReactions[it] }
+        val nextEmoji = if (previousEmoji == cleanEmoji) "" else cleanEmoji
+
+        if (user.id.isNotBlank()) mergedReactions.remove(user.id)
+        if (cloudUid.isNotBlank()) mergedReactions.remove(cloudUid)
+        if (nextEmoji.isNotBlank()) {
+            mergedReactions[actorId] = nextEmoji
+        }
+
+        if (existingEntity != null) {
+            db.messageDao().updateMessageReactions(
+                cleanTargetId,
+                MessageEntity.serializeReactions(mergedReactions)
+            )
+        }
+
+        val controlPayload = "REACTION:$cleanTargetId|$nextEmoji"
+        if (isCloud) {
+            cloudRepository?.sendCloudReaction(
+                targetMessageId = cleanTargetId,
+                emoji = nextEmoji,
+                recipientId = null,
+                senderName = user.name
+            )
+        } else if (cleanRecipient != null) {
+            // Send via BLE Mesh so nearby offline devices receive the reaction immediately
+            val meshControlMsg = MeshMessage(
+                id = UUID.randomUUID().toString(),
+                senderId = user.id.ifBlank { actorId },
+                senderName = user.name.ifBlank { "FiChat User" },
+                content = controlPayload,
+                timestamp = System.currentTimeMillis(),
+                type = MessageType.SYSTEM,
+                recipientId = cleanRecipient
+            )
+            meshManager.sendMessage(meshControlMsg)
+
+            // Also sync via Cloud RTDB when signed in and peer is remote or message originated via cloud
+            val shouldSyncCloud = cloudRepository?.isSignedIn == true &&
+                (!isDeviceConnectedOnLocalMesh(cleanRecipient) || existingEntity?.isCloud == true)
+            if (shouldSyncCloud) {
+                cloudRepository?.sendCloudReaction(
+                    targetMessageId = cleanTargetId,
+                    emoji = nextEmoji,
+                    recipientId = cleanRecipient,
+                    senderName = user.name
+                )
+            }
+        } else {
+            // Offline Mesh Public Chat
+            val meshControlMsg = MeshMessage(
+                id = UUID.randomUUID().toString(),
+                senderId = user.id.ifBlank { actorId },
+                senderName = user.name.ifBlank { "FiChat User" },
+                content = controlPayload,
+                timestamp = System.currentTimeMillis(),
+                type = MessageType.SYSTEM,
+                recipientId = null
+            )
+            meshManager.sendMessage(meshControlMsg)
+        }
+    }
+
     override suspend fun togglePinChat(partnerId: String) {
         preferencesRepository.togglePinChat(partnerId)
     }
@@ -1350,7 +1534,6 @@ class MeshRepositoryImpl(
         deletedMessageIdsSet.add(messageId)
         preferencesRepository.recordDeletedMessageId(messageId)
         db.messageDao().deleteMessageById(messageId)
-        cloudRepository?.deletePrivateCloudMessage(messageId)
     }
 
     override suspend fun deleteMessageForEveryone(messageId: String) {
@@ -1361,7 +1544,14 @@ class MeshRepositoryImpl(
         deletedMessageIdsSet.add(messageId)
         preferencesRepository.recordDeletedMessageId(messageId)
         db.messageDao().deleteMessageById(messageId)
-        cloudRepository?.deletePrivateCloudMessage(messageId)
+        if (!recipientId.isNullOrBlank()) {
+            cloudRepository?.deletePrivateCloudMessage(messageId)
+            cloudRepository?.sendPrivateCloudDeleteCommand(
+                targetMessageId = messageId,
+                recipientId = recipientId,
+                senderName = user.name
+            )
+        }
 
         val controlMsg = MeshMessage(
             id = UUID.randomUUID().toString(),
@@ -1397,7 +1587,83 @@ class MeshRepositoryImpl(
     }
 
     override suspend fun checkUsernameAvailable(username: String): Boolean {
-        return true
+        val clean = username.trim().removePrefix("@")
+        if (clean.isBlank()) return false
+        val cloud = cloudRepository ?: return true
+        val localUid = userProfileFlow.first().id
+        val excludeIds = buildSet {
+            if (localUid.isNotBlank()) add(localUid)
+            cloud.currentAuthUid?.takeIf { it.isNotBlank() }?.let { add(it) }
+        }
+        return cloud.isUsernameAvailable(clean, excludeIds)
+    }
+
+    override suspend fun pingDevices(devices: List<MeshDevice>): Map<String, String> {
+        if (devices.isEmpty()) return emptyMap()
+        val results = java.util.concurrent.ConcurrentHashMap<String, String>()
+        val meshTargets = devices.filter { it.isMesh || !it.isCloud }
+        val cloudOnlyTargets = devices.filter { it.isCloud && !it.isMesh }
+
+        val pingId = UUID.randomUUID().toString().take(8)
+        val sessionMap = java.util.concurrent.ConcurrentHashMap<String, Long>()
+        if (meshTargets.isNotEmpty()) {
+            activePingSessions[pingId] = sessionMap
+            val myProfile = userProfileFlow.first()
+            val sentTs = System.currentTimeMillis()
+            val pingMsg = MeshMessage(
+                id = UUID.randomUUID().toString(),
+                senderId = myProfile.id,
+                senderName = myProfile.name,
+                content = "PING:$pingId:$sentTs",
+                timestamp = sentTs,
+                type = MessageType.ROUTING_PING,
+                recipientId = null
+            )
+            meshManager.sendMessage(pingMsg)
+        }
+
+        kotlinx.coroutines.coroutineScope {
+            val cloudJob = launch {
+                val cloud = cloudRepository
+                cloudOnlyTargets.forEach { dev ->
+                    if (!dev.isConnected) {
+                        results[dev.id] = "Timeout"
+                    } else if (cloud != null && cloud.isSignedIn) {
+                        val rtt = cloud.measureCloudPingMs(dev.id)
+                        results[dev.id] = if (rtt != null) "${rtt}ms" else "Timeout"
+                    } else {
+                        results[dev.id] = "Offline"
+                    }
+                }
+            }
+
+            if (meshTargets.isNotEmpty()) {
+                val deadline = System.currentTimeMillis() + 2800L
+                while (System.currentTimeMillis() < deadline) {
+                    val allAnswered = meshTargets.all { dev ->
+                        val shortId = formatDisplayUid(dev.id)
+                        sessionMap.containsKey(dev.id.trim()) ||
+                            (shortId != "FC-00000000" && sessionMap.containsKey(shortId))
+                    }
+                    if (allAnswered) break
+                    delay(100L)
+                }
+                activePingSessions.remove(pingId)
+
+                meshTargets.forEach { dev ->
+                    val shortId = formatDisplayUid(dev.id)
+                    val measured = sessionMap[dev.id.trim()]
+                        ?: shortId.takeIf { it != "FC-00000000" }?.let { sessionMap[it] }
+                        ?: sessionMap.entries.firstOrNull { (k, _) ->
+                            dev.id.length >= 8 && k.length >= 8 && k.take(8) == dev.id.take(8)
+                        }?.value
+                    results[dev.id] = if (measured != null) "${measured}ms" else "Timeout"
+                }
+            }
+            cloudJob.join()
+        }
+
+        return results.toMap()
     }
 
     override suspend fun clearPublicMessages() {
@@ -1511,6 +1777,11 @@ class MeshRepositoryImpl(
             )
         )
         meshManager.updateSelfIdentity(user.id, cleanName)
+        cloudRepository?.updateRegisteredUserProfile(
+            name = cleanName,
+            username = formattedUsername,
+            photoUrl = photoUrl ?: user.photoUrl
+        )
     }
 
     override suspend fun setOnboardingCompleted(completed: Boolean) {

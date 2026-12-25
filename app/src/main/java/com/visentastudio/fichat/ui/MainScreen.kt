@@ -151,15 +151,31 @@ fun MainScreen(
     var lastFiredCheckInTarget by remember { mutableStateOf(0L) }
 
     androidx.compose.runtime.LaunchedEffect(repeaterConfig, billingState.isPremium) {
-        if (!billingState.isPremium || !repeaterConfig.enabled) return@LaunchedEffect
+        if (!billingState.isPremium || !repeaterConfig.enabled) {
+            com.visentastudio.fichat.data.worker.BackgroundSafetyScheduler.cancelRepeaterWork(appContext)
+            return@LaunchedEffect
+        }
+        com.visentastudio.fichat.data.worker.BackgroundSafetyScheduler.syncRepeaterWork(appContext, repeaterConfig)
         val intervalMs = repeaterConfig.intervalMinutes.coerceAtLeast(1) * 60_000L
         while (true) {
-            kotlinx.coroutines.delay(intervalMs)
-            val msg = repeaterConfig.message.trim().ifBlank { proStringsGlobal.repDefaultMessage }
-            toolsViewModel.broadcastOfflineDrop(
-                msg,
-                com.visentastudio.fichat.domain.model.MessageType.TEXT
-            )
+            val lastSent = proStore.getLastRepeaterSentMs()
+            val elapsed = System.currentTimeMillis() - lastSent
+            val waitMs = if (lastSent > 0L && elapsed < intervalMs) {
+                (intervalMs - elapsed).coerceAtLeast(1000L)
+            } else {
+                intervalMs
+            }
+            kotlinx.coroutines.delay(waitMs)
+            val now = System.currentTimeMillis()
+            val refreshedLast = proStore.getLastRepeaterSentMs()
+            if (refreshedLast == 0L || (now - refreshedLast) >= (intervalMs - 10_000L)) {
+                proStore.markRepeaterSent(now)
+                val msg = repeaterConfig.message.trim().ifBlank { proStringsGlobal.repDefaultMessage }
+                toolsViewModel.broadcastOfflineDrop(
+                    msg,
+                    com.visentastudio.fichat.domain.model.MessageType.TEXT
+                )
+            }
         }
     }
 
@@ -167,14 +183,17 @@ fun MainScreen(
         val target = checkInState.targetEpochMs
         if (target <= 0L) {
             lastFiredCheckInTarget = 0L
+            com.visentastudio.fichat.data.worker.BackgroundSafetyScheduler.cancelCheckInWork(appContext)
             return@LaunchedEffect
         }
+        com.visentastudio.fichat.data.worker.BackgroundSafetyScheduler.syncCheckInWork(appContext, target)
         val waitMs = target - System.currentTimeMillis()
         if (waitMs > 0L) {
             kotlinx.coroutines.delay(waitMs)
         }
-        if (lastFiredCheckInTarget != target) {
+        if (lastFiredCheckInTarget != target && hikingStore.getLastFiredCheckInTarget() != target) {
             lastFiredCheckInTarget = target
+            hikingStore.markCheckInFired(target)
             if (checkInState.autoSos) {
                 val (lat, lon) = com.visentastudio.fichat.ui.tools.getBestLastKnownLocation(appContext)
                 val batt = com.visentastudio.fichat.ui.tools.getBatteryLevel(appContext)
@@ -315,6 +334,8 @@ fun MainScreen(
                     activeUsersBadgeCount = pendingRequests.size,
                     userPhotoUrl = resolvedUserPhotoUrl,
                     userName = me.name,
+                    pagePosition = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+                        .coerceIn(0f, (BottomNavItem.items.size - 1).toFloat()),
                     onItemSelected = { item ->
                         val targetIndex = when (item.route) {
                             BottomNavItem.Chat.route -> 0
@@ -528,8 +549,9 @@ fun MainScreen(
                 com.visentastudio.fichat.ui.components.SosEmergencyOverlay(
                     message = sosMessage,
                     onDismiss = { mainViewModel.dismissSos(sosMessage.id) },
-                    onOpenMap = { _, _ ->
+                    onOpenMap = { lat, lon ->
                         mainViewModel.dismissSos(sosMessage.id)
+                        mapsViewModel.focusOnCoordinate(lat, lon)
                         coroutineScope.launch {
                             pagerState.scrollToPage(2)
                         }

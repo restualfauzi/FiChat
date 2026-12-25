@@ -55,9 +55,12 @@ class ProFeaturesStore(context: Context) {
         ensureFlowsInitialized(prefs)
     }
 
+    private val appContext = context.applicationContext
+
     val lockedChatIdsFlow: StateFlow<Set<String>> = _lockedChatIdsFlow.asStateFlow()
     val proBadgeVisibleFlow: StateFlow<Boolean> = _proBadgeVisibleFlow.asStateFlow()
     val repeaterConfigFlow: StateFlow<RepeaterConfig> = _repeaterConfigFlow.asStateFlow()
+    val gpxRoutesFlow: StateFlow<List<SavedGpxRoute>> = _gpxRoutesFlow.asStateFlow()
 
     // Medical ID & Custom SOS
     fun loadMedicalProfile(): MedicalProfile = MedicalProfile(
@@ -96,6 +99,13 @@ class ProFeaturesStore(context: Context) {
             .putString(KEY_REPEATER_MSG, clean.message)
             .apply()
         _repeaterConfigFlow.value = clean
+        com.visentastudio.fichat.data.worker.BackgroundSafetyScheduler.syncRepeaterWork(appContext, clean)
+    }
+
+    fun getLastRepeaterSentMs(): Long = prefs.getLong(KEY_REPEATER_LAST_SENT, 0L)
+
+    fun markRepeaterSent(timestampMs: Long = System.currentTimeMillis()) {
+        prefs.edit().putLong(KEY_REPEATER_LAST_SENT, timestampMs).apply()
     }
 
     // Chat Vault (Locked Chats)
@@ -169,6 +179,7 @@ class ProFeaturesStore(context: Context) {
             )
         }
         prefs.edit().putString(KEY_GPX_ROUTES, arr.toString()).apply()
+        _gpxRoutesFlow.value = routes
     }
 
     fun clearAll() {
@@ -176,6 +187,8 @@ class ProFeaturesStore(context: Context) {
         _lockedChatIdsFlow.value = emptySet()
         _proBadgeVisibleFlow.value = true
         _repeaterConfigFlow.value = RepeaterConfig()
+        _gpxRoutesFlow.value = emptyList()
+        com.visentastudio.fichat.data.worker.BackgroundSafetyScheduler.cancelRepeaterWork(appContext)
     }
 
     companion object {
@@ -191,12 +204,44 @@ class ProFeaturesStore(context: Context) {
         private const val KEY_LOCKED_CHATS = "vault_locked_chat_ids"
         private const val KEY_PRO_BADGE = "show_pro_badge"
         private const val KEY_GPX_ROUTES = "saved_gpx_routes_json"
+        private const val KEY_REPEATER_LAST_SENT = "repeater_last_sent_ms"
 
         @Volatile
         private var flowsInitialized = false
         private val _lockedChatIdsFlow = MutableStateFlow<Set<String>>(emptySet())
         private val _proBadgeVisibleFlow = MutableStateFlow(true)
         private val _repeaterConfigFlow = MutableStateFlow(RepeaterConfig())
+        private val _gpxRoutesFlow = MutableStateFlow<List<SavedGpxRoute>>(emptyList())
+
+        private fun parseStoredGpxRoutes(raw: String?): List<SavedGpxRoute> {
+            if (raw.isNullOrBlank()) return emptyList()
+            return runCatching {
+                val arr = JSONArray(raw)
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        val ptsArr = obj.optJSONArray("pts")
+                        val pts = buildList {
+                            if (ptsArr != null) {
+                                for (j in 0 until ptsArr.length()) {
+                                    val pair = ptsArr.optJSONArray(j) ?: continue
+                                    add(pair.optDouble(0) to pair.optDouble(1))
+                                }
+                            }
+                        }
+                        add(
+                            SavedGpxRoute(
+                                id = obj.optString("id", UUID.randomUUID().toString()),
+                                name = obj.optString("name", "Route"),
+                                pointCount = obj.optInt("count", pts.size),
+                                points = pts,
+                                createdAt = obj.optLong("ts", System.currentTimeMillis())
+                            )
+                        )
+                    }
+                }
+            }.getOrDefault(emptyList())
+        }
 
         private fun ensureFlowsInitialized(prefs: android.content.SharedPreferences) {
             if (flowsInitialized) return
@@ -209,6 +254,7 @@ class ProFeaturesStore(context: Context) {
                     intervalMinutes = prefs.getInt(KEY_REPEATER_INTERVAL, 15).coerceIn(5, 120),
                     message = prefs.getString(KEY_REPEATER_MSG, "").orEmpty()
                 )
+                _gpxRoutesFlow.value = parseStoredGpxRoutes(prefs.getString(KEY_GPX_ROUTES, null))
                 flowsInitialized = true
             }
         }

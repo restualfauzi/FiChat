@@ -7,9 +7,12 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import com.visentastudio.fichat.ui.components.ScrollReactiveHeaderDivider
+import com.visentastudio.fichat.ui.components.SpringDialogContainer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -259,18 +262,17 @@ fun ProfileScreen(
         },
         modifier = modifier.fillMaxSize()
     ) {
+        val profileScrollState = rememberScrollState()
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .background(FiBackground)
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp)
         ) {
-        // Title
+        // Sticky Title Bar
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 12.dp),
+                .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
@@ -281,8 +283,18 @@ fun ProfileScreen(
                 color = FiPrimary
             )
         }
+        ScrollReactiveHeaderDivider(
+            isScrolled = profileScrollState.value > 8,
+            borderColor = FiBorder
+        )
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(profileScrollState)
+                .animateContentSize()
+                .padding(horizontal = 16.dp, vertical = 14.dp)
+        ) {
 
         // Profile Card
         Surface(
@@ -299,19 +311,41 @@ fun ProfileScreen(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 val googlePhoto = firebaseUser?.photoUrl?.toString()
-                val avatarDisplayUrl = if (isGoogleLinked && !googlePhoto.isNullOrBlank()) {
-                    googlePhoto
-                } else {
-                    userProfile.photoUrl
-                }
+                val avatarDisplayUrl = userProfile.photoUrl?.takeIf { it.isNotBlank() }
+                    ?: if (isGoogleLinked) googlePhoto else null
 
-                UserAvatar(
-                    name = userProfile.name,
-                    avatarUrl = avatarDisplayUrl,
-                    identifier = userProfile.id,
-                    modifier = Modifier.size(80.dp),
-                    fontSize = 32.sp
-                )
+                Box(
+                    modifier = Modifier
+                        .size(84.dp)
+                        .clip(CircleShape)
+                        .clickable { showEditDialog = true }
+                        .testTag("profile_avatar_edit_button"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    UserAvatar(
+                        name = userProfile.name,
+                        avatarUrl = avatarDisplayUrl,
+                        identifier = userProfile.id,
+                        modifier = Modifier.size(80.dp),
+                        fontSize = 32.sp
+                    )
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .size(26.dp)
+                            .clip(CircleShape)
+                            .background(IosSystemBlue)
+                            .border(2.dp, FiSurface, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.CameraAlt,
+                            contentDescription = strings.editProfile,
+                            tint = Color.White,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                }
 
                 Spacer(modifier = Modifier.height(12.dp))
 
@@ -1209,6 +1243,7 @@ fun ProfileScreen(
         Spacer(modifier = Modifier.height(30.dp))
     }
     }
+    }
 
     // Dialogs
     if (showUserGuideDialog) {
@@ -1259,13 +1294,19 @@ fun ProfileScreen(
 
     // Dialogs
     if (showEditDialog) {
+        val currentEffectivePhoto = userProfile.photoUrl?.takeIf { it.isNotBlank() }
+            ?: if (isGoogleLinked) firebaseUser?.photoUrl?.toString() else null
         IosEditProfileDialog(
             currentName = userProfile.name,
             currentUsername = userProfile.username.removePrefix("@"),
+            currentPhotoUrl = currentEffectivePhoto,
+            hasCustomPhoto = userProfile.photoUrl?.startsWith("data:image/", ignoreCase = true) == true,
+            fallbackPhotoUrl = if (isGoogleLinked) firebaseUser?.photoUrl?.toString() else null,
             uid = userProfile.id,
+            isIndonesian = isIndonesian,
             onDismissRequest = { showEditDialog = false },
-            onSave = { name, username ->
-                viewModel.updateProfileWithCheck(name, username) { success, errorMessage ->
+            onSave = { name, username, updatedPhotoUrl ->
+                viewModel.updateProfileWithCheck(name, username, updatedPhotoUrl) { success, errorMessage ->
                     if (success) {
                         showEditDialog = false
                         Toast.makeText(context, strings.profileSaved, Toast.LENGTH_SHORT).show()
@@ -1766,14 +1807,15 @@ private fun IosSelectionDialog(
     onSelect: (String) -> Unit
 ) {
     Dialog(onDismissRequest = onDismissRequest) {
-        Surface(
-            modifier = Modifier
-                .width(300.dp)
-                .shadow(24.dp, RoundedCornerShape(20.dp))
-                .clip(RoundedCornerShape(20.dp))
-                .border(0.5.dp, FiBorder, RoundedCornerShape(20.dp)),
-            color = FiSurface
-        ) {
+        SpringDialogContainer {
+            Surface(
+                modifier = Modifier
+                    .width(300.dp)
+                    .shadow(24.dp, RoundedCornerShape(20.dp))
+                    .clip(RoundedCornerShape(20.dp))
+                    .border(0.5.dp, FiBorder, RoundedCornerShape(20.dp)),
+                color = FiSurface
+            ) {
             Column(
                 modifier = Modifier.padding(20.dp),
                 horizontalAlignment = Alignment.Start
@@ -1811,6 +1853,7 @@ private fun IosSelectionDialog(
                 }
             }
         }
+        }
     }
 }
 
@@ -1829,13 +1872,14 @@ private fun IosSingleInputDialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)
     ) {
-        Surface(
-            modifier = Modifier
-                .widthIn(min = 280.dp, max = 320.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .border(0.5.dp, FiBorder, RoundedCornerShape(14.dp)),
-            color = FiSurface
-        ) {
+        SpringDialogContainer {
+            Surface(
+                modifier = Modifier
+                    .widthIn(min = 280.dp, max = 320.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .border(0.5.dp, FiBorder, RoundedCornerShape(14.dp)),
+                color = FiSurface
+            ) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
@@ -1906,6 +1950,7 @@ private fun IosSingleInputDialog(
                 }
             }
         }
+        }
     }
 }
 
@@ -1913,9 +1958,13 @@ private fun IosSingleInputDialog(
 private fun IosEditProfileDialog(
     currentName: String,
     currentUsername: String,
+    currentPhotoUrl: String?,
+    hasCustomPhoto: Boolean,
+    fallbackPhotoUrl: String?,
     uid: String,
+    isIndonesian: Boolean,
     onDismissRequest: () -> Unit,
-    onSave: (String, String) -> Unit
+    onSave: (String, String, String?) -> Unit
 ) {
     val strings = LocalAppStrings.current
     val maxNameLength = 25
@@ -1924,20 +1973,39 @@ private fun IosEditProfileDialog(
 
     var editName by remember { mutableStateOf(currentName.take(maxNameLength)) }
     var editUsername by remember { mutableStateOf(currentUsername.removePrefix("@").take(maxUsernameLength)) }
+    var previewPhotoUrl by remember { mutableStateOf(currentPhotoUrl) }
+    // null = unchanged, "" = reset custom photo, non-blank = newly chosen data URI
+    var pendingPhotoChange by remember { mutableStateOf<String?>(null) }
+
+    val avatarPickerLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val encoded = com.visentastudio.fichat.ui.tools.ImageUtils.uriToAvatarDataUri(context, uri)
+            if (encoded != null) {
+                previewPhotoUrl = encoded
+                pendingPhotoChange = encoded
+            } else {
+                val failMsg = if (isIndonesian) "Gagal memproses foto profil" else "Failed to process profile photo"
+                Toast.makeText(context, failMsg, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 
     val isNameValid = editName.trim().length in 2..maxNameLength
     val isUsernameValid = editUsername.trim().length in 3..maxUsernameLength
     val isValid = isNameValid && isUsernameValid
 
     Dialog(onDismissRequest = onDismissRequest) {
-        Surface(
-            modifier = Modifier
-                .width(300.dp)
-                .shadow(24.dp, RoundedCornerShape(20.dp))
-                .clip(RoundedCornerShape(20.dp))
-                .border(0.5.dp, FiBorder, RoundedCornerShape(20.dp)),
-            color = FiSurface
-        ) {
+        SpringDialogContainer {
+            Surface(
+                modifier = Modifier
+                    .width(310.dp)
+                    .shadow(24.dp, RoundedCornerShape(20.dp))
+                    .clip(RoundedCornerShape(20.dp))
+                    .border(0.5.dp, FiBorder, RoundedCornerShape(20.dp)),
+                color = FiSurface
+            ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Column(
                     modifier = Modifier.padding(20.dp),
@@ -1950,7 +2018,89 @@ private fun IosEditProfileDialog(
                         color = FiPrimary,
                         fontSize = 17.sp
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // Custom Profile Photo Picker (Zero-permission Android Photo Picker)
+                    Box(
+                        modifier = Modifier
+                            .size(76.dp)
+                            .clip(CircleShape)
+                            .clickable {
+                                avatarPickerLauncher.launch(
+                                    androidx.activity.result.PickVisualMediaRequest(
+                                        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly
+                                    )
+                                )
+                            }
+                            .testTag("edit_profile_pick_photo_button"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        UserAvatar(
+                            name = editName.ifBlank { currentName },
+                            avatarUrl = previewPhotoUrl,
+                            identifier = uid,
+                            modifier = Modifier.size(72.dp),
+                            fontSize = 28.sp
+                        )
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(IosSystemBlue)
+                                .border(2.dp, FiSurface, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CameraAlt,
+                                contentDescription = if (isIndonesian) "Ganti Foto" else "Change Photo",
+                                tint = Color.White,
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (isIndonesian) "Ganti Foto" else "Change Photo",
+                            color = IosSystemBlue,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clickable {
+                                    avatarPickerLauncher.launch(
+                                        androidx.activity.result.PickVisualMediaRequest(
+                                            androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly
+                                        )
+                                    )
+                                }
+                                .padding(horizontal = 6.dp, vertical = 4.dp)
+                                .testTag("edit_profile_change_photo_text")
+                        )
+                        if (hasCustomPhoto || (!pendingPhotoChange.isNullOrBlank())) {
+                            Text(
+                                text = if (isIndonesian) "Hapus Foto" else "Reset Photo",
+                                color = IosSystemRed,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clickable {
+                                        previewPhotoUrl = fallbackPhotoUrl
+                                        pendingPhotoChange = ""
+                                    }
+                                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                                    .testTag("edit_profile_reset_photo_text")
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(6.dp))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.clickable {
@@ -1976,7 +2126,7 @@ private fun IosEditProfileDialog(
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
 
                     Column(modifier = Modifier.fillMaxWidth()) {
                         OutlinedTextField(
@@ -2042,7 +2192,7 @@ private fun IosEditProfileDialog(
                         modifier = Modifier
                             .weight(1f)
                             .clickable(enabled = isValid) {
-                                if (isValid) onSave(editName.trim(), editUsername.trim())
+                                if (isValid) onSave(editName.trim(), editUsername.trim(), pendingPhotoChange)
                             }
                             .padding(vertical = 12.dp),
                         contentAlignment = Alignment.Center
@@ -2055,6 +2205,7 @@ private fun IosEditProfileDialog(
                     }
                 }
             }
+        }
         }
     }
 }

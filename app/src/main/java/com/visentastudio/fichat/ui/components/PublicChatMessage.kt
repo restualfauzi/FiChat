@@ -4,10 +4,13 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -54,6 +57,7 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -126,6 +130,7 @@ fun PublicChatMessageItem(
         CurrentUserMessageItem(
             message = message,
             currentUserId = currentUserId,
+            secondaryUserId = secondaryUserId,
             modifier = modifier,
             onReply = onReply,
             onDeleteForMe = onDeleteForMe,
@@ -148,6 +153,8 @@ fun PublicChatMessageItem(
     } else {
         OtherUserMessageItem(
             message = message,
+            currentUserId = currentUserId,
+            secondaryUserId = secondaryUserId,
             modifier = modifier,
             onReply = onReply,
             onDeleteForMe = onDeleteForMe,
@@ -191,6 +198,8 @@ private fun SystemMessageItem(
 @Composable
 private fun OtherUserMessageItem(
     message: MeshMessage,
+    currentUserId: String = "",
+    secondaryUserId: String? = null,
     modifier: Modifier = Modifier,
     onReply: (MeshMessage) -> Unit,
     onDeleteForMe: (String) -> Unit,
@@ -214,6 +223,11 @@ private fun OtherUserMessageItem(
     var showDeleteDialog by remember { mutableStateOf(false) }
 
     var countdownSeconds by remember { androidx.compose.runtime.mutableIntStateOf(10) }
+
+    val myReactionEmoji = remember(message.reactions, currentUserId, secondaryUserId) {
+        message.reactions[currentUserId]
+            ?: secondaryUserId?.takeIf { it.isNotBlank() }?.let { message.reactions[it] }
+    }
 
     if (message.isSelfDestruct) {
         androidx.compose.runtime.LaunchedEffect(message.id) {
@@ -239,6 +253,7 @@ private fun OtherUserMessageItem(
             onCopy = { copyToClipboard(context, message.content, commonStrings.messageCopied) },
             onPrivateMessage = { onPrivateMessage(message.senderId, message.senderName) },
             onQuickReact = onQuickReact?.let { cb -> { emoji -> cb(message, emoji) } },
+            selectedEmoji = myReactionEmoji,
             onDeleteClick = { showDeleteDialog = true }
         )
     }
@@ -420,6 +435,14 @@ private fun OtherUserMessageItem(
                     }
                 }
             }
+            if (message.reactions.isNotEmpty()) {
+                MessageReactionsRow(
+                    reactions = message.reactions,
+                    myReactionEmoji = myReactionEmoji,
+                    alignEnd = false,
+                    onToggleReaction = onQuickReact?.let { cb -> { emoji -> cb(message, emoji) } }
+                )
+            }
         }
     }
 }
@@ -430,6 +453,7 @@ private fun OtherUserMessageItem(
 private fun CurrentUserMessageItem(
     message: MeshMessage,
     currentUserId: String,
+    secondaryUserId: String? = null,
     modifier: Modifier = Modifier,
     onReply: (MeshMessage) -> Unit,
     onDeleteForMe: (String) -> Unit,
@@ -457,6 +481,11 @@ private fun CurrentUserMessageItem(
 
     var countdownSeconds by remember { androidx.compose.runtime.mutableIntStateOf(10) }
 
+    val myReactionEmoji = remember(message.reactions, currentUserId, secondaryUserId) {
+        message.reactions[currentUserId]
+            ?: secondaryUserId?.takeIf { it.isNotBlank() }?.let { message.reactions[it] }
+    }
+
     if (message.isSelfDestruct) {
         androidx.compose.runtime.LaunchedEffect(message.id) {
             val workRequest = androidx.work.OneTimeWorkRequestBuilder<com.visentastudio.fichat.data.worker.SelfDestructWorker>()
@@ -481,6 +510,7 @@ private fun CurrentUserMessageItem(
             onCopy = { copyToClipboard(context, message.content, commonStrings.messageCopied) },
             onPrivateMessage = {},
             onQuickReact = onQuickReact?.let { cb -> { emoji -> cb(message, emoji) } },
+            selectedEmoji = myReactionEmoji,
             onDeleteClick = { showDeleteDialog = true }
         )
     }
@@ -677,6 +707,122 @@ private fun CurrentUserMessageItem(
                             style = FiTypography.bodyLarge,
                             color = FiTextOnPrimary
                         )
+                    }
+                }
+            }
+            if (message.reactions.isNotEmpty()) {
+                MessageReactionsRow(
+                    reactions = message.reactions,
+                    myReactionEmoji = myReactionEmoji,
+                    alignEnd = true,
+                    onToggleReaction = onQuickReact?.let { cb -> { emoji -> cb(message, emoji) } }
+                )
+            }
+        }
+    }
+}
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun MessageReactionsRow(
+    reactions: Map<String, String>,
+    myReactionEmoji: String?,
+    alignEnd: Boolean,
+    onToggleReaction: ((String) -> Unit)?
+) {
+    val context = LocalContext.current
+    val grouped = remember(reactions) {
+        reactions.values
+            .filter { it.isNotBlank() }
+            .groupingBy { it }
+            .eachCount()
+            .entries
+            .sortedByDescending { it.value }
+    }
+    if (grouped.isEmpty()) return
+
+    androidx.compose.foundation.layout.FlowRow(
+        modifier = Modifier
+            .widthIn(max = 250.dp)
+            .padding(top = 4.dp)
+            .animateContentSize(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioLowBouncy,
+                    stiffness = Spring.StiffnessMedium
+                )
+            ),
+        horizontalArrangement = if (alignEnd) Arrangement.spacedBy(4.dp, Alignment.End) else Arrangement.spacedBy(4.dp, Alignment.Start),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        grouped.forEach { (emoji, count) ->
+            androidx.compose.runtime.key(emoji) {
+                val isMine = myReactionEmoji == emoji
+                val pillShape = RoundedCornerShape(14.dp)
+                val popScale = remember { Animatable(0.72f) }
+                LaunchedEffect(Unit) {
+                    popScale.animateTo(
+                        targetValue = 1f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessMedium
+                        )
+                    )
+                }
+                val bgColor by animateColorAsState(
+                    targetValue = if (isMine) IosSystemBlue.copy(alpha = 0.14f) else FiSurface,
+                    animationSpec = tween(180),
+                    label = "reactionBg"
+                )
+                val strokeColor by animateColorAsState(
+                    targetValue = if (isMine) IosSystemBlue.copy(alpha = 0.55f) else FiBorder,
+                    animationSpec = tween(180),
+                    label = "reactionBorder"
+                )
+                val countColor by animateColorAsState(
+                    targetValue = if (isMine) IosSystemBlue else FiSecondaryText,
+                    animationSpec = tween(180),
+                    label = "reactionCountColor"
+                )
+                Surface(
+                    shape = pillShape,
+                    color = bgColor,
+                    border = androidx.compose.foundation.BorderStroke(
+                        width = if (isMine) 1.dp else 0.6.dp,
+                        color = strokeColor
+                    ),
+                    shadowElevation = 1.dp,
+                    modifier = Modifier
+                        .graphicsLayer {
+                            scaleX = popScale.value
+                            scaleY = popScale.value
+                        }
+                        .clip(pillShape)
+                        .bounceClick(
+                            scaleDown = 0.88f,
+                            enableHaptics = true,
+                            showRipple = true,
+                            enabled = onToggleReaction != null
+                        ) {
+                            onToggleReaction?.invoke(emoji)
+                        }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text(
+                            text = emoji,
+                            fontSize = 14.sp
+                        )
+                        if (count > 1) {
+                            AnimatedStatusText(
+                                text = count.toString(),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = countColor
+                            )
+                        }
                     }
                 }
             }

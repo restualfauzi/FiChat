@@ -68,6 +68,19 @@ class MapsViewModel(
     private val _userLocation = MutableStateFlow<GeoPoint?>(null)
     val userLocation: StateFlow<GeoPoint?> = _userLocation.asStateFlow()
 
+    private val _pendingFocusPoint = MutableStateFlow<GeoPoint?>(null)
+    val pendingFocusPoint: StateFlow<GeoPoint?> = _pendingFocusPoint.asStateFlow()
+
+    fun focusOnCoordinate(lat: Double, lon: Double) {
+        if (lat != 0.0 || lon != 0.0) {
+            _pendingFocusPoint.value = GeoPoint(lat, lon)
+        }
+    }
+
+    fun consumePendingFocusPoint() {
+        _pendingFocusPoint.value = null
+    }
+
     fun updateUserLocation(lat: Double, lng: Double) {
         _userLocation.value = GeoPoint(lat, lng)
         viewModelScope.launch {

@@ -895,20 +895,18 @@ private fun IosAttachmentSheet(
                         }
                     )
 
-                    if (!isCloud) {
-                        HorizontalDivider(color = FiBorder.copy(alpha = 0.6f), thickness = 0.5.dp)
-                        AttachmentSheetRow(
-                            icon = Icons.Default.LocalFireDepartment,
-                            iconTint = Color(0xFFFF3B30),
-                            label = if (isSelfDestructActive) strings.turnOffSecretMessage else strings.secretMessageAutoDelete,
-                            labelColor = Color(0xFFFF3B30),
-                            locked = !isPremium,
-                            onClick = {
-                                onDismissRequest()
-                                onToggleSelfDestruct()
-                            }
-                        )
-                    }
+                    HorizontalDivider(color = FiBorder.copy(alpha = 0.6f), thickness = 0.5.dp)
+                    AttachmentSheetRow(
+                        icon = Icons.Default.LocalFireDepartment,
+                        iconTint = Color(0xFFFF3B30),
+                        label = if (isSelfDestructActive) strings.turnOffSecretMessage else strings.secretMessageAutoDelete,
+                        labelColor = Color(0xFFFF3B30),
+                        locked = !isPremium,
+                        onClick = {
+                            onDismissRequest()
+                            onToggleSelfDestruct()
+                        }
+                    )
                 }
             }
 

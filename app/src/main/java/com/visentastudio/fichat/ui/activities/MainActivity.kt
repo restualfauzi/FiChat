@@ -190,6 +190,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
+        super.onCreate(savedInstanceState)
         enableEdgeToEdge(
             statusBarStyle = androidx.activity.SystemBarStyle.auto(
                 android.graphics.Color.TRANSPARENT,
@@ -200,12 +201,12 @@ class MainActivity : FragmentActivity() {
                 android.graphics.Color.TRANSPARENT
             )
         )
-        super.onCreate(savedInstanceState)
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
 
         com.visentastudio.fichat.data.security.CryptoManager.init(applicationContext)
         val db = FiChatDatabase.getInstance(applicationContext)
         val userPreferences = UserPreferencesRepository(applicationContext)
-        val bluetoothMeshManager = BluetoothMeshManager(applicationContext)
+        val bluetoothMeshManager = BluetoothMeshManager.getInstance(applicationContext)
         val cloudRepository = com.visentastudio.fichat.data.repository.CloudRepository()
         _cloudRepository = cloudRepository
         val loraHardwareManager = com.visentastudio.fichat.data.hardware.LoraHardwareManager(applicationContext)
@@ -255,6 +256,23 @@ class MainActivity : FragmentActivity() {
                 "DARK", "AMOLED", "TACTICAL_OLIVE", "SLATE_NIGHT" -> true
                 "SYSTEM" -> androidx.compose.foundation.isSystemInDarkTheme()
                 else -> false
+            }
+
+            androidx.compose.runtime.DisposableEffect(isDarkTheme) {
+                val barStyle = if (isDarkTheme) {
+                    androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                } else {
+                    androidx.activity.SystemBarStyle.light(
+                        android.graphics.Color.TRANSPARENT,
+                        android.graphics.Color.TRANSPARENT
+                    )
+                }
+                enableEdgeToEdge(
+                    statusBarStyle = barStyle,
+                    navigationBarStyle = barStyle
+                )
+                androidx.core.view.ViewCompat.requestApplyInsets(window.decorView)
+                onDispose {}
             }
 
             val isAppLockEnabled by profileViewModel.isAppLockEnabled.collectAsState()
@@ -405,6 +423,7 @@ class MainActivity : FragmentActivity() {
         // Start MeshService only after the Activity is actively resumed so cold-start
         // work cannot trip Android's 5-second startForeground() deadline.
         window.decorView.post {
+            androidx.core.view.ViewCompat.requestApplyInsets(window.decorView)
             if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
                 com.visentastudio.fichat.service.MeshService.startService(applicationContext)
                 _mainViewModel?.startMeshService()

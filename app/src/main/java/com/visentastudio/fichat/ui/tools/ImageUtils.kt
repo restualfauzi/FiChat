@@ -305,6 +305,66 @@ object ImageUtils {
         }
     }
 
+    /**
+     * Center-crops and compresses a user-selected image into a compact 192x192 JPEG data URI
+     * (<= 18 KB raw) suitable for local offline profile storage and Firebase RTDB sync.
+     */
+    fun uriToAvatarDataUri(
+        context: Context,
+        uri: Uri,
+        targetSize: Int = 192,
+        maxRawBytes: Int = 18 * 1024
+    ): String? {
+        return try {
+            val boundsOptions = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, boundsOptions)
+            } ?: return null
+
+            var sampleSize = 1
+            while ((boundsOptions.outWidth / sampleSize) > targetSize * 2 &&
+                (boundsOptions.outHeight / sampleSize) > targetSize * 2
+            ) {
+                sampleSize *= 2
+            }
+
+            val decodeOptions = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+            val decoded = context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, decodeOptions)
+            } ?: return null
+
+            val side = minOf(decoded.width, decoded.height).coerceAtLeast(1)
+            val startX = ((decoded.width - side) / 2).coerceAtLeast(0)
+            val startY = ((decoded.height - side) / 2).coerceAtLeast(0)
+            val cropped = Bitmap.createBitmap(decoded, startX, startY, side, side)
+            if (cropped !== decoded) decoded.recycle()
+
+            val scaled = if (side != targetSize) {
+                Bitmap.createScaledBitmap(cropped, targetSize, targetSize, true).also {
+                    if (it !== cropped) cropped.recycle()
+                }
+            } else {
+                cropped
+            }
+
+            var quality = 78
+            var output = ByteArrayOutputStream()
+            scaled.compress(Bitmap.CompressFormat.JPEG, quality, output)
+            while (output.size() > maxRawBytes && quality > 28) {
+                quality -= 10
+                output = ByteArrayOutputStream()
+                scaled.compress(Bitmap.CompressFormat.JPEG, quality, output)
+            }
+            val bytes = output.toByteArray()
+            scaled.recycle()
+
+            if (bytes.isEmpty()) null else "data:image/jpeg;base64,${Base64.encodeToString(bytes, Base64.NO_WRAP)}"
+        } catch (e: Throwable) {
+            e.printStackTrace()
+            null
+        }
+    }
+
     private fun scaleBitmap(bitmap: Bitmap, maxDimension: Int): Bitmap {
         val width = bitmap.width
         val height = bitmap.height

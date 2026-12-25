@@ -217,16 +217,33 @@ class ProfileViewModel(
     }
 
 
-    fun updateProfileWithCheck(name: String, username: String, onResult: (Boolean, String?) -> Unit) {
+    fun updateProfileWithCheck(
+        name: String,
+        username: String,
+        photoUrl: String? = null,
+        onResult: (Boolean, String?) -> Unit
+    ) {
         val cleanUsername = username.replace("@", "").trim()
         if (name.isBlank() || cleanUsername.isBlank()) {
             onResult(false, "Name and username cannot be empty.")
             return
         }
+        if (cleanUsername.length < 3 || !cleanUsername.matches(Regex("^[a-zA-Z0-9._-]+$"))) {
+            onResult(false, "Username must be at least 3 characters (letters, numbers, ., _, -).")
+            return
+        }
 
         viewModelScope.launch {
-            val formattedUsername = if (username.startsWith("@")) username.trim() else "@$cleanUsername"
-            repository.updateUserProfile(name.trim(), formattedUsername)
+            val formattedUsername = "@$cleanUsername"
+            val currentUsername = userProfile.value.username.trim().removePrefix("@")
+            if (!cleanUsername.equals(currentUsername, ignoreCase = true)) {
+                val isAvailable = repository.checkUsernameAvailable(formattedUsername)
+                if (!isAvailable) {
+                    onResult(false, "Username $formattedUsername is already taken.")
+                    return@launch
+                }
+            }
+            repository.updateUserProfile(name.trim(), formattedUsername, photoUrl = photoUrl)
             onResult(true, null)
         }
     }

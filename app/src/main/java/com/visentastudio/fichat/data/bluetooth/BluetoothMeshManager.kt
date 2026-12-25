@@ -42,6 +42,27 @@ import java.util.zip.GZIPOutputStream
 
 class BluetoothMeshManager(private val context: Context) {
 
+    companion object {
+        @Volatile
+        private var sharedInstance: BluetoothMeshManager? = null
+
+        fun getInstance(context: Context): BluetoothMeshManager {
+            return sharedInstance ?: synchronized(this) {
+                sharedInstance ?: BluetoothMeshManager(context.applicationContext).also {
+                    sharedInstance = it
+                }
+            }
+        }
+
+        fun getExistingInstance(): BluetoothMeshManager? = sharedInstance
+    }
+
+    init {
+        if (sharedInstance == null) {
+            sharedInstance = this
+        }
+    }
+
     private data class IncomingBinaryTransfer(
         val total: Int,
         val chunks: ConcurrentHashMap<Int, ByteArray> = ConcurrentHashMap(),
@@ -670,6 +691,8 @@ class BluetoothMeshManager(private val context: Context) {
                     message.type == MessageType.IMAGE_FILE &&
                     !message.content.startsWith("FILE:") &&
                     !message.content.startsWith("PREVIEW:") &&
+                    !message.content.startsWith("E2E1:") &&
+                    !message.content.startsWith("E2E2:") &&
                     message.content.length > 3000
                 if (isOfflinePhoto) {
                     val previewBase64 = com.visentastudio.fichat.ui.tools.ImageUtils.createBlurredPreviewBase64(message.content)
@@ -738,7 +761,12 @@ class BluetoothMeshManager(private val context: Context) {
             if (!message.replyToId.isNullOrBlank()) put("rid", message.replyToId)
             if (!message.replyToSenderName.isNullOrBlank()) put("rsname", message.replyToSenderName)
             if (!message.replyToContent.isNullOrBlank()) put("rcnt", message.replyToContent)
-            if (!message.senderPhotoUrl.isNullOrBlank()) put("sphoto", message.senderPhotoUrl)
+            if (!message.senderPhotoUrl.isNullOrBlank() &&
+                !message.senderPhotoUrl.startsWith("data:") &&
+                message.senderPhotoUrl.length <= 512
+            ) {
+                put("sphoto", message.senderPhotoUrl)
+            }
             if (message.isSelfDestruct) put("sd", true)
         }.toString()
         return json.toByteArray(Charsets.UTF_8)

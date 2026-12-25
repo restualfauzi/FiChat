@@ -104,12 +104,13 @@ fun SelectedMapItemDialog(
     val ms = LocalMapExtraStrings.current
 
     Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(22.dp),
-            color = FiSurface,
-            border = BorderStroke(0.8.dp, FiBorder),
-            modifier = Modifier.fillMaxWidth()
-        ) {
+        com.visentastudio.fichat.ui.components.SpringDialogContainer {
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = FiSurface,
+                border = BorderStroke(0.8.dp, FiBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
             Column(modifier = Modifier.padding(18.dp)) {
                 when (item) {
                     is SelectedMapItem.UserNode -> {
@@ -343,6 +344,7 @@ fun SelectedMapItemDialog(
                 }
             }
         }
+        }
     }
 }
 
@@ -454,12 +456,13 @@ fun WaypointsListDialog(
     val ms = LocalMapExtraStrings.current
 
     Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(22.dp),
-            color = FiSurface,
-            border = BorderStroke(0.8.dp, FiBorder),
-            modifier = Modifier.fillMaxWidth()
-        ) {
+        com.visentastudio.fichat.ui.components.SpringDialogContainer {
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = FiSurface,
+                border = BorderStroke(0.8.dp, FiBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
             Column(modifier = Modifier.padding(18.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -546,6 +549,7 @@ fun WaypointsListDialog(
                     Text(ms.addWaypointTitle)
                 }
             }
+        }
         }
     }
 }

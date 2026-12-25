@@ -171,7 +171,21 @@ class PrivateChatViewModel(
         if (result is com.visentastudio.fichat.data.media.VoiceNoteStopResult.Success) {
             val base64Audio = result.base64Audio
             viewModelScope.launch {
-                val sentMsg = repository.sendVoiceNote(base64Audio, replyToMessage, recipientId = contactId)
+                val contact = repository.getContact(contactId)
+                if (contact?.isBlocked == true) return@launch
+
+                val publicKey = contact?.publicKey
+                val finalAudioPayload = if (!publicKey.isNullOrBlank()) {
+                    try {
+                        cryptoManager.encryptMessage(base64Audio, publicKey)
+                    } catch (_: Exception) {
+                        base64Audio
+                    }
+                } else {
+                    base64Audio
+                }
+
+                val sentMsg = repository.sendVoiceNote(finalAudioPayload, replyToMessage, recipientId = contactId)
 
                 // Send via Cloud RTDB only for remote (non-Mesh) Pro users; offline Mesh stays strictly local/Bluetooth
                 val isMeshConnected = isPartnerConnectedOnMesh()
@@ -185,7 +199,7 @@ class PrivateChatViewModel(
                         senderId = user.id,
                         senderName = user.name,
                         recipientId = contactId,
-                        content = base64Audio,
+                        content = finalAudioPayload,
                         timestamp = sentMsg.timestamp,
                         type = MessageType.AUDIO_VOICE_NOTE,
                         replyToId = replyToMessage?.id,
@@ -280,13 +294,26 @@ class PrivateChatViewModel(
         } ?: repository.getContact(contactId)
         val publicKey = matchedContact?.publicKey.orEmpty()
         list.map { msg ->
-            if (msg.type == MessageType.PRIVATE_ENCRYPTED) {
-                val decryptedContent = try {
-                    cryptoManager.decryptMessage(msg.content, publicKey)
-                } catch (_: Exception) {
+            val supportsE2eePayload = msg.type == MessageType.PRIVATE_ENCRYPTED ||
+                msg.type == MessageType.IMAGE_FILE ||
+                msg.type == MessageType.FILE_ATTACHMENT ||
+                msg.type == MessageType.AUDIO_VOICE_NOTE
+            val shouldDecryptContent = msg.type == MessageType.PRIVATE_ENCRYPTED ||
+                (supportsE2eePayload && cryptoManager.isEncryptedPayload(msg.content))
+            val shouldDecryptReply = !msg.replyToContent.isNullOrBlank() &&
+                (msg.type == MessageType.PRIVATE_ENCRYPTED || cryptoManager.isEncryptedPayload(msg.replyToContent))
+
+            if (shouldDecryptContent || shouldDecryptReply) {
+                val decryptedContent = if (shouldDecryptContent) {
+                    try {
+                        cryptoManager.decryptMessage(msg.content, publicKey)
+                    } catch (_: Exception) {
+                        msg.content
+                    }
+                } else {
                     msg.content
                 }
-                val decryptedReplyContent = if (!msg.replyToContent.isNullOrBlank()) {
+                val decryptedReplyContent = if (shouldDecryptReply && !msg.replyToContent.isNullOrBlank()) {
                     try {
                         cryptoManager.decryptMessage(msg.replyToContent, publicKey)
                     } catch (_: Exception) {
@@ -305,7 +332,11 @@ class PrivateChatViewModel(
     val encryptedMessageIds: StateFlow<Set<String>> = repository.getPrivateMessagesFlow(contactId)
         .map { list ->
             list.filter { msg ->
-                msg.type == MessageType.PRIVATE_ENCRYPTED && cryptoManager.isEncryptedPayload(msg.content)
+                (msg.type == MessageType.PRIVATE_ENCRYPTED ||
+                    msg.type == MessageType.IMAGE_FILE ||
+                    msg.type == MessageType.FILE_ATTACHMENT ||
+                    msg.type == MessageType.AUDIO_VOICE_NOTE) &&
+                    cryptoManager.isEncryptedPayload(msg.content)
             }.map { it.id }.toSet()
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
@@ -351,6 +382,19 @@ class PrivateChatViewModel(
     fun declineFriendRequest() {
         viewModelScope.launch {
             repository.declineFriendRequest(contactId)
+        }
+    }
+
+    fun reactToMessage(targetMessage: MeshMessage, emoji: String) {
+        if (targetMessage.id.isBlank() || emoji.isBlank()) return
+        viewModelScope.launch {
+            repository.toggleMessageReaction(
+                targetMessageId = targetMessage.id,
+                emoji = emoji,
+                recipientId = contactId,
+                isCloud = false,
+                currentReactions = targetMessage.reactions
+            )
         }
     }
 
@@ -437,7 +481,7 @@ class PrivateChatViewModel(
     fun sendImageMessage(base64Image: String) {
         if (base64Image.isBlank()) return
         viewModelScope.launch {
-            val contact = repository.getContact(contactId)
+            var contact = repository.getContact(contactId)
             if (contact?.isBlocked == true) return@launch
 
             val resolvedName = if (contactName.isNotBlank() && !contactName.startsWith("User ") && !contactName.startsWith("User_")) {
@@ -455,10 +499,22 @@ class PrivateChatViewModel(
                     isOutgoingRequest = false
                 )
                 repository.saveContact(newContact)
+                contact = newContact
+            }
+
+            val publicKey = contact.publicKey
+            val finalMediaPayload = if (!publicKey.isNullOrBlank()) {
+                try {
+                    cryptoManager.encryptMessage(base64Image, publicKey)
+                } catch (_: Exception) {
+                    base64Image
+                }
+            } else {
+                base64Image
             }
 
             val sentMsg = repository.sendMessage(
-                content = base64Image,
+                content = finalMediaPayload,
                 type = MessageType.IMAGE_FILE,
                 recipientId = contactId
             )
@@ -475,7 +531,7 @@ class PrivateChatViewModel(
                     senderId = user.id,
                     senderName = user.name,
                     recipientId = contactId,
-                    content = base64Image,
+                    content = finalMediaPayload,
                     timestamp = sentMsg.timestamp,
                     type = MessageType.IMAGE_FILE,
                     isCloud = true,

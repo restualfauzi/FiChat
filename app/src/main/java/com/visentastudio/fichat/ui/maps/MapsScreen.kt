@@ -7,11 +7,16 @@ import android.os.BatteryManager
 import android.os.Looper
 import android.util.Log
 import android.widget.Toast
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import com.visentastudio.fichat.ui.components.AnimatedStatusText
+import com.visentastudio.fichat.ui.components.bounceClick
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,6 +44,7 @@ import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.ShareLocation
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Warning
@@ -149,6 +155,9 @@ fun MapsScreen(
     val currentAuthUid by viewModel.currentAuthUid.collectAsState()
 
     val offlineStore = remember(context) { MapOfflineStore(context) }
+    val proStore = remember(context) { com.visentastudio.fichat.data.pro.ProFeaturesStore(context) }
+    val gpxRoutes by proStore.gpxRoutesFlow.collectAsState()
+    val pendingFocusPoint by viewModel.pendingFocusPoint.collectAsState()
     var waypoints by remember { mutableStateOf(offlineStore.loadWaypoints()) }
     var trackPoints by remember { mutableStateOf(offlineStore.loadTrackPoints()) }
     var isRecordingTrack by remember { mutableStateOf(offlineStore.loadIsRecordingTrack()) }
@@ -162,6 +171,15 @@ fun MapsScreen(
     var showSosConfirmDialog by remember { mutableStateOf(false) }
     var hasCenteredInitially by remember { mutableStateOf(false) }
     var mapViewRef by remember { mutableStateOf<MapView?>(null) }
+
+    LaunchedEffect(pendingFocusPoint, mapViewRef) {
+        val target = pendingFocusPoint ?: return@LaunchedEffect
+        val mv = mapViewRef ?: return@LaunchedEffect
+        hasCenteredInitially = true
+        activeFilter = MapFilterLayer.ALL
+        mv.controller.animateTo(target, 16.5, 900L)
+        viewModel.consumePendingFocusPoint()
+    }
 
     val activeCenter = userLocation ?: DEFAULT_CENTER
 
@@ -418,6 +436,57 @@ fun MapsScreen(
                     mapView.overlays.add(trackLine)
                 }
 
+                // Saved & imported GPX routes from Tools -> GPX Route Manager
+                if (gpxRoutes.isNotEmpty() && (activeFilter == MapFilterLayer.ALL || activeFilter == MapFilterLayer.WAYPOINT)) {
+                    val routeColors = listOf(
+                        android.graphics.Color.rgb(13, 148, 136),  // Teal
+                        android.graphics.Color.rgb(124, 58, 237),  // Violet
+                        android.graphics.Color.rgb(37, 99, 235),   // Cobalt
+                        android.graphics.Color.rgb(219, 39, 119)   // Rose
+                    )
+                    gpxRoutes.forEachIndexed { idx, route ->
+                        val validGeoPoints = route.points
+                            .filter { (lat, lon) -> lat != 0.0 || lon != 0.0 }
+                            .map { (lat, lon) -> GeoPoint(lat, lon) }
+                        if (validGeoPoints.isEmpty()) return@forEachIndexed
+                        val routeColor = routeColors[idx % routeColors.size]
+                        if (validGeoPoints.size >= 2) {
+                            val gpxLine = Polyline(mapView).apply {
+                                setPoints(validGeoPoints)
+                                outlinePaint.color = routeColor
+                                outlinePaint.strokeWidth = 8f
+                            }
+                            mapView.overlays.add(gpxLine)
+                        }
+                        val startPt = validGeoPoints.first()
+                        val startMarker = Marker(mapView).apply {
+                            position = startPt
+                            icon = createCustomMapMarkerBitmap(
+                                context = context,
+                                name = route.name,
+                                distanceText = "GPX • ${validGeoPoints.size} pts",
+                                primaryColor = routeColor,
+                                badgeGlyph = "G"
+                            )
+                            setAnchor(0.12f, 0.5f)
+                            infoWindow = null
+                            setOnMarkerClickListener { _, _ ->
+                                if (validGeoPoints.size >= 2) {
+                                    runCatching {
+                                        mapView.zoomToBoundingBox(BoundingBox.fromGeoPoints(validGeoPoints), true, 120)
+                                    }.onFailure {
+                                        mapView.controller.animateTo(startPt)
+                                    }
+                                } else {
+                                    mapView.controller.animateTo(startPt, 16.0, 600L)
+                                }
+                                true
+                            }
+                        }
+                        mapView.overlays.add(startMarker)
+                    }
+                }
+
                 // Current user marker (respects privacy toggle)
                 if (showOnMapEnabled) {
                     val userMarker = Marker(mapView).apply {
@@ -663,6 +732,11 @@ fun MapsScreen(
                             }
                             waypoints.forEach { add(GeoPoint(it.latitude, it.longitude)) }
                             sosPins.forEach { add(GeoPoint(it.latitude, it.longitude)) }
+                            gpxRoutes.forEach { route ->
+                                route.points.forEach { (lat, lon) ->
+                                    if (lat != 0.0 || lon != 0.0) add(GeoPoint(lat, lon))
+                                }
+                            }
                         }
                         if (pts.isNotEmpty() && mapViewRef != null) {
                             runCatching {
@@ -771,6 +845,7 @@ fun MapsScreen(
                 .clip(RoundedCornerShape(20.dp))
                 .background(FiSurface.copy(alpha = 0.96f))
                 .border(0.5.dp, FiBorder, RoundedCornerShape(20.dp))
+                .animateContentSize()
                 .padding(horizontal = 14.dp, vertical = 12.dp)
                 .align(Alignment.BottomCenter)
         ) {
@@ -813,19 +888,43 @@ fun MapsScreen(
                         } else {
                             "${connectedDevices.size} ${strings.mapActiveDevicesCount}"
                         }
-                        Text(
+                        AnimatedStatusText(
                             text = statusSub,
-                            style = FiTypography.bodySmall,
                             color = if (isRecordingTrack) Color(0xFFEA580C) else FiSecondaryText,
-                            fontSize = 11.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            fontSize = 11.sp
                         )
                     }
                 }
 
                 // Breadcrumb Track Controls
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    if (trackPoints.size >= 2) {
+                        IconButton(
+                            onClick = {
+                                val stamp = java.text.SimpleDateFormat("dd MMM HH:mm", Locale.getDefault()).format(java.util.Date())
+                                val gpxRoute = com.visentastudio.fichat.data.pro.SavedGpxRoute(
+                                    name = "Track $stamp",
+                                    pointCount = trackPoints.size,
+                                    points = trackPoints.map { it.latitude to it.longitude }
+                                )
+                                val existing = proStore.loadGpxRoutes()
+                                proStore.saveGpxRoutes(listOf(gpxRoute) + existing)
+                                Toast.makeText(
+                                    context,
+                                    "GPX saved (${trackPoints.size} pts)",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                                com.visentastudio.fichat.data.pro.ProFeaturesStore.shareGpxFile(
+                                    context = context,
+                                    routeName = gpxRoute.name,
+                                    xmlContent = com.visentastudio.fichat.data.pro.ProFeaturesStore.buildGpxXml(gpxRoute)
+                                )
+                            },
+                            modifier = Modifier.testTag("map_track_export_gpx")
+                        ) {
+                            Icon(Icons.Rounded.Route, contentDescription = "Save & Export GPX", tint = IosSystemBlue, modifier = Modifier.size(18.dp))
+                        }
+                    }
                     if (trackPoints.isNotEmpty()) {
                         IconButton(
                             onClick = {
@@ -1021,22 +1120,37 @@ private fun MapLayerPill(
     tag: String,
     onClick: () -> Unit
 ) {
+    val pillBg by animateColorAsState(
+        targetValue = if (selected) accent else FiSurface.copy(alpha = 0.94f),
+        animationSpec = tween(180),
+        label = "mapLayerPillBg"
+    )
+    val pillBorder by animateColorAsState(
+        targetValue = if (selected) accent else FiBorder,
+        animationSpec = tween(180),
+        label = "mapLayerPillBorder"
+    )
+    val pillText by animateColorAsState(
+        targetValue = if (selected) Color.White else FiPrimary,
+        animationSpec = tween(180),
+        label = "mapLayerPillText"
+    )
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = if (selected) accent else FiSurface.copy(alpha = 0.94f),
-        border = BorderStroke(0.6.dp, if (selected) accent else FiBorder),
+        color = pillBg,
+        border = BorderStroke(0.6.dp, pillBorder),
         modifier = Modifier
             .minimumInteractiveComponentSize()
             .shadow(4.dp, RoundedCornerShape(16.dp))
             .clip(RoundedCornerShape(16.dp))
-            .clickable { onClick() }
+            .bounceClick(scaleDown = 0.94f, enableHaptics = true, showRipple = true) { onClick() }
             .testTag(tag)
     ) {
         Text(
             text = label,
             fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
-            color = if (selected) Color.White else FiPrimary,
+            color = pillText,
             maxLines = 1,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
         )
@@ -1056,7 +1170,7 @@ private fun MapQuickAction(
         modifier = modifier
             .minimumInteractiveComponentSize()
             .clip(RoundedCornerShape(12.dp))
-            .clickable { onClick() }
+            .bounceClick(scaleDown = 0.94f, enableHaptics = true, showRipple = true) { onClick() }
             .padding(vertical = 6.dp, horizontal = 2.dp)
             .testTag(tag),
         horizontalAlignment = Alignment.CenterHorizontally,

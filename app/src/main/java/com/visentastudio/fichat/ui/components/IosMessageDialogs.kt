@@ -78,6 +78,7 @@ fun IosMessageContextMenu(
     onCopy: () -> Unit,
     onPrivateMessage: () -> Unit = {},
     onQuickReact: ((String) -> Unit)? = null,
+    selectedEmoji: String? = null,
     onDeleteClick: () -> Unit
 ) {
     val strings = LocalAppStrings.current
@@ -136,10 +137,14 @@ fun IosMessageContextMenu(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             quickEmojis.forEach { emoji ->
+                                val isSelected = selectedEmoji == emoji
                                 Box(
                                     modifier = Modifier
                                         .minimumInteractiveComponentSize()
                                         .clip(CircleShape)
+                                        .background(
+                                            if (isSelected) IosBlue.copy(alpha = 0.16f) else Color.Transparent
+                                        )
                                         .bounceClick(scaleDown = 0.82f, enableHaptics = false) {
                                             com.visentastudio.fichat.ui.tools.HapticFeedbackHelper.performTick(context)
                                             onDismissRequest()

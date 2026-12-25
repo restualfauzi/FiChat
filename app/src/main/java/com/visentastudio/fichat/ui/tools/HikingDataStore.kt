@@ -81,7 +81,8 @@ fun calculateHikePlan(
 }
 
 class HikingDataStore(context: Context) {
-    private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     init {
         ensureCheckInInitialized(prefs)
@@ -174,6 +175,11 @@ class HikingDataStore(context: Context) {
     fun loadCheckInTargetEpochMs(): Long = prefs.getLong(KEY_CHECKIN_TARGET, 0L)
     fun loadCheckInIntervalMinutes(): Int = prefs.getInt(KEY_CHECKIN_INTERVAL, 60)
     fun loadCheckInAutoSos(): Boolean = prefs.getBoolean(KEY_CHECKIN_AUTO_SOS, true)
+    fun getLastFiredCheckInTarget(): Long = prefs.getLong(KEY_CHECKIN_LAST_FIRED, 0L)
+
+    fun markCheckInFired(targetEpochMs: Long) {
+        prefs.edit().putLong(KEY_CHECKIN_LAST_FIRED, targetEpochMs).apply()
+    }
 
     fun saveCheckInState(targetEpochMs: Long, intervalMinutes: Int, autoSos: Boolean) {
         prefs.edit()
@@ -182,11 +188,13 @@ class HikingDataStore(context: Context) {
             .putBoolean(KEY_CHECKIN_AUTO_SOS, autoSos)
             .apply()
         _checkInStateFlow.value = CheckInState(targetEpochMs, intervalMinutes, autoSos)
+        com.visentastudio.fichat.data.worker.BackgroundSafetyScheduler.syncCheckInWork(appContext, targetEpochMs)
     }
 
     fun clearAll() {
         prefs.edit().clear().apply()
         _checkInStateFlow.value = CheckInState()
+        com.visentastudio.fichat.data.worker.BackgroundSafetyScheduler.cancelCheckInWork(appContext)
     }
 
     private companion object {
@@ -196,6 +204,7 @@ class HikingDataStore(context: Context) {
         const val KEY_CHECKIN_TARGET = "checkin_target_ms"
         const val KEY_CHECKIN_INTERVAL = "checkin_interval_min"
         const val KEY_CHECKIN_AUTO_SOS = "checkin_auto_sos"
+        const val KEY_CHECKIN_LAST_FIRED = "checkin_last_fired_ms"
 
         @Volatile
         private var checkInInitialized = false

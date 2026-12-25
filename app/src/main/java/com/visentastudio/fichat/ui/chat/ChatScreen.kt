@@ -12,9 +12,14 @@ import com.visentastudio.fichat.data.local.entity.ContactEntity
 import com.visentastudio.fichat.data.security.CryptoManager
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.draw.scale
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -40,6 +45,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imeNestedScroll
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.union
@@ -53,7 +59,11 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import com.visentastudio.fichat.ui.components.AnimatedStatusText
 import com.visentastudio.fichat.ui.components.ChatDateHeaderItem
+import com.visentastudio.fichat.ui.components.ChatScrollToBottomFab
+import com.visentastudio.fichat.ui.components.ScrollReactiveHeaderDivider
+import com.visentastudio.fichat.ui.components.bounceClick
 import com.visentastudio.fichat.ui.components.formatDateHeader
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -508,7 +518,10 @@ fun ChatScreen(
                 lastMessageSeen = lastMessageSeen,
                 typingText = typingText,
                 hasE2eeKey = !contact?.publicKey.isNullOrBlank(),
-                isLastMessageEncrypted = rawLastMsg?.type == MessageType.PRIVATE_ENCRYPTED &&
+                isLastMessageEncrypted = (rawLastMsg?.type == MessageType.PRIVATE_ENCRYPTED ||
+                    rawLastMsg?.type == MessageType.IMAGE_FILE ||
+                    rawLastMsg?.type == MessageType.FILE_ATTACHMENT ||
+                    rawLastMsg?.type == MessageType.AUDIO_VOICE_NOTE) &&
                     cryptoManager.isEncryptedPayload(rawLastMsg.content)
             )
         }.sortedWith(
@@ -582,9 +595,8 @@ fun ChatScreen(
                     color = FiPrimary,
                     letterSpacing = (-0.5).sp
                 )
-                Text(
+                AnimatedStatusText(
                     text = if (activeConnectedDevices.isNotEmpty()) "${activeConnectedDevices.size} ${strings.activeConnected}" else strings.mapNearbyNetwork,
-                    style = FiTypography.bodySmall,
                     color = FiSecondaryText,
                     fontSize = 12.sp
                 )
@@ -717,8 +729,22 @@ fun ChatScreen(
             }
         }
 
+        val chatListState = rememberLazyListState()
+        val isChatListScrolled by remember {
+            derivedStateOf {
+                chatListState.firstVisibleItemIndex > 0 || chatListState.firstVisibleItemScrollOffset > 8
+            }
+        }
+        ScrollReactiveHeaderDivider(
+            isScrolled = isChatListScrolled,
+            borderColor = FiBorder
+        )
+
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            state = chatListState,
+            modifier = Modifier
+                .fillMaxSize()
+                .animateContentSize(),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
@@ -748,9 +774,8 @@ fun ChatScreen(
                                 .weight(1f)
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(tabBg)
-                                .clickable {
+                                .bounceClick(scaleDown = 0.96f, enableHaptics = true) {
                                     if (!isSelected) {
-                                        com.visentastudio.fichat.ui.tools.HapticFeedbackHelper.performTick(context)
                                         selectedTabIndex = index
                                     }
                                 }
@@ -1478,13 +1503,34 @@ private fun PrivateConversationRowItem(
         }
     }
 
+    val rowContext = LocalContext.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (isPressed) 0.98f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "conversationRowPressScale"
+    )
+
     Box(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .scale(pressScale)
                 .combinedClickable(
-                    onClick = onClick,
-                    onLongClick = { showMenu = true }
+                    interactionSource = interactionSource,
+                    indication = androidx.compose.material3.ripple(),
+                    onClick = {
+                        com.visentastudio.fichat.ui.tools.HapticFeedbackHelper.performClick(rowContext)
+                        onClick()
+                    },
+                    onLongClick = {
+                        com.visentastudio.fichat.ui.tools.HapticFeedbackHelper.performTick(rowContext)
+                        showMenu = true
+                    }
                 )
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -1797,7 +1843,9 @@ fun PublicChatRoomScreen(
 
     val filteredCloudMessages = remember(cloudMessages) {
         cloudMessages.filter { msg ->
-            msg.type != MessageType.WALKIE_TALKIE && !msg.content.startsWith("PTT_FRAME:")
+            msg.type != MessageType.WALKIE_TALKIE &&
+                !msg.content.startsWith("PTT_FRAME:") &&
+                !msg.content.startsWith("REACTION:")
         }
     }
 
@@ -1820,6 +1868,7 @@ fun PublicChatRoomScreen(
     )
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun GlobalMeshChatRoomContent(
     title: String,
@@ -1911,6 +1960,15 @@ private fun GlobalMeshChatRoomContent(
     val showScrollToBottom by remember {
         derivedStateOf { listState.canScrollForward }
     }
+    var unreadWhileScrolled by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    var lastObservedPublicCount by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    var hasInitialPublicScrolled by remember { mutableStateOf(false) }
+
+    LaunchedEffect(showScrollToBottom) {
+        if (!showScrollToBottom) {
+            unreadWhileScrolled = 0
+        }
+    }
 
     val cloudEmerald = Color(0xFF10B981)
     val cloudAmber = Color(0xFFF59E0B)
@@ -1935,13 +1993,29 @@ private fun GlobalMeshChatRoomContent(
     }
 
     LaunchedEffect(publicMessages.size, isCloud, isCloudSignedIn) {
-        if (publicMessages.isNotEmpty()) {
+        if (publicMessages.isEmpty()) {
+            lastObservedPublicCount = 0
+            unreadWhileScrolled = 0
+            return@LaunchedEffect
+        }
+        val latest = publicMessages.last()
+        val isMine = (userProfileId.isNotBlank() && latest.senderId == userProfileId) ||
+            (!cloudUserId.isNullOrBlank() && latest.senderId == cloudUserId)
+        val addedCount = (publicMessages.size - lastObservedPublicCount).coerceAtLeast(0)
+
+        if (!hasInitialPublicScrolled || !showScrollToBottom || isMine) {
+            hasInitialPublicScrolled = true
+            unreadWhileScrolled = 0
             listState.animateScrollToItem(publicMessages.size - 1)
-            if (isCloud && isCloudSignedIn) {
-                val latestTs = publicMessages.maxOfOrNull { it.timestamp } ?: 0L
-                if (latestTs > 0L) {
-                    viewModel.markPublicChatRead(latestTs)
-                }
+        } else if (addedCount > 0) {
+            unreadWhileScrolled += addedCount
+        }
+        lastObservedPublicCount = publicMessages.size
+
+        if (isCloud && isCloudSignedIn) {
+            val latestTs = publicMessages.maxOfOrNull { it.timestamp } ?: 0L
+            if (latestTs > 0L) {
+                viewModel.markPublicChatRead(latestTs)
             }
         }
     }
@@ -2411,14 +2485,14 @@ private fun GlobalMeshChatRoomContent(
                                     resolveVoiceNoteDurationMs = { msgId, base64Audio -> viewModel.resolveVoiceNoteDurationMs(msgId, base64Audio) },
                                     onReply = { msg -> replyingToMessage = msg },
                                     onQuickReact = { targetMsg, emoji ->
-                                        if (isCloud) {
-                                            if (!isCloudSignedIn) {
-                                                onGoogleSignIn()
-                                            } else {
-                                                viewModel.sendCloudMessage(content = emoji, replyToMessage = targetMsg)
-                                            }
+                                        if (isCloud && !isCloudSignedIn) {
+                                            onGoogleSignIn()
                                         } else {
-                                            viewModel.sendMessage(content = emoji, replyToMessage = targetMsg)
+                                            viewModel.reactToMessage(
+                                                targetMessage = targetMsg,
+                                                emoji = emoji,
+                                                isCloud = isCloud
+                                            )
                                         }
                                     },
                                     onDeleteForMe = { messageId -> viewModel.deleteMessageForMe(messageId, isCloud = isCloud) },
@@ -2434,46 +2508,28 @@ private fun GlobalMeshChatRoomContent(
                             }
                         }
 
-                        // Floating Scroll-to-Bottom Button
-                        androidx.compose.animation.AnimatedVisibility(
+                        // Floating Scroll-to-Bottom Button with bouncing unread badge
+                        ChatScrollToBottomFab(
                             visible = showScrollToBottom,
-                            enter = scaleIn(
-                                initialScale = 0.78f,
-                                animationSpec = spring(
-                                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                                    stiffness = Spring.StiffnessMedium
-                                )
-                            ) + fadeIn(tween(160)),
-                            exit = scaleOut(targetScale = 0.78f, animationSpec = tween(140)) + fadeOut(tween(140)),
+                            unreadCount = unreadWhileScrolled,
+                            contentDescription = cloudStrings.scrollToBottom,
+                            testTagName = "cloud_chat_scroll_bottom_button",
+                            surfaceColor = FiSurface,
+                            borderColor = FiBorder,
+                            iconTint = FiPrimary,
+                            accentColor = if (isCloud) cloudEmerald else IosSystemBlue,
+                            onClick = {
+                                unreadWhileScrolled = 0
+                                coroutineScope.launch {
+                                    if (publicMessages.isNotEmpty()) {
+                                        listState.animateScrollToItem(publicMessages.size - 1)
+                                    }
+                                }
+                            },
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
                                 .padding(end = 14.dp, bottom = 12.dp)
-                        ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = FiSurface,
-                                shadowElevation = 4.dp,
-                                border = BorderStroke(0.5.dp, FiBorder)
-                            ) {
-                                IconButton(
-                                    onClick = {
-                                        com.visentastudio.fichat.ui.tools.HapticFeedbackHelper.performTick(context)
-                                        coroutineScope.launch {
-                                            if (publicMessages.isNotEmpty()) {
-                                                listState.animateScrollToItem(publicMessages.size - 1)
-                                            }
-                                        }
-                                    },
-                                    modifier = Modifier.testTag("cloud_chat_scroll_bottom_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.KeyboardArrowDown,
-                                        contentDescription = cloudStrings.scrollToBottom,
-                                        tint = FiPrimary
-                                    )
-                                }
-                            }
-                        }
+                        )
                     }
                 }
 
@@ -2487,7 +2543,9 @@ private fun GlobalMeshChatRoomContent(
                         modifier = Modifier
                             .fillMaxWidth()
                             .windowInsetsPadding(
-                                WindowInsets.navigationBars.union(WindowInsets.ime)
+                                WindowInsets.navigationBars
+                                    .union(WindowInsets.navigationBarsIgnoringVisibility)
+                                    .union(WindowInsets.ime)
                                     .only(WindowInsetsSides.Bottom)
                             )
                     ) {
@@ -2572,13 +2630,15 @@ private fun GlobalMeshChatRoomContent(
                                     if (!isCloudSignedIn) {
                                         viewModel.sendCloudMessage(
                                             content = text,
-                                            replyToMessage = replyingToMessage
+                                            replyToMessage = replyingToMessage,
+                                            isSelfDestruct = isSelfDestruct
                                         )
                                         onGoogleSignIn()
                                     } else {
                                         viewModel.sendCloudMessage(
                                             content = text,
-                                            replyToMessage = replyingToMessage
+                                            replyToMessage = replyingToMessage,
+                                            isSelfDestruct = isSelfDestruct
                                         )
                                     }
                                 } else {

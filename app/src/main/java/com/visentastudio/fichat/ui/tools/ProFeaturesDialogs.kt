@@ -6,6 +6,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import com.visentastudio.fichat.ui.components.bounceClick
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -119,10 +120,11 @@ fun GpxRoutesDialog(
     }
 
     Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            modifier = Modifier.fillMaxWidth().shadow(20.dp, RoundedCornerShape(22.dp)).clip(RoundedCornerShape(22.dp)),
-            color = FiSurface
-        ) {
+        com.visentastudio.fichat.ui.components.SpringDialogContainer {
+            Surface(
+                modifier = Modifier.fillMaxWidth().shadow(20.dp, RoundedCornerShape(22.dp)).clip(RoundedCornerShape(22.dp)),
+                color = FiSurface
+            ) {
             Column(modifier = Modifier.padding(18.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -166,6 +168,39 @@ fun GpxRoutesDialog(
                         modifier = Modifier.height(52.dp).testTag("gpx_save_pin_button")
                     ) {
                         Icon(Icons.Rounded.AddLocationAlt, contentDescription = ps.gpxSaveCurrentButton)
+                    }
+                }
+
+                val recordedTrack = remember(context) {
+                    com.visentastudio.fichat.ui.maps.MapOfflineStore(context).loadTrackPoints()
+                }
+                if (recordedTrack.size >= 2) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Button(
+                        onClick = {
+                            val stamp = java.text.SimpleDateFormat("dd MMM HH:mm", java.util.Locale.getDefault()).format(java.util.Date())
+                            val name = routeName.trim().ifBlank { "Map Track $stamp" }
+                            val trackRoute = SavedGpxRoute(
+                                name = name,
+                                pointCount = recordedTrack.size,
+                                points = recordedTrack.map { it.latitude to it.longitude }
+                            )
+                            persist(listOf(trackRoute) + routes)
+                            routeName = ""
+                            Toast.makeText(context, ps.gpxSavedToast, Toast.LENGTH_SHORT).show()
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = FiMeshConnected),
+                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("gpx_save_recorded_track_button")
+                    ) {
+                        Icon(Icons.Rounded.Route, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "${ps.gpxSaveCurrentButton} (${ps.gpxPointsLabel(recordedTrack.size)})",
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
 
@@ -213,6 +248,7 @@ fun GpxRoutesDialog(
                 }
             }
         }
+        }
     }
 }
 
@@ -231,10 +267,11 @@ fun MedicalIdDialog(
     var includeInSos by remember { mutableStateOf(initial.includeInSos) }
 
     Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            modifier = Modifier.fillMaxWidth().shadow(20.dp, RoundedCornerShape(22.dp)).clip(RoundedCornerShape(22.dp)),
-            color = FiSurface
-        ) {
+        com.visentastudio.fichat.ui.components.SpringDialogContainer {
+            Surface(
+                modifier = Modifier.fillMaxWidth().shadow(20.dp, RoundedCornerShape(22.dp)).clip(RoundedCornerShape(22.dp)),
+                color = FiSurface
+            ) {
             Column(modifier = Modifier.padding(18.dp).verticalScroll(rememberScrollState())) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -306,6 +343,7 @@ fun MedicalIdDialog(
                 }
             }
         }
+        }
     }
 }
 
@@ -324,10 +362,11 @@ fun MeshRepeaterDialog(
     val intervals = listOf(5, 15, 30, 60)
 
     Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            modifier = Modifier.fillMaxWidth().shadow(20.dp, RoundedCornerShape(22.dp)).clip(RoundedCornerShape(22.dp)),
-            color = FiSurface
-        ) {
+        com.visentastudio.fichat.ui.components.SpringDialogContainer {
+            Surface(
+                modifier = Modifier.fillMaxWidth().shadow(20.dp, RoundedCornerShape(22.dp)).clip(RoundedCornerShape(22.dp)),
+                color = FiSurface
+            ) {
             Column(modifier = Modifier.padding(18.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -410,6 +449,7 @@ fun MeshRepeaterDialog(
                 }
             }
         }
+        }
     }
 }
 
@@ -425,10 +465,11 @@ fun ChatVaultDialog(
     var showBadge by remember { mutableStateOf(store.isProBadgeVisible()) }
 
     Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            modifier = Modifier.fillMaxWidth().shadow(20.dp, RoundedCornerShape(22.dp)).clip(RoundedCornerShape(22.dp)),
-            color = FiSurface
-        ) {
+        com.visentastudio.fichat.ui.components.SpringDialogContainer {
+            Surface(
+                modifier = Modifier.fillMaxWidth().shadow(20.dp, RoundedCornerShape(22.dp)).clip(RoundedCornerShape(22.dp)),
+                color = FiSurface
+            ) {
             Column(modifier = Modifier.padding(18.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -494,6 +535,7 @@ fun ChatVaultDialog(
                 }
             }
         }
+        }
     }
 }
 
@@ -520,10 +562,11 @@ fun OutdoorThemePickerDialog(
     )
 
     Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            modifier = Modifier.fillMaxWidth().shadow(20.dp, RoundedCornerShape(22.dp)).clip(RoundedCornerShape(22.dp)),
-            color = FiSurface
-        ) {
+        com.visentastudio.fichat.ui.components.SpringDialogContainer {
+            Surface(
+                modifier = Modifier.fillMaxWidth().shadow(20.dp, RoundedCornerShape(22.dp)).clip(RoundedCornerShape(22.dp)),
+                color = FiSurface
+            ) {
             Column(modifier = Modifier.padding(18.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -564,6 +607,7 @@ fun OutdoorThemePickerDialog(
                 }
             }
         }
+        }
     }
 }
 
@@ -580,7 +624,7 @@ private fun ThemeOptionRow(
             .fillMaxWidth()
             .height(48.dp)
             .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
+            .bounceClick(scaleDown = 0.97f, enableHaptics = true, showRipple = true, onClick = onClick)
             .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
@@ -62,23 +63,43 @@ fun UserAvatar(
         )
 
         if (cleanUrl != null && !isError) {
-            val imageRequest = remember(cleanUrl, context) {
-                coil.request.ImageRequest.Builder(context)
-                    .data(cleanUrl)
-                    .crossfade(true)
-                    .diskCacheKey(cleanUrl)
-                    .memoryCacheKey(cleanUrl)
-                    .build()
+            if (cleanUrl.startsWith("data:image/", ignoreCase = true) && cleanUrl.contains(",")) {
+                val decodedBitmap = remember(cleanUrl) {
+                    runCatching {
+                        val b64 = cleanUrl.substringAfter(",")
+                        val bytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
+                        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                    }.getOrNull()
+                }
+                if (decodedBitmap != null) {
+                    androidx.compose.foundation.Image(
+                        bitmap = decodedBitmap,
+                        contentDescription = name,
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        modifier = Modifier
+                            .matchParentSize()
+                            .clip(CircleShape)
+                    )
+                }
+            } else {
+                val imageRequest = remember(cleanUrl, context) {
+                    coil.request.ImageRequest.Builder(context)
+                        .data(cleanUrl)
+                        .crossfade(true)
+                        .diskCacheKey(cleanUrl)
+                        .memoryCacheKey(cleanUrl)
+                        .build()
+                }
+                coil.compose.AsyncImage(
+                    model = imageRequest,
+                    contentDescription = name,
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    onError = { isError = true },
+                    modifier = Modifier
+                        .matchParentSize()
+                        .clip(CircleShape)
+                )
             }
-            coil.compose.AsyncImage(
-                model = imageRequest,
-                contentDescription = name,
-                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                onError = { isError = true },
-                modifier = Modifier
-                    .matchParentSize()
-                    .clip(CircleShape)
-            )
         }
     }
 }

@@ -51,6 +51,7 @@ interface MeshRepository {
     val gpsIntervalMinutesFlow: Flow<Int>
     val messageExpirationDaysFlow: Flow<Int>
     val pinnedChatPartnerIdsFlow: Flow<Set<String>>
+    val deletedMessageIdsFlow: Flow<Set<String>>
 
     fun getPrivateMessagesFlow(contactId: String): Flow<List<MeshMessage>>
 
@@ -82,12 +83,20 @@ interface MeshRepository {
 
     suspend fun markMessageAsSeen(messageId: String)
     suspend fun markConversationAsSeen(partnerId: String)
+    suspend fun toggleMessageReaction(
+        targetMessageId: String,
+        emoji: String,
+        recipientId: String? = null,
+        isCloud: Boolean = false,
+        currentReactions: Map<String, String> = emptyMap()
+    )
     suspend fun togglePinChat(partnerId: String)
     suspend fun deleteMessage(messageId: String)
     suspend fun deleteMessageForMe(messageId: String)
     suspend fun deleteMessageForEveryone(messageId: String)
     suspend fun deletePrivateConversation(contactId: String)
     suspend fun checkUsernameAvailable(username: String): Boolean
+    suspend fun pingDevices(devices: List<MeshDevice>): Map<String, String>
     suspend fun clearPublicMessages()
     suspend fun clearAllMessages()
     suspend fun panicWipeData()

@@ -34,7 +34,12 @@ class ChatViewModel(
         initialValue = emptyList()
     )
 
-    val cloudMessages: StateFlow<List<MeshMessage>> = cloudRepository.getCloudMessagesFlow().stateIn(
+    val cloudMessages: StateFlow<List<MeshMessage>> = kotlinx.coroutines.flow.combine(
+        cloudRepository.getCloudMessagesFlow(),
+        repository.deletedMessageIdsFlow
+    ) { msgs, deletedIds ->
+        if (deletedIds.isEmpty()) msgs else msgs.filter { it.id !in deletedIds }
+    }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = emptyList()
@@ -251,7 +256,8 @@ class ChatViewModel(
     fun sendCloudMessage(
         content: String,
         replyToMessage: MeshMessage? = null,
-        type: MessageType = MessageType.TEXT
+        type: MessageType = MessageType.TEXT,
+        isSelfDestruct: Boolean = false
     ) {
         if (content.isBlank()) return
         viewModelScope.launch(errorHandler) {
@@ -276,6 +282,7 @@ class ChatViewModel(
                     replyToId = replyToMessage?.id,
                     replyToSenderName = replyToMessage?.senderName,
                     replyToContent = replyToMessage?.content,
+                    isSelfDestruct = isSelfDestruct,
                     isCloud = true,
                     senderPhotoUrl = senderPhotoUrl
                 )
@@ -290,6 +297,19 @@ class ChatViewModel(
     fun sendCloudLocationMessage(latitude: Double, longitude: Double) {
         val payload = "LAT:$latitude|LON:$longitude"
         sendCloudMessage(content = payload, type = MessageType.LOCATION)
+    }
+
+    fun reactToMessage(targetMessage: MeshMessage, emoji: String, isCloud: Boolean) {
+        if (targetMessage.id.isBlank() || emoji.isBlank()) return
+        viewModelScope.launch(errorHandler) {
+            repository.toggleMessageReaction(
+                targetMessageId = targetMessage.id,
+                emoji = emoji,
+                recipientId = null,
+                isCloud = isCloud,
+                currentReactions = targetMessage.reactions
+            )
+        }
     }
 
     fun sendMessage(content: String, replyToMessage: MeshMessage? = null, type: MessageType = MessageType.TEXT, isSelfDestruct: Boolean = false) {
@@ -321,17 +341,8 @@ class ChatViewModel(
     fun deleteMessageForMe(messageId: String, isCloud: Boolean = false) {
         viewModelScope.launch(errorHandler) {
             try {
-                // Delete from local DB (Mesh Offline)
+                // Delete/hide locally on this device only (never delete from RTDB so other users' messages never trigger PERMISSION_DENIED)
                 repository.deleteMessageForMe(messageId)
-                
-                if (isCloud) {
-                    cloudRepository.deleteCloudMessage(messageId, isPrivate = false)
-                } else {
-                    val msg = cloudMessages.value.find { it.id == messageId }
-                    if (msg != null) {
-                        cloudRepository.deleteCloudMessage(messageId, isPrivate = false)
-                    }
-                }
             } catch (e: Exception) {
                 android.util.Log.e("ChatViewModel", "Failed to delete message for me", e)
             }
@@ -362,6 +373,9 @@ class ChatViewModel(
             try {
                 repository.clearPublicMessages()
                 if (isCloud) {
+                    cloudMessages.value.forEach { msg ->
+                        repository.deleteMessageForMe(msg.id)
+                    }
                     cloudRepository.clearAllCloudMessages()
                 }
             } catch (e: Exception) {
