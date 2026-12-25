@@ -62,7 +62,9 @@ class BluetoothMeshManager(private val context: Context) {
 
     var localDeviceId: String = ""
     var localUserName: String = "FiChat"
-    var batteryMode: String = "BALANCED"
+    @Volatile var batteryMode: String = "BALANCED"
+    @Volatile var transmitPower: String = "HIGH"
+    @Volatile var isPowerSaverEnabled: Boolean = false
 
     private val reassemblyMap = ConcurrentHashMap<String, ConcurrentHashMap<Int, ByteArray>>()
     private val binaryReassemblyMap = ConcurrentHashMap<Int, IncomingBinaryTransfer>()
@@ -443,7 +445,7 @@ class BluetoothMeshManager(private val context: Context) {
             gattServerManager.startServer()
 
             _meshStatus.value = MeshStatus.SEARCHING
-            val scanSuccess = scanner.startBleScan(scanCallback, batteryMode)
+            val scanSuccess = scanner.startBleScan(scanCallback, batteryMode, isPowerSaverEnabled)
             if (scanSuccess) {
                 isScanning = true
             } else {
@@ -452,7 +454,7 @@ class BluetoothMeshManager(private val context: Context) {
 
             // Start BLE Advertising
             val identityPayload = currentSelfIdentityPayload ?: byteArrayOf(0x01)
-            advertiser.startAdvertising(identityPayload, batteryMode)
+            advertiser.startAdvertising(identityPayload, batteryMode, transmitPower, isPowerSaverEnabled)
 
             // Start periodic stale device pruner & NACK retry sweep
             startStalePrunerJob()
@@ -460,6 +462,20 @@ class BluetoothMeshManager(private val context: Context) {
 
             // Start Google Nearby Connections (Wi-Fi Direct / LAN fast-path for media/files)
             p2pTransferManager.start(localUserName.ifBlank { localDeviceId.take(8).ifBlank { "FiChat" } })
+        }
+    }
+
+    fun refreshRadioSettings() {
+        if (!isMeshActive) return
+        bleControlScope.launch {
+            if (!isMeshActive || !hasPermissions() || !isBluetoothEnabled()) return@launch
+            if (isScanning) {
+                stopScanInternal()
+            }
+            val scanSuccess = scanner.startBleScan(scanCallback, batteryMode, isPowerSaverEnabled)
+            isScanning = scanSuccess
+            val identityPayload = currentSelfIdentityPayload ?: byteArrayOf(0x01)
+            advertiser.startAdvertising(identityPayload, batteryMode, transmitPower, isPowerSaverEnabled)
         }
     }
 
@@ -618,7 +634,7 @@ class BluetoothMeshManager(private val context: Context) {
         currentSelfIdentityPayload = identityPayload
 
         bleControlScope.launch {
-            advertiser.startAdvertising(identityPayload, batteryMode)
+            advertiser.startAdvertising(identityPayload, batteryMode, transmitPower, isPowerSaverEnabled)
         }
 
         // Broadcast full NAME_UPDATE message over BLE Mesh so all connected nodes get the new name immediately
@@ -692,12 +708,12 @@ class BluetoothMeshManager(private val context: Context) {
                 val payload = serializeMessage(message)
                 val beaconData = payload.take(24).toByteArray()
                 bleControlScope.launch {
-                    advertiser.startAdvertising(beaconData, batteryMode)
+                    advertiser.startAdvertising(beaconData, batteryMode, transmitPower, isPowerSaverEnabled)
                 }
                 delay(3000)
                 val restorePayload = currentSelfIdentityPayload ?: byteArrayOf(0x01)
                 bleControlScope.launch {
-                    advertiser.startAdvertising(restorePayload, batteryMode)
+                    advertiser.startAdvertising(restorePayload, batteryMode, transmitPower, isPowerSaverEnabled)
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e

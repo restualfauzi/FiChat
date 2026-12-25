@@ -116,7 +116,42 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    private var pendingReauthCallback: ((Boolean, String?) -> Unit)? = null
+    private var _cloudRepository: com.visentastudio.fichat.data.repository.CloudRepository? = null
+
+    private val googleReauthLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val callback = pendingReauthCallback
+        pendingReauthCallback = null
+        val task = GoogleSignIn.getSignedInAccountFromIntent(result.data)
+        try {
+            val account = task.getResult(ApiException::class.java)
+            val idToken = account?.idToken
+            val currentUser = FirebaseAuth.getInstance().currentUser
+            if (idToken != null && currentUser != null) {
+                val credential = GoogleAuthProvider.getCredential(idToken, null)
+                currentUser.reauthenticate(credential)
+                    .addOnSuccessListener {
+                        callback?.invoke(true, null)
+                    }
+                    .addOnFailureListener { e ->
+                        _cloudRepository?.isAccountDeletionInProgress = false
+                        callback?.invoke(false, e.localizedMessage)
+                    }
+            } else {
+                _cloudRepository?.isAccountDeletionInProgress = false
+                callback?.invoke(false, null)
+            }
+        } catch (e: ApiException) {
+            _cloudRepository?.isAccountDeletionInProgress = false
+            val msg = if (e.statusCode == GoogleSignInStatusCodes.SIGN_IN_CANCELLED) null else e.localizedMessage
+            callback?.invoke(false, msg)
+        }
+    }
+
     private fun launchGoogleSignIn() {
+        _cloudRepository?.isAccountDeletionInProgress = false
         val webClientId = getString(com.visentastudio.fichat.R.string.default_web_client_id)
         val gso = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
             .requestIdToken(webClientId)
@@ -124,6 +159,30 @@ class MainActivity : FragmentActivity() {
             .build()
         val client = GoogleSignIn.getClient(this, gso)
         googleSignInLauncher.launch(client.signInIntent)
+    }
+
+    private fun launchGoogleReauthForDelete(onResult: (Boolean, String?) -> Unit) {
+        pendingReauthCallback = onResult
+        val webClientId = getString(com.visentastudio.fichat.R.string.default_web_client_id)
+        val gso = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
+            .requestIdToken(webClientId)
+            .requestEmail()
+            .build()
+        val client = GoogleSignIn.getClient(this, gso)
+        client.signOut().addOnCompleteListener {
+            googleReauthLauncher.launch(client.signInIntent)
+        }
+    }
+
+    private fun signOutGoogleClient() {
+        runCatching {
+            val webClientId = getString(com.visentastudio.fichat.R.string.default_web_client_id)
+            val gso = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
+                .requestIdToken(webClientId)
+                .requestEmail()
+                .build()
+            GoogleSignIn.getClient(this, gso).signOut()
+        }
     }
 
     private var _mainViewModel: MainViewModel? = null
@@ -148,6 +207,7 @@ class MainActivity : FragmentActivity() {
         val userPreferences = UserPreferencesRepository(applicationContext)
         val bluetoothMeshManager = BluetoothMeshManager(applicationContext)
         val cloudRepository = com.visentastudio.fichat.data.repository.CloudRepository()
+        _cloudRepository = cloudRepository
         val loraHardwareManager = com.visentastudio.fichat.data.hardware.LoraHardwareManager(applicationContext)
         val repository = MeshRepositoryImpl(applicationContext, db, userPreferences, bluetoothMeshManager, cloudRepository, loraHardwareManager)
         
@@ -298,6 +358,8 @@ class MainActivity : FragmentActivity() {
                                 repository = repository,
                                 cloudRepository = cloudRepository,
                                 onGoogleSignIn = { launchGoogleSignIn() },
+                                onReauthenticateForDelete = { onResult -> launchGoogleReauthForDelete(onResult) },
+                                onGoogleSignOutCleanup = { signOutGoogleClient() },
                                 playInAppUpdateManager = playInAppUpdateManager,
                                 onStartPlayUpdate = { preferImmediate ->
                                     lastUpdateWasImmediate = preferImmediate

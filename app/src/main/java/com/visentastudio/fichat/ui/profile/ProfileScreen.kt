@@ -38,6 +38,7 @@ import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.AutoDelete
+import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.BatteryStd
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.CameraAlt
@@ -58,6 +59,7 @@ import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.QrCode
 import androidx.compose.material.icons.filled.Radio
+import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.SignalCellularAlt
@@ -124,6 +126,8 @@ import androidx.compose.material.icons.filled.SystemUpdate
 fun ProfileScreen(
     viewModel: ProfileViewModel,
     onGoogleSignIn: () -> Unit = {},
+    onReauthenticateForDelete: (((Boolean, String?) -> Unit) -> Unit)? = null,
+    onGoogleSignOutCleanup: () -> Unit = {},
     isPremium: Boolean = false,
     activePlanId: String? = null,
     onOpenPaywall: (String?) -> Unit = {},
@@ -187,6 +191,61 @@ fun ProfileScreen(
 
     var isRefreshing by remember { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
+    val isIndonesian = remember(appLanguage) {
+        val code = if (appLanguage == LanguageManager.SYSTEM_CODE) {
+            java.util.Locale.getDefault().language
+        } else {
+            appLanguage
+        }
+        code.equals("id", ignoreCase = true)
+    }
+
+    var showExportBackupDialog by remember { mutableStateOf(false) }
+    var showRestoreBackupDialog by remember { mutableStateOf(false) }
+    var pendingBackupPassphrase by remember { mutableStateOf("") }
+    var pendingRestoreUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    var isProcessingBackup by remember { mutableStateOf(false) }
+    val backupManager = remember(context) { com.visentastudio.fichat.data.security.BackupManager(context.applicationContext) }
+
+    val exportBackupLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri: android.net.Uri? ->
+        val passphrase = pendingBackupPassphrase
+        pendingBackupPassphrase = ""
+        if (uri != null && passphrase.length >= 4) {
+            isProcessingBackup = true
+            coroutineScope.launch {
+                val success = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    try {
+                        val encrypted = backupManager.createEncryptedBackup(passphrase)
+                        context.contentResolver.openOutputStream(uri)?.use { out ->
+                            out.write(encrypted.toByteArray(Charsets.UTF_8))
+                            out.flush()
+                        } ?: return@withContext false
+                        true
+                    } catch (_: Exception) {
+                        false
+                    }
+                }
+                isProcessingBackup = false
+                val msg = if (success) {
+                    if (isIndonesian) "Cadangan terenkripsi berhasil disimpan" else "Encrypted backup saved successfully"
+                } else {
+                    if (isIndonesian) "Gagal menyimpan file cadangan" else "Failed to save encrypted backup"
+                }
+                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    val restoreBackupLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri: android.net.Uri? ->
+        if (uri != null) {
+            pendingRestoreUri = uri
+            showRestoreBackupDialog = true
+        }
+    }
 
     androidx.compose.material3.pulltorefresh.PullToRefreshBox(
         isRefreshing = isRefreshing,
@@ -1030,6 +1089,30 @@ fun ProfileScreen(
             color = FiSurface
         ) {
             Column {
+                IosProfileMenuItem(
+                    icon = Icons.Default.Backup,
+                    title = if (isIndonesian) "Ekspor Cadangan Terenkripsi" else "Export Encrypted Backup",
+                    value = "AES-256",
+                    onClick = {
+                        if (!isProcessingBackup) {
+                            showExportBackupDialog = true
+                        }
+                    },
+                    modifier = Modifier.testTag("export_backup_item")
+                )
+                HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
+                IosProfileMenuItem(
+                    icon = Icons.Default.Restore,
+                    title = if (isIndonesian) "Pulihkan Cadangan Terenkripsi" else "Restore Encrypted Backup",
+                    value = ".fcbak",
+                    onClick = {
+                        if (!isProcessingBackup) {
+                            restoreBackupLauncher.launch(arrayOf("*/*"))
+                        }
+                    },
+                    modifier = Modifier.testTag("restore_backup_item")
+                )
+                HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1314,6 +1397,7 @@ fun ProfileScreen(
                     onClick = {
                         showSignOutDialog = false
                         viewModel.signOutAccount {
+                            onGoogleSignOutCleanup()
                             Toast.makeText(context, strings.signedOutSuccess, Toast.LENGTH_SHORT).show()
                         }
                     }
@@ -1333,8 +1417,63 @@ fun ProfileScreen(
     }
 
     if (showDeleteAccountDialog) {
+        var isReauthenticating by remember { mutableStateOf(false) }
+
+        fun executePermanentDelete(allowAutoReauth: Boolean) {
+            viewModel.deleteAccount { result ->
+                when (result) {
+                    com.visentastudio.fichat.domain.repository.DeleteAccountResult.Success -> {
+                        isReauthenticating = false
+                        showDeleteAccountDialog = false
+                        onGoogleSignOutCleanup()
+                        Toast.makeText(context, strings.accountDeletedSuccess, Toast.LENGTH_LONG).show()
+                    }
+                    com.visentastudio.fichat.domain.repository.DeleteAccountResult.RequiresRecentLogin -> {
+                        if (allowAutoReauth && onReauthenticateForDelete != null) {
+                            isReauthenticating = true
+                            val verifyToast = if (isIndonesian) {
+                                "Verifikasi ulang akun Google untuk menyelesaikan penghapusan..."
+                            } else {
+                                "Verify your Google account to finish deleting..."
+                            }
+                            Toast.makeText(context, verifyToast, Toast.LENGTH_SHORT).show()
+                            onReauthenticateForDelete.invoke { reauthOk, errMsg ->
+                                isReauthenticating = false
+                                if (reauthOk) {
+                                    executePermanentDelete(allowAutoReauth = false)
+                                } else {
+                                    showDeleteAccountDialog = false
+                                    val msg = errMsg?.takeIf { it.isNotBlank() }
+                                        ?: deleteFeedbackStrings.requiresRecentLogin
+                                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                }
+                            }
+                        } else {
+                            isReauthenticating = false
+                            showDeleteAccountDialog = false
+                            Toast.makeText(context, deleteFeedbackStrings.requiresRecentLogin, Toast.LENGTH_LONG).show()
+                        }
+                    }
+                    com.visentastudio.fichat.domain.repository.DeleteAccountResult.NetworkError -> {
+                        isReauthenticating = false
+                        showDeleteAccountDialog = false
+                        Toast.makeText(context, deleteFeedbackStrings.networkError, Toast.LENGTH_LONG).show()
+                    }
+                    is com.visentastudio.fichat.domain.repository.DeleteAccountResult.Failed -> {
+                        isReauthenticating = false
+                        showDeleteAccountDialog = false
+                        val msg = result.message?.takeIf { it.isNotBlank() }
+                            ?.let { "${deleteFeedbackStrings.genericFailed} ($it)" }
+                            ?: deleteFeedbackStrings.genericFailed
+                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }
+
+        val busy = isDeletingAccount || isReauthenticating
         androidx.compose.material3.AlertDialog(
-            onDismissRequest = { if (!isDeletingAccount) showDeleteAccountDialog = false },
+            onDismissRequest = { if (!busy) showDeleteAccountDialog = false },
             title = {
                 Text(strings.deleteAccountPermanent, fontWeight = FontWeight.Bold, color = IosSystemRed)
             },
@@ -1344,7 +1483,7 @@ fun ProfileScreen(
                         strings.deleteAccountConfirmMsg,
                         color = FiSecondaryText
                     )
-                    if (isDeletingAccount) {
+                    if (busy) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -1366,29 +1505,8 @@ fun ProfileScreen(
             },
             confirmButton = {
                 androidx.compose.material3.Button(
-                    enabled = !isDeletingAccount,
-                    onClick = {
-                        viewModel.deleteAccount { result ->
-                            showDeleteAccountDialog = false
-                            when (result) {
-                                com.visentastudio.fichat.domain.repository.DeleteAccountResult.Success -> {
-                                    Toast.makeText(context, strings.accountDeletedSuccess, Toast.LENGTH_LONG).show()
-                                }
-                                com.visentastudio.fichat.domain.repository.DeleteAccountResult.RequiresRecentLogin -> {
-                                    Toast.makeText(context, deleteFeedbackStrings.requiresRecentLogin, Toast.LENGTH_LONG).show()
-                                }
-                                com.visentastudio.fichat.domain.repository.DeleteAccountResult.NetworkError -> {
-                                    Toast.makeText(context, deleteFeedbackStrings.networkError, Toast.LENGTH_LONG).show()
-                                }
-                                is com.visentastudio.fichat.domain.repository.DeleteAccountResult.Failed -> {
-                                    val msg = result.message?.takeIf { it.isNotBlank() }
-                                        ?.let { "${deleteFeedbackStrings.genericFailed} ($it)" }
-                                        ?: deleteFeedbackStrings.genericFailed
-                                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
-                                }
-                            }
-                        }
-                    },
+                    enabled = !busy,
+                    onClick = { executePermanentDelete(allowAutoReauth = true) },
                     colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = IosSystemRed)
                 ) {
                     Text(strings.deletePermanentAction, fontWeight = FontWeight.Bold, color = Color.White)
@@ -1396,8 +1514,156 @@ fun ProfileScreen(
             },
             dismissButton = {
                 androidx.compose.material3.TextButton(
-                    enabled = !isDeletingAccount,
+                    enabled = !busy,
                     onClick = { showDeleteAccountDialog = false }
+                ) {
+                    Text(strings.cancel, color = FiPrimary)
+                }
+            },
+            containerColor = FiSurface
+        )
+    }
+
+    if (showExportBackupDialog) {
+        var passphraseInput by remember { mutableStateOf("") }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showExportBackupDialog = false },
+            title = {
+                Text(
+                    text = if (isIndonesian) "Ekspor Cadangan Terenkripsi" else "Export Encrypted Backup",
+                    fontWeight = FontWeight.Bold,
+                    color = FiPrimary
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = if (isIndonesian) {
+                            "Masukkan kata sandi (minimal 4 karakter) untuk mengenkripsi semua chat dan kontak lokal Anda."
+                        } else {
+                            "Enter a passphrase (minimum 4 characters) to encrypt all your local chats and contacts."
+                        },
+                        color = FiSecondaryText,
+                        fontSize = 13.sp
+                    )
+                    androidx.compose.material3.OutlinedTextField(
+                        value = passphraseInput,
+                        onValueChange = { passphraseInput = it },
+                        singleLine = true,
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        label = {
+                            Text(if (isIndonesian) "Kata Sandi Cadangan" else "Backup Passphrase")
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.Button(
+                    enabled = passphraseInput.length >= 4,
+                    onClick = {
+                        pendingBackupPassphrase = passphraseInput
+                        showExportBackupDialog = false
+                        val dateTag = java.text.SimpleDateFormat("yyyyMMdd_HHmm", java.util.Locale.US)
+                            .format(java.util.Date())
+                        exportBackupLauncher.launch("fichat_backup_$dateTag.fcbak")
+                    }
+                ) {
+                    Text(if (isIndonesian) "Simpan File" else "Save File")
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { showExportBackupDialog = false }) {
+                    Text(strings.cancel, color = FiPrimary)
+                }
+            },
+            containerColor = FiSurface
+        )
+    }
+
+    if (showRestoreBackupDialog) {
+        var passphraseInput by remember { mutableStateOf("") }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = {
+                if (!isProcessingBackup) {
+                    showRestoreBackupDialog = false
+                    pendingRestoreUri = null
+                }
+            },
+            title = {
+                Text(
+                    text = if (isIndonesian) "Pulihkan Cadangan Terenkripsi" else "Restore Encrypted Backup",
+                    fontWeight = FontWeight.Bold,
+                    color = FiPrimary
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = if (isIndonesian) {
+                            "Masukkan kata sandi file cadangan untuk memulihkan riwayat chat dan kontak Anda."
+                        } else {
+                            "Enter the backup passphrase to decrypt and restore your chats and contacts."
+                        },
+                        color = FiSecondaryText,
+                        fontSize = 13.sp
+                    )
+                    androidx.compose.material3.OutlinedTextField(
+                        value = passphraseInput,
+                        onValueChange = { passphraseInput = it },
+                        singleLine = true,
+                        enabled = !isProcessingBackup,
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        label = {
+                            Text(if (isIndonesian) "Kata Sandi Cadangan" else "Backup Passphrase")
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.Button(
+                    enabled = passphraseInput.length >= 4 && !isProcessingBackup,
+                    onClick = {
+                        val targetUri = pendingRestoreUri ?: return@Button
+                        val pwd = passphraseInput
+                        isProcessingBackup = true
+                        coroutineScope.launch {
+                            val restored = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                try {
+                                    val encoded = context.contentResolver.openInputStream(targetUri)
+                                        ?.bufferedReader(Charsets.UTF_8)
+                                        ?.use { it.readText() }
+                                        ?.trim()
+                                        ?: return@withContext false
+                                    if (encoded.isBlank()) return@withContext false
+                                    backupManager.restoreEncryptedBackup(encoded, pwd)
+                                } catch (_: Exception) {
+                                    false
+                                }
+                            }
+                            isProcessingBackup = false
+                            showRestoreBackupDialog = false
+                            pendingRestoreUri = null
+                            val msg = if (restored) {
+                                if (isIndonesian) "Cadangan berhasil dipulihkan" else "Backup restored successfully"
+                            } else {
+                                if (isIndonesian) "Gagal memulihkan: kata sandi salah atau file rusak" else "Restore failed: wrong passphrase or invalid file"
+                            }
+                            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                        }
+                    }
+                ) {
+                    Text(if (isIndonesian) "Pulihkan" else "Restore")
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(
+                    enabled = !isProcessingBackup,
+                    onClick = {
+                        showRestoreBackupDialog = false
+                        pendingRestoreUri = null
+                    }
                 ) {
                     Text(strings.cancel, color = FiPrimary)
                 }

@@ -53,9 +53,11 @@ class CloudRepository {
     private val TYPING_PRIVATE_PATH = "typing/private"
     private val FRIEND_REQUESTS_PATH = "friend_requests"
     private val READ_RECEIPTS_PATH = "read_receipts"
+    private val DELETED_USERS_PATH = "deleted_users"
     private val PUBLIC_READ_RECEIPTS_KEY = "public_group"
     private val lastSentPrivateRead = java.util.concurrent.ConcurrentHashMap<String, Long>()
     @Volatile private var lastSentPublicRead: Long = 0L
+    @Volatile var isAccountDeletionInProgress: Boolean = false
 
     private val _cloudError = MutableStateFlow<CloudErrorState?>(null)
     val cloudError: StateFlow<CloudErrorState?> = _cloudError.asStateFlow()
@@ -445,6 +447,7 @@ class CloudRepository {
         publicKey: String? = null,
         showOnMap: Boolean? = null
     ) {
+        if (isAccountDeletionInProgress) return
         val authUid = auth.currentUser?.uid ?: return
         val resolvedName = userName.ifBlank { auth.currentUser?.displayName ?: "FiChat User" }
         val userRef = database.getReference(USERS_PATH).child(authUid)
@@ -496,13 +499,15 @@ class CloudRepository {
         // Best-effort upsert into persistent registered_users directory so offline accounts remain searchable
         val shortUid = com.visentastudio.fichat.domain.model.formatDisplayUid(authUid)
         val username = com.visentastudio.fichat.domain.model.buildUserHandle(resolvedName, authUid)
-        val directoryData = hashMapOf<String, Any>(
+        val directoryData = hashMapOf<String, Any?>(
             "uid" to authUid,
             "userId" to authUid,
             "userName" to resolvedName,
             "username" to username,
             "shortUid" to shortUid,
-            "lastActive" to System.currentTimeMillis()
+            "lastActive" to System.currentTimeMillis(),
+            "deleted" to null,
+            "deletedAt" to null
         )
         if (!resolvedPhotoUrl.isNullOrBlank()) {
             directoryData["photoUrl"] = resolvedPhotoUrl
@@ -522,6 +527,7 @@ class CloudRepository {
         latitude: Double? = null,
         longitude: Double? = null
     ) {
+        if (isAccountDeletionInProgress) return
         val authUid = auth.currentUser?.uid ?: return
         val userRef = database.getReference(USERS_PATH).child(authUid)
         val updates = hashMapOf<String, Any?>(
@@ -542,33 +548,110 @@ class CloudRepository {
     }
 
     fun getCloudUsersFlow(): Flow<List<MeshDevice>> = callbackFlow {
-        val userMap = mutableMapOf<String, MeshDevice>()
+        val activeUsersMap = mutableMapOf<String, MeshDevice>()
+        val msgUsersMap = mutableMapOf<String, MeshDevice>()
+        val registeredLiveUids = mutableSetOf<String>()
         val hiddenLocationUids = mutableSetOf<String>()
+        val deletedFromNode = mutableSetOf<String>()
+        val deletedFromDir = mutableSetOf<String>()
+        var dirLoaded = false
 
         fun emitUsers() {
-            trySend(userMap.values.toList())
+            val allDeleted = deletedFromNode + deletedFromDir
+            val merged = mutableMapOf<String, MeshDevice>()
+            msgUsersMap.forEach { (uid, dev) ->
+                val allowFromMsg = uid !in allDeleted &&
+                    (!dirLoaded || registeredLiveUids.isEmpty() || uid in registeredLiveUids || uid in activeUsersMap)
+                if (allowFromMsg) {
+                    val isHidden = uid in hiddenLocationUids
+                    merged[uid] = if (isHidden) {
+                        dev.copy(latitude = null, longitude = null, isLocationHidden = true)
+                    } else {
+                        dev
+                    }
+                }
+            }
+            activeUsersMap.forEach { (uid, activeDev) ->
+                if (uid !in allDeleted) {
+                    val fromMsg = merged[uid]
+                    val isHidden = activeDev.isLocationHidden || (uid in hiddenLocationUids)
+                    merged[uid] = activeDev.copy(
+                        latitude = if (isHidden) null else (activeDev.latitude ?: fromMsg?.latitude),
+                        longitude = if (isHidden) null else (activeDev.longitude ?: fromMsg?.longitude),
+                        photoUrl = activeDev.photoUrl?.takeIf { it.isNotBlank() } ?: fromMsg?.photoUrl,
+                        lastSeen = maxOf(activeDev.lastSeen, fromMsg?.lastSeen ?: 0L),
+                        isLocationHidden = isHidden
+                    )
+                }
+            }
+            trySend(merged.values.toList())
         }
 
         val usersRef = database.getReference(USERS_PATH)
         val msgRef = database.getReference(MESSAGES_PATH).limitToLast(50)
+        val deletedRef = database.getReference(DELETED_USERS_PATH)
+        val dirRef = database.getReference(REGISTERED_USERS_PATH)
 
         var usersListener: ValueEventListener? = null
         var msgListener: ValueEventListener? = null
+        var deletedListener: ValueEventListener? = null
+        var dirListener: ValueEventListener? = null
 
         fun detachListeners() {
             usersListener?.let { usersRef.removeEventListener(it) }
             msgListener?.let { msgRef.removeEventListener(it) }
+            deletedListener?.let { deletedRef.removeEventListener(it) }
+            dirListener?.let { dirRef.removeEventListener(it) }
             usersListener = null
             msgListener = null
+            deletedListener = null
+            dirListener = null
         }
 
         fun attachListeners() {
             if (usersListener != null || msgListener != null) return
 
+            val delListener = object : ValueEventListener {
+                override fun onDataChange(snapshot: DataSnapshot) {
+                    deletedFromNode.clear()
+                    snapshot.children.forEach { child ->
+                        child.key?.trim()?.takeIf { it.isNotBlank() }?.let { deletedFromNode.add(it) }
+                    }
+                    emitUsers()
+                }
+
+                override fun onCancelled(error: DatabaseError) {}
+            }
+
+            val regListener = object : ValueEventListener {
+                override fun onDataChange(snapshot: DataSnapshot) {
+                    dirLoaded = true
+                    registeredLiveUids.clear()
+                    deletedFromDir.clear()
+                    snapshot.children.forEach { child ->
+                        val uid = (child.child("uid").getValue(String::class.java)
+                            ?: child.child("userId").getValue(String::class.java)
+                            ?: child.key.orEmpty()).trim()
+                        if (uid.isBlank()) return@forEach
+                        val isDeleted = child.child("deleted").getValue(Boolean::class.java) == true
+                        if (isDeleted) {
+                            deletedFromDir.add(uid)
+                        } else {
+                            registeredLiveUids.add(uid)
+                        }
+                    }
+                    emitUsers()
+                }
+
+                override fun onCancelled(error: DatabaseError) {}
+            }
+
             val activeUsersListener = object : ValueEventListener {
                 override fun onDataChange(snapshot: DataSnapshot) {
                     val currentTime = System.currentTimeMillis()
                     val activeCutoff = 15 * 60 * 1000L // 15 minutes
+                    activeUsersMap.clear()
+                    hiddenLocationUids.clear()
                     snapshot.children.forEach { child ->
                         val uid = child.child("userId").getValue(String::class.java)
                             ?: child.child("senderId").getValue(String::class.java)
@@ -584,16 +667,13 @@ class CloudRepository {
                         val rawLon = child.child("longitude").getValue(Double::class.java)
 
                         if (uid.isNotBlank() && (currentTime - lastActive <= activeCutoff)) {
-                            val existing = userMap[uid]
                             if (!showOnMap) {
                                 hiddenLocationUids.add(uid)
-                            } else {
-                                hiddenLocationUids.remove(uid)
                             }
                             val resolvedLat = if (showOnMap && rawLat != null && rawLon != null && rawLat != 0.0 && rawLon != 0.0) rawLat else null
                             val resolvedLon = if (showOnMap && rawLat != null && rawLon != null && rawLat != 0.0 && rawLon != 0.0) rawLon else null
 
-                            userMap[uid] = MeshDevice(
+                            activeUsersMap[uid] = MeshDevice(
                                 id = uid,
                                 name = name,
                                 rssi = -50,
@@ -602,14 +682,11 @@ class CloudRepository {
                                 longitude = resolvedLon,
                                 isConnected = true,
                                 lastSeen = lastActive,
-                                isMesh = existing?.isMesh ?: false,
+                                isMesh = false,
                                 isCloud = true,
-                                photoUrl = photoUrl?.takeIf { it.isNotBlank() } ?: existing?.photoUrl,
+                                photoUrl = photoUrl,
                                 isLocationHidden = !showOnMap
                             )
-                        } else if (uid.isNotBlank() && (currentTime - lastActive > activeCutoff)) {
-                            hiddenLocationUids.remove(uid)
-                            userMap.remove(uid)
                         }
                     }
                     emitUsers()
@@ -622,6 +699,7 @@ class CloudRepository {
 
             val messagesUsersListener = object : ValueEventListener {
                 override fun onDataChange(snapshot: DataSnapshot) {
+                    msgUsersMap.clear()
                     snapshot.children.forEach { child ->
                         val senderId = child.child("senderId").getValue(String::class.java) ?: ""
                         val senderName = child.child("senderName").getValue(String::class.java) ?: "Cloud User"
@@ -630,10 +708,9 @@ class CloudRepository {
                             ?: child.child("photoUrl").getValue(String::class.java)?.takeIf { it.isNotBlank() }
                         val content = child.child("content").getValue(String::class.java) ?: ""
 
-                        val isHidden = senderId in hiddenLocationUids
-                        var lat = if (isHidden) null else child.child("latitude").getValue(Double::class.java)
-                        var lon = if (isHidden) null else child.child("longitude").getValue(Double::class.java)
-                        if (!isHidden && (lat == null || lon == null)) {
+                        var lat = child.child("latitude").getValue(Double::class.java)
+                        var lon = child.child("longitude").getValue(Double::class.java)
+                        if (lat == null || lon == null) {
                             val parts = content.split("|")
                             val latStr = parts.find { it.startsWith("LAT:") }?.removePrefix("LAT:")
                             val lonStr = parts.find { it.startsWith("LON:") }?.removePrefix("LON:")
@@ -644,31 +721,28 @@ class CloudRepository {
                         }
 
                         if (senderId.isNotBlank()) {
-                            val existing = userMap[senderId]
+                            val existing = msgUsersMap[senderId]
                             if (existing == null) {
-                                userMap[senderId] = MeshDevice(
+                                msgUsersMap[senderId] = MeshDevice(
                                     id = senderId,
                                     name = senderName,
                                     rssi = -50,
                                     distanceKm = 0.0,
-                                    latitude = if (isHidden) null else lat,
-                                    longitude = if (isHidden) null else lon,
+                                    latitude = lat,
+                                    longitude = lon,
                                     isConnected = true,
                                     lastSeen = ts,
                                     isMesh = false,
                                     isCloud = true,
                                     photoUrl = photoUrl,
-                                    isLocationHidden = isHidden
+                                    isLocationHidden = false
                                 )
                             } else {
-                                val effectiveHidden = isHidden || existing.isLocationHidden
-                                userMap[senderId] = existing.copy(
-                                    isCloud = true,
-                                    latitude = if (effectiveHidden) null else (lat ?: existing.latitude),
-                                    longitude = if (effectiveHidden) null else (lon ?: existing.longitude),
+                                msgUsersMap[senderId] = existing.copy(
+                                    latitude = lat ?: existing.latitude,
+                                    longitude = lon ?: existing.longitude,
                                     lastSeen = maxOf(existing.lastSeen, ts),
-                                    photoUrl = photoUrl ?: existing.photoUrl,
-                                    isLocationHidden = effectiveHidden
+                                    photoUrl = photoUrl ?: existing.photoUrl
                                 )
                             }
                         }
@@ -681,8 +755,12 @@ class CloudRepository {
                 }
             }
 
+            deletedListener = delListener
+            dirListener = regListener
             usersListener = activeUsersListener
             msgListener = messagesUsersListener
+            deletedRef.addValueEventListener(delListener)
+            dirRef.addValueEventListener(regListener)
             usersRef.addValueEventListener(activeUsersListener)
             msgRef.addValueEventListener(messagesUsersListener)
         }
@@ -692,7 +770,13 @@ class CloudRepository {
                 attachListeners()
             } else {
                 detachListeners()
-                userMap.clear()
+                activeUsersMap.clear()
+                msgUsersMap.clear()
+                registeredLiveUids.clear()
+                hiddenLocationUids.clear()
+                deletedFromNode.clear()
+                deletedFromDir.clear()
+                dirLoaded = false
                 emitUsers()
             }
         }
@@ -1513,8 +1597,24 @@ class CloudRepository {
      * so users can find and start private chats with accounts even when currently offline.
      */
     fun getRegisteredUsersFlow(): Flow<List<com.visentastudio.fichat.domain.model.RegisteredUser>> = callbackFlow {
-        val usersMap = mutableMapOf<String, com.visentastudio.fichat.domain.model.RegisteredUser>()
+        data class UserSourceEntry(
+            val uid: String,
+            val name: String,
+            val username: String? = null,
+            val photo: String? = null,
+            val publicKey: String? = null,
+            val timestamp: Long = 0L
+        )
+
+        val dirEntries = mutableMapOf<String, UserSourceEntry>()
+        val activeEntries = mutableMapOf<String, UserSourceEntry>()
+        val pubEntries = mutableMapOf<String, UserSourceEntry>()
+        val privEntries = mutableMapOf<String, UserSourceEntry>()
+        val frEntries = mutableMapOf<String, UserSourceEntry>()
         val onlineMap = mutableMapOf<String, Long>()
+        val deletedFromNode = mutableSetOf<String>()
+        val deletedFromDir = mutableSetOf<String>()
+        var dirLoaded = false
         val genericNames = setOf("user", "fichat user", "cloud user", "google user", "unknown")
 
         fun isBetterName(candidate: String, existing: String): Boolean {
@@ -1529,41 +1629,32 @@ class CloudRepository {
             return eGeneric && !cGeneric
         }
 
-        fun recordUser(
-            rawUid: String,
-            rawName: String,
-            rawUsername: String? = null,
-            rawPhoto: String? = null,
-            rawPublicKey: String? = null,
-            timestamp: Long = 0L,
-            markActive: Boolean = false
+        fun mergeInto(
+            target: MutableMap<String, com.visentastudio.fichat.domain.model.RegisteredUser>,
+            entry: UserSourceEntry,
+            myUid: String?,
+            allDeleted: Set<String>
         ) {
-            val myUid = auth.currentUser?.uid
-            val uid = rawUid.trim()
-            if (uid.isBlank() || uid == myUid) return
-            if (markActive && timestamp > 0L) {
-                val prev = onlineMap[uid] ?: 0L
-                if (timestamp > prev) onlineMap[uid] = timestamp
-            }
-
-            val existing = usersMap[uid]
-            val incomingName = rawName.trim()
+            val uid = entry.uid.trim()
+            if (uid.isBlank() || uid == myUid || uid in allDeleted) return
+            val existing = target[uid]
+            val incomingName = entry.name.trim()
             val resolvedName = when {
                 existing == null -> incomingName.ifBlank { "FiChat User" }
                 isBetterName(incomingName, existing.name) -> incomingName
-                incomingName.isNotBlank() && timestamp >= existing.lastActive && incomingName.lowercase() !in genericNames -> incomingName
+                incomingName.isNotBlank() && entry.timestamp >= existing.lastActive && incomingName.lowercase() !in genericNames -> incomingName
                 else -> existing.name
             }
-            val cleanHandle = rawUsername?.trim()?.takeIf { it.isNotBlank() }?.let {
+            val cleanHandle = entry.username?.trim()?.takeIf { it.isNotBlank() }?.let {
                 if (it.startsWith("@")) it else "@$it"
             } ?: existing?.username?.takeIf { it.isNotBlank() && !it.startsWith("@user_") }
                 ?: com.visentastudio.fichat.domain.model.buildUserHandle(resolvedName, uid)
             val shortUid = com.visentastudio.fichat.domain.model.formatDisplayUid(uid)
-            val photoUrl = rawPhoto?.trim()?.takeIf { it.isNotBlank() } ?: existing?.photoUrl
-            val publicKey = rawPublicKey?.trim()?.takeIf { it.isNotBlank() } ?: existing?.publicKey
-            val lastActive = maxOf(existing?.lastActive ?: 0L, timestamp)
+            val photoUrl = entry.photo?.trim()?.takeIf { it.isNotBlank() } ?: existing?.photoUrl
+            val publicKey = entry.publicKey?.trim()?.takeIf { it.isNotBlank() } ?: existing?.publicKey
+            val lastActive = maxOf(existing?.lastActive ?: 0L, entry.timestamp)
 
-            usersMap[uid] = com.visentastudio.fichat.domain.model.RegisteredUser(
+            target[uid] = com.visentastudio.fichat.domain.model.RegisteredUser(
                 uid = uid,
                 name = resolvedName,
                 username = cleanHandle,
@@ -1576,8 +1667,26 @@ class CloudRepository {
         }
 
         fun emitDirectory() {
+            val myUid = auth.currentUser?.uid
+            val allDeleted = deletedFromNode + deletedFromDir
+            val merged = mutableMapOf<String, com.visentastudio.fichat.domain.model.RegisteredUser>()
+            val hasAuthoritativeDir = dirLoaded && (dirEntries.isNotEmpty() || deletedFromDir.isNotEmpty())
+            if (!hasAuthoritativeDir) {
+                pubEntries.values.forEach { mergeInto(merged, it, myUid, allDeleted) }
+                privEntries.values.forEach { mergeInto(merged, it, myUid, allDeleted) }
+                frEntries.values.forEach { mergeInto(merged, it, myUid, allDeleted) }
+            }
+            dirEntries.values.forEach { mergeInto(merged, it, myUid, allDeleted) }
+            activeEntries.values.forEach { mergeInto(merged, it, myUid, allDeleted) }
+            if (hasAuthoritativeDir) {
+                // Only enrich existing live accounts from messages/requests; never resurrect deleted accounts
+                pubEntries.values.forEach { if (it.uid in merged) mergeInto(merged, it, myUid, allDeleted) }
+                privEntries.values.forEach { if (it.uid in merged) mergeInto(merged, it, myUid, allDeleted) }
+                frEntries.values.forEach { if (it.uid in merged) mergeInto(merged, it, myUid, allDeleted) }
+            }
+
             val onlineCutoff = System.currentTimeMillis() - (5 * 60 * 1000L)
-            val enriched = usersMap.values.map { user ->
+            val enriched = merged.values.map { user ->
                 val activeTs = onlineMap[user.uid] ?: 0L
                 user.copy(
                     isOnline = activeTs >= onlineCutoff,
@@ -1595,6 +1704,7 @@ class CloudRepository {
         val activeRef = database.getReference(USERS_PATH)
         val pubRef = database.getReference(MESSAGES_PATH).limitToLast(150)
         val privRef = database.getReference(PRIVATE_MESSAGES_PATH).limitToLast(100)
+        val deletedRef = database.getReference(DELETED_USERS_PATH)
         var frRef: com.google.firebase.database.DatabaseReference? = null
 
         var dirListener: ValueEventListener? = null
@@ -1602,6 +1712,7 @@ class CloudRepository {
         var pubListener: ValueEventListener? = null
         var privListener: ValueEventListener? = null
         var frListener: ValueEventListener? = null
+        var deletedListener: ValueEventListener? = null
 
         fun detachAll() {
             dirListener?.let { dirRef.removeEventListener(it) }
@@ -1609,30 +1720,52 @@ class CloudRepository {
             pubListener?.let { pubRef.removeEventListener(it) }
             privListener?.let { privRef.removeEventListener(it) }
             frListener?.let { l -> frRef?.removeEventListener(l) }
+            deletedListener?.let { deletedRef.removeEventListener(it) }
             dirListener = null
             activeListener = null
             pubListener = null
             privListener = null
             frListener = null
+            deletedListener = null
             frRef = null
         }
 
         fun attachAll(myUid: String) {
             if (activeListener != null) return
 
+            val dell = object : ValueEventListener {
+                override fun onDataChange(snapshot: DataSnapshot) {
+                    deletedFromNode.clear()
+                    snapshot.children.forEach { child ->
+                        child.key?.trim()?.takeIf { it.isNotBlank() }?.let { deletedFromNode.add(it) }
+                    }
+                    emitDirectory()
+                }
+
+                override fun onCancelled(error: DatabaseError) {}
+            }
+
             val dl = object : ValueEventListener {
                 override fun onDataChange(snapshot: DataSnapshot) {
+                    dirLoaded = true
+                    dirEntries.clear()
+                    deletedFromDir.clear()
                     snapshot.children.forEach { child ->
-                        val uid = child.child("uid").getValue(String::class.java)
+                        val uid = (child.child("uid").getValue(String::class.java)
                             ?: child.child("userId").getValue(String::class.java)
-                            ?: child.key.orEmpty()
+                            ?: child.key.orEmpty()).trim()
+                        if (uid.isBlank()) return@forEach
+                        if (child.child("deleted").getValue(Boolean::class.java) == true) {
+                            deletedFromDir.add(uid)
+                            return@forEach
+                        }
                         val name = child.child("userName").getValue(String::class.java)
                             ?: child.child("name").getValue(String::class.java).orEmpty()
                         val username = child.child("username").getValue(String::class.java)
                         val photo = child.child("photoUrl").getValue(String::class.java)
                         val pubKey = child.child("publicKey").getValue(String::class.java)
                         val ts = child.child("lastActive").getValue(Long::class.java) ?: 0L
-                        recordUser(uid, name, username, photo, pubKey, ts, markActive = false)
+                        dirEntries[uid] = UserSourceEntry(uid, name, username, photo, pubKey, ts)
                     }
                     emitDirectory()
                 }
@@ -1644,11 +1777,13 @@ class CloudRepository {
 
             val al = object : ValueEventListener {
                 override fun onDataChange(snapshot: DataSnapshot) {
+                    activeEntries.clear()
                     onlineMap.clear()
                     snapshot.children.forEach { child ->
-                        val uid = child.child("userId").getValue(String::class.java)
+                        val uid = (child.child("userId").getValue(String::class.java)
                             ?: child.child("senderId").getValue(String::class.java)
-                            ?: child.key.orEmpty()
+                            ?: child.key.orEmpty()).trim()
+                        if (uid.isBlank()) return@forEach
                         val name = child.child("userName").getValue(String::class.java)
                             ?: child.child("senderName").getValue(String::class.java).orEmpty()
                         val photo = child.child("photoUrl").getValue(String::class.java)
@@ -1656,7 +1791,8 @@ class CloudRepository {
                         val pubKey = child.child("publicKey").getValue(String::class.java)
                         val ts = child.child("lastActive").getValue(Long::class.java)
                             ?: child.child("timestamp").getValue(Long::class.java) ?: 0L
-                        recordUser(uid, name, null, photo, pubKey, ts, markActive = true)
+                        if (ts > 0L) onlineMap[uid] = ts
+                        activeEntries[uid] = UserSourceEntry(uid, name, null, photo, pubKey, ts)
                     }
                     emitDirectory()
                 }
@@ -1668,13 +1804,18 @@ class CloudRepository {
 
             val ml = object : ValueEventListener {
                 override fun onDataChange(snapshot: DataSnapshot) {
+                    pubEntries.clear()
                     snapshot.children.forEach { child ->
-                        val uid = child.child("senderId").getValue(String::class.java).orEmpty()
+                        val uid = child.child("senderId").getValue(String::class.java).orEmpty().trim()
+                        if (uid.isBlank()) return@forEach
                         val name = child.child("senderName").getValue(String::class.java).orEmpty()
                         val photo = child.child("senderPhotoUrl").getValue(String::class.java)
                             ?: child.child("photoUrl").getValue(String::class.java)
                         val ts = child.child("timestamp").getValue(Long::class.java) ?: 0L
-                        recordUser(uid, name, null, photo, null, ts, markActive = false)
+                        val prev = pubEntries[uid]
+                        if (prev == null || ts >= prev.timestamp) {
+                            pubEntries[uid] = UserSourceEntry(uid, name, null, photo ?: prev?.photo, null, maxOf(ts, prev?.timestamp ?: 0L))
+                        }
                     }
                     emitDirectory()
                 }
@@ -1684,16 +1825,18 @@ class CloudRepository {
 
             val pml = object : ValueEventListener {
                 override fun onDataChange(snapshot: DataSnapshot) {
+                    privEntries.clear()
                     snapshot.children.forEach { child ->
-                        val sender = child.child("senderId").getValue(String::class.java).orEmpty()
-                        val recipient = child.child("recipientId").getValue(String::class.java).orEmpty()
-                        if (sender == myUid || recipient == myUid) {
+                        val sender = child.child("senderId").getValue(String::class.java).orEmpty().trim()
+                        val recipient = child.child("recipientId").getValue(String::class.java).orEmpty().trim()
+                        if ((sender == myUid || recipient == myUid) && sender.isNotBlank() && sender != myUid) {
                             val name = child.child("senderName").getValue(String::class.java).orEmpty()
                             val photo = child.child("senderPhotoUrl").getValue(String::class.java)
                                 ?: child.child("photoUrl").getValue(String::class.java)
                             val ts = child.child("timestamp").getValue(Long::class.java) ?: 0L
-                            if (sender != myUid) {
-                                recordUser(sender, name, null, photo, null, ts, markActive = false)
+                            val prev = privEntries[sender]
+                            if (prev == null || ts >= prev.timestamp) {
+                                privEntries[sender] = UserSourceEntry(sender, name, null, photo ?: prev?.photo, null, maxOf(ts, prev?.timestamp ?: 0L))
                             }
                         }
                     }
@@ -1707,13 +1850,15 @@ class CloudRepository {
             val targetFrRef = database.getReference(FRIEND_REQUESTS_PATH).child(safeMyUid)
             val fl = object : ValueEventListener {
                 override fun onDataChange(snapshot: DataSnapshot) {
+                    frEntries.clear()
                     snapshot.children.forEach { child ->
-                        val uid = child.child("senderId").getValue(String::class.java) ?: child.key.orEmpty()
+                        val uid = (child.child("senderId").getValue(String::class.java) ?: child.key.orEmpty()).trim()
+                        if (uid.isBlank()) return@forEach
                         val name = child.child("senderName").getValue(String::class.java).orEmpty()
                         val photo = child.child("senderPhotoUrl").getValue(String::class.java)
                         val pubKey = child.child("senderPublicKey").getValue(String::class.java)
                         val ts = child.child("timestamp").getValue(Long::class.java) ?: 0L
-                        recordUser(uid, name, null, photo, pubKey, ts, markActive = false)
+                        frEntries[uid] = UserSourceEntry(uid, name, null, photo, pubKey, ts)
                     }
                     emitDirectory()
                 }
@@ -1721,6 +1866,7 @@ class CloudRepository {
                 override fun onCancelled(error: DatabaseError) {}
             }
 
+            deletedListener = dell
             dirListener = dl
             activeListener = al
             pubListener = ml
@@ -1728,6 +1874,7 @@ class CloudRepository {
             frListener = fl
             frRef = targetFrRef
 
+            deletedRef.addValueEventListener(dell)
             dirRef.addValueEventListener(dl)
             activeRef.addValueEventListener(al)
             pubRef.addValueEventListener(ml)
@@ -1741,8 +1888,15 @@ class CloudRepository {
                 attachAll(uid)
             } else {
                 detachAll()
-                usersMap.clear()
+                dirEntries.clear()
+                activeEntries.clear()
+                pubEntries.clear()
+                privEntries.clear()
+                frEntries.clear()
                 onlineMap.clear()
+                deletedFromNode.clear()
+                deletedFromDir.clear()
+                dirLoaded = false
                 trySend(emptyList())
             }
         }
@@ -1751,6 +1905,126 @@ class CloudRepository {
         awaitClose {
             auth.removeAuthStateListener(authListener)
             detachAll()
+        }
+    }
+
+    /**
+     * Streams live deleted-account tombstones and active/registered UIDs so clients can purge
+     * permanently deleted accounts from their local Room Contact List in real time.
+     */
+    fun observeAccountDirectorySyncFlow(): Flow<AccountDirectorySyncState> = callbackFlow {
+        val deletedFromNode = mutableSetOf<String>()
+        val deletedFromDir = mutableSetOf<String>()
+        val registeredLive = mutableSetOf<String>()
+        val activeLive = mutableSetOf<String>()
+        var dirLoaded = false
+        var activeLoaded = false
+
+        fun emitState() {
+            val allDeleted = (deletedFromNode + deletedFromDir).toSet()
+            val liveSet = ((registeredLive + activeLive) - allDeleted).toSet()
+            trySend(
+                AccountDirectorySyncState(
+                    deletedUids = allDeleted,
+                    activeOrRegisteredUids = liveSet,
+                    isDirectoryAuthoritative = dirLoaded && activeLoaded && (registeredLive.isNotEmpty() || deletedFromDir.isNotEmpty())
+                )
+            )
+        }
+
+        val deletedRef = database.getReference(DELETED_USERS_PATH)
+        val dirRef = database.getReference(REGISTERED_USERS_PATH)
+        val activeRef = database.getReference(USERS_PATH)
+
+        var deletedListener: ValueEventListener? = null
+        var dirListener: ValueEventListener? = null
+        var activeListener: ValueEventListener? = null
+
+        fun detach() {
+            deletedListener?.let { deletedRef.removeEventListener(it) }
+            dirListener?.let { dirRef.removeEventListener(it) }
+            activeListener?.let { activeRef.removeEventListener(it) }
+            deletedListener = null
+            dirListener = null
+            activeListener = null
+        }
+
+        fun attach() {
+            if (dirListener != null) return
+
+            val delL = object : ValueEventListener {
+                override fun onDataChange(snapshot: DataSnapshot) {
+                    deletedFromNode.clear()
+                    snapshot.children.forEach { child ->
+                        child.key?.trim()?.takeIf { it.isNotBlank() }?.let { deletedFromNode.add(it) }
+                    }
+                    emitState()
+                }
+                override fun onCancelled(error: DatabaseError) {}
+            }
+
+            val dirL = object : ValueEventListener {
+                override fun onDataChange(snapshot: DataSnapshot) {
+                    dirLoaded = true
+                    registeredLive.clear()
+                    deletedFromDir.clear()
+                    snapshot.children.forEach { child ->
+                        val uid = (child.child("uid").getValue(String::class.java)
+                            ?: child.child("userId").getValue(String::class.java)
+                            ?: child.key.orEmpty()).trim()
+                        if (uid.isBlank()) return@forEach
+                        if (child.child("deleted").getValue(Boolean::class.java) == true) {
+                            deletedFromDir.add(uid)
+                        } else {
+                            registeredLive.add(uid)
+                        }
+                    }
+                    emitState()
+                }
+                override fun onCancelled(error: DatabaseError) {}
+            }
+
+            val actL = object : ValueEventListener {
+                override fun onDataChange(snapshot: DataSnapshot) {
+                    activeLoaded = true
+                    activeLive.clear()
+                    snapshot.children.forEach { child ->
+                        val uid = (child.child("userId").getValue(String::class.java)
+                            ?: child.child("senderId").getValue(String::class.java)
+                            ?: child.key.orEmpty()).trim()
+                        if (uid.isNotBlank()) activeLive.add(uid)
+                    }
+                    emitState()
+                }
+                override fun onCancelled(error: DatabaseError) {}
+            }
+
+            deletedListener = delL
+            dirListener = dirL
+            activeListener = actL
+            deletedRef.addValueEventListener(delL)
+            dirRef.addValueEventListener(dirL)
+            activeRef.addValueEventListener(actL)
+        }
+
+        val authListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+            if (firebaseAuth.currentUser != null) {
+                attach()
+            } else {
+                detach()
+                deletedFromNode.clear()
+                deletedFromDir.clear()
+                registeredLive.clear()
+                activeLive.clear()
+                dirLoaded = false
+                activeLoaded = false
+            }
+        }
+        auth.addAuthStateListener(authListener)
+
+        awaitClose {
+            auth.removeAuthStateListener(authListener)
+            detach()
         }
     }
 
@@ -1858,6 +2132,7 @@ class CloudRepository {
     suspend fun purgeUserCloudData(uid: String): CloudPurgeResult {
         val cleanUid = uid.trim()
         if (cleanUid.isBlank()) return CloudPurgeResult(success = true, deletedNodes = 0)
+        isAccountDeletionInProgress = true
         val safeUid = cleanUid.replace(Regex("[.#$\\[\\]/]"), "_")
         var deletedCount = 0
         var coreFailedMessage: String? = null
@@ -1902,6 +2177,31 @@ class CloudRepository {
             )
         }
 
+        suspend fun batchRemoveChildren(
+            parentRef: com.google.firebase.database.DatabaseReference,
+            keys: Collection<String>
+        ) {
+            if (keys.isEmpty()) return
+            val updates = hashMapOf<String, Any?>()
+            keys.forEach { updates[it] = null }
+            val batchOk = kotlinx.coroutines.withTimeoutOrNull(10_000L) {
+                kotlinx.coroutines.suspendCancellableCoroutine<Boolean> { cont ->
+                    parentRef.updateChildren(updates)
+                        .addOnSuccessListener {
+                            if (cont.isActive) cont.resumeWith(Result.success(true))
+                        }
+                        .addOnFailureListener {
+                            if (cont.isActive) cont.resumeWith(Result.success(false))
+                        }
+                }
+            } == true
+            if (batchOk) {
+                deletedCount += keys.size
+            } else {
+                keys.forEach { key -> removeNode(parentRef.child(key)) }
+            }
+        }
+
         suspend fun readSnapshot(query: com.google.firebase.database.Query): DataSnapshot? {
             return kotlinx.coroutines.withTimeoutOrNull(10_000L) {
                 kotlinx.coroutines.suspendCancellableCoroutine<DataSnapshot?> { cont ->
@@ -1919,9 +2219,44 @@ class CloudRepository {
             }
         }
 
+        // Cancel pending onDisconnect handlers so RTDB never restores or races with removal
+        runCatching { database.getReference(USERS_PATH).child(cleanUid).onDisconnect().cancel() }
+
+        // 0. Write deleted_users tombstone (best-effort) so all other clients immediately hide this UID
+        kotlinx.coroutines.withTimeoutOrNull(5_000L) {
+            kotlinx.coroutines.suspendCancellableCoroutine<Unit> { cont ->
+                database.getReference(DELETED_USERS_PATH).child(safeUid)
+                    .setValue(System.currentTimeMillis())
+                    .addOnCompleteListener {
+                        if (cont.isActive) cont.resumeWith(Result.success(Unit))
+                    }
+            }
+        }
+
         // 1. Core user profile/presence nodes
         val removedActive = removeNode(database.getReference(USERS_PATH).child(cleanUid), required = true)
-        val removedRegistered = removeNode(database.getReference(REGISTERED_USERS_PATH).child(cleanUid), required = true)
+        if (safeUid != cleanUid) removeNode(database.getReference(USERS_PATH).child(safeUid))
+        // Replace registered_users/{uid} with a zero-PII deleted tombstone so other devices immediately
+        // purge this user from their local Contact List even if strict rules block top-level deleted_users
+        val tombstoneReplaced = kotlinx.coroutines.withTimeoutOrNull(10_000L) {
+            kotlinx.coroutines.suspendCancellableCoroutine<Boolean> { cont ->
+                database.getReference(REGISTERED_USERS_PATH).child(cleanUid)
+                    .setValue(mapOf("deleted" to true, "deletedAt" to System.currentTimeMillis()))
+                    .addOnSuccessListener {
+                        if (cont.isActive) cont.resumeWith(Result.success(true))
+                    }
+                    .addOnFailureListener {
+                        if (cont.isActive) cont.resumeWith(Result.success(false))
+                    }
+            }
+        } == true
+        val removedRegistered = if (tombstoneReplaced) {
+            deletedCount++
+            true
+        } else {
+            removeNode(database.getReference(REGISTERED_USERS_PATH).child(cleanUid), required = true)
+        }
+        if (safeUid != cleanUid) removeNode(database.getReference(REGISTERED_USERS_PATH).child(safeUid))
         if (!removedActive && !removedRegistered && isNetworkFailure) {
             return CloudPurgeResult(
                 success = false,
@@ -1937,45 +2272,41 @@ class CloudRepository {
 
         // 3. Incoming friend requests node + best-effort cleanup of outgoing requests
         removeNode(database.getReference(FRIEND_REQUESTS_PATH).child(cleanUid))
+        if (safeUid != cleanUid) removeNode(database.getReference(FRIEND_REQUESTS_PATH).child(safeUid))
         readSnapshot(database.getReference(FRIEND_REQUESTS_PATH))?.children?.forEach { targetNode ->
             val targetKey = targetNode.key ?: return@forEach
             if (targetNode.hasChild(cleanUid)) {
                 removeNode(database.getReference(FRIEND_REQUESTS_PATH).child(targetKey).child(cleanUid))
             }
+            if (safeUid != cleanUid && targetNode.hasChild(safeUid)) {
+                removeNode(database.getReference(FRIEND_REQUESTS_PATH).child(targetKey).child(safeUid))
+            }
         }
 
-        // 4. Public cloud messages sent by this user
+        // 4. Public cloud messages sent by this user (fast batch delete with fallback)
         val pubRef = database.getReference(MESSAGES_PATH)
-        val pubSnapshot = readSnapshot(pubRef.orderByChild("senderId").equalTo(cleanUid))
-            ?: readSnapshot(pubRef)
+        val pubKeysToDelete = mutableSetOf<String>()
+        val pubSnapshot = readSnapshot(pubRef)
         pubSnapshot?.children?.forEach { child ->
             val key = child.key ?: return@forEach
             val sender = child.child("senderId").getValue(String::class.java) ?: ""
-            if (sender == cleanUid) {
-                removeNode(pubRef.child(key))
+            if (sender == cleanUid || sender == safeUid) {
+                pubKeysToDelete.add(key)
             }
         }
+        batchRemoveChildren(pubRef, pubKeysToDelete)
 
-        // 5. Private cloud messages sent by or addressed to this user
+        // 5. Private cloud messages sent by or addressed to this user (fast batch delete with fallback)
         val privRef = database.getReference(PRIVATE_MESSAGES_PATH)
         val privKeysToDelete = mutableSetOf<String>()
-        val bySender = readSnapshot(privRef.orderByChild("senderId").equalTo(cleanUid))
-        val byRecipient = readSnapshot(privRef.orderByChild("recipientId").equalTo(cleanUid))
-        if (bySender != null || byRecipient != null) {
-            bySender?.children?.forEach { child -> child.key?.let { privKeysToDelete.add(it) } }
-            byRecipient?.children?.forEach { child -> child.key?.let { privKeysToDelete.add(it) } }
-        } else {
-            readSnapshot(privRef)?.children?.forEach { child ->
-                val sender = child.child("senderId").getValue(String::class.java) ?: ""
-                val recipient = child.child("recipientId").getValue(String::class.java) ?: ""
-                if (sender == cleanUid || recipient == cleanUid) {
-                    child.key?.let { privKeysToDelete.add(it) }
-                }
+        readSnapshot(privRef)?.children?.forEach { child ->
+            val sender = child.child("senderId").getValue(String::class.java) ?: ""
+            val recipient = child.child("recipientId").getValue(String::class.java) ?: ""
+            if (sender == cleanUid || sender == safeUid || recipient == cleanUid || recipient == safeUid) {
+                child.key?.let { privKeysToDelete.add(it) }
             }
         }
-        privKeysToDelete.forEach { msgKey ->
-            removeNode(privRef.child(msgKey))
-        }
+        batchRemoveChildren(privRef, privKeysToDelete)
 
         // 6. Private typing indicators & read receipts involving this user
         readSnapshot(database.getReference(TYPING_PRIVATE_PATH))?.children?.forEach { roomNode ->
@@ -2006,6 +2337,12 @@ class CloudRepository {
         )
     }
 }
+
+data class AccountDirectorySyncState(
+    val deletedUids: Set<String> = emptySet(),
+    val activeOrRegisteredUids: Set<String> = emptySet(),
+    val isDirectoryAuthoritative: Boolean = false
+)
 
 data class CloudPurgeResult(
     val success: Boolean,

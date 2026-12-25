@@ -230,6 +230,7 @@ fun CommunityScreen(
             else -> emptyList()
         }
 
+        val context = androidx.compose.ui.platform.LocalContext.current
         ChannelChatRoomDialog(
             channelInfo = channel,
             messages = channelMessages,
@@ -238,7 +239,55 @@ fun CommunityScreen(
                 viewModel.sendMessageToChannel(channel.tag, text)
             },
             onSendSosBeacon = {
-                viewModel.broadcastEmergencySos()
+                val batteryManager = context.getSystemService(android.content.Context.BATTERY_SERVICE) as? android.os.BatteryManager
+                val batteryLevel = batteryManager?.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
+                    ?.takeIf { it in 0..100 }
+                    ?: run {
+                        val intent = context.registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
+                        val level = intent?.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1) ?: -1
+                        val scale = intent?.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, -1) ?: -1
+                        if (level >= 0 && scale > 0) (level * 100) / scale else 0
+                    }
+
+                val hasFine = androidx.core.content.ContextCompat.checkSelfPermission(
+                    context,
+                    android.Manifest.permission.ACCESS_FINE_LOCATION
+                ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                val hasCoarse = androidx.core.content.ContextCompat.checkSelfPermission(
+                    context,
+                    android.Manifest.permission.ACCESS_COARSE_LOCATION
+                ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+
+                fun resolveFallbackLocation(): android.location.Location? {
+                    return try {
+                        val lm = context.getSystemService(android.content.Context.LOCATION_SERVICE) as? android.location.LocationManager ?: return null
+                        val gps = runCatching { lm.getLastKnownLocation(android.location.LocationManager.GPS_PROVIDER) }.getOrNull()
+                        val net = runCatching { lm.getLastKnownLocation(android.location.LocationManager.NETWORK_PROVIDER) }.getOrNull()
+                        val passive = runCatching { lm.getLastKnownLocation(android.location.LocationManager.PASSIVE_PROVIDER) }.getOrNull()
+                        listOfNotNull(gps, net, passive).maxByOrNull { it.time }
+                    } catch (_: SecurityException) {
+                        null
+                    }
+                }
+
+                if (hasFine || hasCoarse) {
+                    try {
+                        val fused = com.google.android.gms.location.LocationServices.getFusedLocationProviderClient(context)
+                        fused.lastLocation
+                            .addOnSuccessListener { loc ->
+                                val resolved = loc ?: resolveFallbackLocation()
+                                viewModel.broadcastEmergencySos(batteryLevel, resolved?.latitude, resolved?.longitude)
+                            }
+                            .addOnFailureListener {
+                                val resolved = resolveFallbackLocation()
+                                viewModel.broadcastEmergencySos(batteryLevel, resolved?.latitude, resolved?.longitude)
+                            }
+                    } catch (_: SecurityException) {
+                        viewModel.broadcastEmergencySos(batteryLevel, null, null)
+                    }
+                } else {
+                    viewModel.broadcastEmergencySos(batteryLevel, null, null)
+                }
             }
         )
     }

@@ -187,17 +187,23 @@ class CommunityViewModel(
 
     private var lastSosTime = 0L
 
-    fun broadcastEmergencySos(batteryLevel: Int = 85, lat: Double = -6.2088, lon: Double = 106.8456) {
+    fun broadcastEmergencySos(batteryLevel: Int, lat: Double?, lon: Double?) {
         val now = System.currentTimeMillis()
         if (now - lastSosTime < 30000) return // Rate limit: max 1 SOS per 30 seconds
-        
+
         lastSosTime = now
         viewModelScope.launch {
-            val content = "BATTERY:$batteryLevel|LAT:$lat|LON:$lon #sos"
+            val locSegment = if (lat != null && lon != null) {
+                "LAT:$lat|LON:$lon"
+            } else {
+                "GPS:UNAVAILABLE"
+            }
+            val content = "BATTERY:$batteryLevel|$locSegment #sos"
             repository.sendMessage(
                 content = content,
                 replyToMessage = null,
-                type = MessageType.SOS_BEACON
+                type = MessageType.SOS_BEACON,
+                isCriticalSos = true
             )
         }
     }

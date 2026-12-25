@@ -44,7 +44,12 @@ class BluetoothAdvertiser(private val context: Context) {
         }
     }
 
-    fun startAdvertising(payload: ByteArray = byteArrayOf(0x01), batteryMode: String = "BALANCED"): Boolean {
+    fun startAdvertising(
+        payload: ByteArray = byteArrayOf(0x01),
+        batteryMode: String = "BALANCED",
+        transmitPower: String = "HIGH",
+        isPowerSaver: Boolean = false
+    ): Boolean {
         if (!hasRequiredPermissions() || bluetoothAdapter?.isEnabled != true) {
             Log.w("BluetoothAdvertiser", "Cannot start advertising: missing permissions or Bluetooth disabled")
             return false
@@ -57,8 +62,19 @@ class BluetoothAdvertiser(private val context: Context) {
 
         stopAdvertising()
 
-        val mode = if (batteryMode == "HIGH_PERFORMANCE") AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY else AdvertiseSettings.ADVERTISE_MODE_BALANCED
-        val txPower = if (batteryMode == "HIGH_PERFORMANCE") AdvertiseSettings.ADVERTISE_TX_POWER_HIGH else AdvertiseSettings.ADVERTISE_TX_POWER_MEDIUM
+        val mode = when {
+            isPowerSaver || batteryMode == "LOW_POWER" || batteryMode == "BACKGROUND" -> AdvertiseSettings.ADVERTISE_MODE_LOW_POWER
+            batteryMode == "HIGH_PERFORMANCE" -> AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY
+            else -> AdvertiseSettings.ADVERTISE_MODE_BALANCED
+        }
+        val txPower = when {
+            isPowerSaver -> AdvertiseSettings.ADVERTISE_TX_POWER_LOW
+            transmitPower.equals("LOW", ignoreCase = true) -> AdvertiseSettings.ADVERTISE_TX_POWER_LOW
+            transmitPower.equals("MEDIUM", ignoreCase = true) -> AdvertiseSettings.ADVERTISE_TX_POWER_MEDIUM
+            transmitPower.equals("HIGH", ignoreCase = true) || transmitPower.equals("MAX", ignoreCase = true) -> AdvertiseSettings.ADVERTISE_TX_POWER_HIGH
+            batteryMode == "HIGH_PERFORMANCE" -> AdvertiseSettings.ADVERTISE_TX_POWER_HIGH
+            else -> AdvertiseSettings.ADVERTISE_TX_POWER_MEDIUM
+        }
 
         val settings = AdvertiseSettings.Builder()
             .setAdvertiseMode(mode)

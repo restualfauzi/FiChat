@@ -51,6 +51,29 @@ class MeshRepositoryImpl(
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val deletedConversationsMap = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val deletedMessageIdsSet = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val deletedCloudUidsSet = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val autoRepliedMessageIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val lastAutoReplyBySender = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    private fun isLikelyFirebaseUid(id: String): Boolean {
+        val trimmed = id.trim()
+        return trimmed.length in 20..36 && trimmed.all { it.isLetterOrDigit() }
+    }
+
+    private fun isDeletedCloudUid(id: String): Boolean {
+        val clean = id.trim()
+        if (clean.isEmpty() || deletedCloudUidsSet.isEmpty()) return false
+        val safeKey = clean.replace(Regex("[.#$\\[\\]/]"), "_")
+        if (clean in deletedCloudUidsSet || safeKey in deletedCloudUidsSet) return true
+        val cleanShort = formatDisplayUid(clean)
+        if (cleanShort != "FC-00000000") {
+            return deletedCloudUidsSet.any { del ->
+                val delShort = formatDisplayUid(del)
+                delShort != "FC-00000000" && delShort == cleanShort
+            }
+        }
+        return false
+    }
 
     private val cachedUserProfileState: StateFlow<UserProfile> = preferencesRepository.userProfileFlow.stateIn(
         scope = scope,
@@ -77,8 +100,22 @@ class MeshRepositoryImpl(
             }
         }
         scope.launch {
-            preferencesRepository.meshBatteryModeFlow.collect { mode ->
+            combine(
+                preferencesRepository.meshBatteryModeFlow,
+                preferencesRepository.meshTransmitPowerFlow,
+                preferencesRepository.isPowerSaverEnabledFlow
+            ) { mode, txPower, powerSaver ->
+                Triple(mode, txPower, powerSaver)
+            }.distinctUntilChanged().collect { (mode, txPower, powerSaver) ->
+                val changed = meshManager.batteryMode != mode ||
+                    meshManager.transmitPower != txPower ||
+                    meshManager.isPowerSaverEnabled != powerSaver
                 meshManager.batteryMode = mode
+                meshManager.transmitPower = txPower
+                meshManager.isPowerSaverEnabled = powerSaver
+                if (changed) {
+                    meshManager.refreshRadioSettings()
+                }
             }
         }
         scope.launch {
@@ -278,30 +315,8 @@ class MeshRepositoryImpl(
                     playCriticalSosAlarm()
                 }
 
-                // Auto-Responder logic
-                val currentUser = cachedUserProfileState.value
-                val myUidTrim = currentUser.id.trim()
-                val myCloudUid = cloudRepository?.currentAuthUid.orEmpty().trim()
-                val recipientTrim = (meshMessage.recipientId ?: "").trim()
-                val isRecipientMe = recipientTrim.isNotEmpty() && (
-                    (myUidTrim.isNotEmpty() && (recipientTrim == myUidTrim ||
-                        (recipientTrim.length >= 8 && myUidTrim.length >= 8 && recipientTrim.take(8) == myUidTrim.take(8)))) ||
-                        (myCloudUid.isNotEmpty() && (recipientTrim == myCloudUid ||
-                            (recipientTrim.length >= 8 && myCloudUid.length >= 8 && recipientTrim.take(8) == myCloudUid.take(8))))
-                    )
-                if (isRecipientMe && meshMessage.type == MessageType.TEXT && !meshMessage.content.startsWith("[Auto-Reply]")) {
-                    val autoReplyContent = autoResponderMessageFlow.first()
-                    if (!autoReplyContent.isNullOrBlank()) {
-                        scope.launch {
-                            delay(2000) // Small delay before auto-reply
-                            sendMessage(
-                                content = "[Auto-Reply] $autoReplyContent",
-                                recipientId = meshMessage.senderId,
-                                replyToMessage = meshMessage
-                            )
-                        }
-                    }
-                }
+                // Auto-Responder logic (supports both plain TEXT and E2EE PRIVATE_ENCRYPTED)
+                maybeTriggerAutoResponder(meshMessage, viaCloud = false)
 
                 // Process Live Location Updates
                 if (meshMessage.type == MessageType.LOCATION && meshMessage.latitude != null && meshMessage.longitude != null) {
@@ -340,7 +355,11 @@ class MeshRepositoryImpl(
                 cloudRepository?.getPrivateCloudMessagesFlow()?.collect { cloudMsgs ->
                     cloudMsgs.forEach { cloudMsg ->
                         if (!cloudMsg.recipientId.isNullOrBlank()) {
+                            val alreadySaved = db.messageDao().exists(cloudMsg.id)
                             saveIncomingMessageToLocalDb(cloudMsg)
+                            if (!alreadySaved) {
+                                maybeTriggerAutoResponder(cloudMsg, viaCloud = true)
+                            }
                         }
                     }
                 }
@@ -349,12 +368,43 @@ class MeshRepositoryImpl(
             }
         }
 
+        // Observe deleted cloud accounts & authoritative directory to purge deleted users from local Room Contact List
+        scope.launch {
+            try {
+                cloudRepository?.observeAccountDirectorySyncFlow()?.collect { syncState ->
+                    if (syncState.deletedUids.isNotEmpty()) {
+                        deletedCloudUidsSet.addAll(syncState.deletedUids)
+                    }
+                    val myLocalId = cachedUserProfileState.value.id.trim()
+                    val myCloudUid = cloudRepository.currentAuthUid.orEmpty().trim()
+                    val localContacts = db.contactDao().getAllContactsList()
+                    localContacts.forEach { contact ->
+                        val cid = contact.id.trim()
+                        if (cid.isEmpty() || cid == myLocalId || (myCloudUid.isNotEmpty() && cid == myCloudUid)) {
+                            return@forEach
+                        }
+                        val explicitlyDeleted = isDeletedCloudUid(cid)
+                        val missingFromAuthoritativeDir = syncState.isDirectoryAuthoritative &&
+                            isLikelyFirebaseUid(cid) &&
+                            cid !in syncState.activeOrRegisteredUids &&
+                            !isDeviceConnectedOnLocalMesh(cid)
+                        if (explicitlyDeleted || missingFromAuthoritativeDir) {
+                            deletedCloudUidsSet.add(cid)
+                            db.contactDao().deleteContactById(contact.id)
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                android.util.Log.e("MeshRepositoryImpl", "Error syncing deleted cloud accounts", e)
+            }
+        }
+
         // Observe incoming Online Cloud Friend Requests and sync into Room
         scope.launch {
             try {
                 cloudRepository?.observeIncomingCloudFriendRequests()?.collect { requests ->
                     requests.forEach { req ->
-                        if (req.senderId.isBlank()) return@forEach
+                        if (req.senderId.isBlank() || isDeletedCloudUid(req.senderId)) return@forEach
                         when (req.status) {
                             "pending" -> {
                                 val existing = db.contactDao().getContactById(req.senderId)
@@ -423,7 +473,7 @@ class MeshRepositoryImpl(
                     if (photoMap.isEmpty()) return@collect
                     val rawContacts = db.contactDao().getAllContactEntitiesFlow().first()
                     rawContacts.forEach { contact ->
-                        if (contact.photoUrl.isNullOrBlank()) {
+                        if (contact.photoUrl.isNullOrBlank() && !isDeletedCloudUid(contact.id)) {
                             val shortUid = formatDisplayUid(contact.id)
                             val nameKey = "name:${contact.name.trim().lowercase()}"
                             val resolved = photoMap[contact.id.trim()]
@@ -498,6 +548,101 @@ class MeshRepositoryImpl(
                     delay((interval * 60 * 1000).toLong())
                     broadcastCurrentLocation()
                 }
+            }
+        }
+    }
+
+    private fun maybeTriggerAutoResponder(incomingMsg: MeshMessage, viaCloud: Boolean) {
+        if (incomingMsg.type != MessageType.TEXT && incomingMsg.type != MessageType.PRIVATE_ENCRYPTED) return
+        val recipientTrim = (incomingMsg.recipientId ?: "").trim()
+        val senderTrim = incomingMsg.senderId.trim()
+        if (recipientTrim.isEmpty() || senderTrim.isEmpty()) return
+
+        // Only auto-reply to fresh live messages (within 2 minutes) so historical sync never triggers spam
+        val now = System.currentTimeMillis()
+        if (incomingMsg.timestamp > 0L && (now - incomingMsg.timestamp) > 120_000L) return
+
+        val currentUser = cachedUserProfileState.value
+        val myUidTrim = currentUser.id.trim()
+        val myCloudUid = cloudRepository?.currentAuthUid.orEmpty().trim()
+        fun matchesSelf(id: String): Boolean {
+            if (id.isEmpty()) return false
+            if (myUidTrim.isNotEmpty() && (id == myUidTrim ||
+                    (id.length >= 8 && myUidTrim.length >= 8 && id.take(8) == myUidTrim.take(8)) ||
+                    (formatDisplayUid(id) != "FC-00000000" && formatDisplayUid(id) == formatDisplayUid(myUidTrim)))) {
+                return true
+            }
+            if (myCloudUid.isNotEmpty() && (id == myCloudUid ||
+                    (id.length >= 8 && myCloudUid.length >= 8 && id.take(8) == myCloudUid.take(8)) ||
+                    (formatDisplayUid(id) != "FC-00000000" && formatDisplayUid(id) == formatDisplayUid(myCloudUid)))) {
+                return true
+            }
+            return false
+        }
+
+        if (matchesSelf(senderTrim) || !matchesSelf(recipientTrim)) return
+        if (!autoRepliedMessageIds.add(incomingMsg.id)) return
+
+        scope.launch {
+            try {
+                val autoReplyContent = autoResponderMessageFlow.first()?.trim()
+                if (autoReplyContent.isNullOrBlank()) return@launch
+
+                val senderContact = db.contactDao().getContactById(senderTrim)
+                if (senderContact?.isBlocked == true) return@launch
+
+                val crypto = com.visentastudio.fichat.data.security.CryptoManager()
+                val senderPubKey = senderContact?.publicKey?.takeIf { it.isNotBlank() }
+                    ?: runCatching { crypto.extractEmbeddedSenderPublicKey(incomingMsg.content) }.getOrNull()
+                val plainIncoming = if (incomingMsg.type == MessageType.PRIVATE_ENCRYPTED) {
+                    runCatching { crypto.decryptMessage(incomingMsg.content, senderPubKey.orEmpty()) }
+                        .getOrDefault(incomingMsg.content)
+                } else {
+                    incomingMsg.content
+                }
+                if (plainIncoming.startsWith("[Auto-Reply]", ignoreCase = true)) return@launch
+
+                // Anti-loop cooldown: at most 1 auto-reply per sender every 60 seconds
+                val lastSentAt = lastAutoReplyBySender[senderTrim] ?: 0L
+                val sendNow = System.currentTimeMillis()
+                if (sendNow - lastSentAt < 60_000L) return@launch
+                lastAutoReplyBySender[senderTrim] = sendNow
+
+                delay(1500)
+
+                val replyPlain = "[Auto-Reply] $autoReplyContent"
+                val shouldEncrypt = incomingMsg.type == MessageType.PRIVATE_ENCRYPTED && !senderPubKey.isNullOrBlank()
+                val outgoingType = if (shouldEncrypt) MessageType.PRIVATE_ENCRYPTED else MessageType.TEXT
+                val outgoingContent = if (shouldEncrypt) {
+                    runCatching { crypto.encryptMessage(replyPlain, senderPubKey!!) }.getOrDefault(replyPlain)
+                } else {
+                    replyPlain
+                }
+
+                val sentMsg = sendMessage(
+                    content = outgoingContent,
+                    replyToMessage = incomingMsg,
+                    type = outgoingType,
+                    isCloud = false,
+                    recipientId = senderTrim
+                )
+
+                val shouldSendCloud = (viaCloud || !isDeviceConnectedOnLocalMesh(senderTrim)) &&
+                    cloudRepository != null &&
+                    cloudRepository.isSignedIn &&
+                    networkMonitor.isOnline.value
+                if (shouldSendCloud) {
+                    val user = cachedUserProfileState.value.takeIf { it.id.isNotBlank() } ?: userProfileFlow.first()
+                    val photoUrl = user.photoUrl?.takeIf { it.isNotBlank() } ?: cloudRepository?.currentAuthPhotoUrl
+                    cloudRepository?.sendCloudMessage(
+                        sentMsg.copy(
+                            isCloud = true,
+                            senderPhotoUrl = photoUrl
+                        )
+                    )
+                }
+            } catch (e: Exception) {
+                android.util.Log.w("MeshRepositoryImpl", "Auto-responder failed", e)
             }
         }
     }
@@ -658,6 +803,7 @@ class MeshRepositoryImpl(
 
         // Handle incoming Friend Request
         if (meshMessage.type == MessageType.FRIEND_REQUEST && isRecipientMe) {
+            if (isDeletedCloudUid(meshMessage.senderId)) return
             val existing = db.contactDao().getContactById(meshMessage.senderId)
             val embeddedPubKey = extractPublicKeyFromControlPayload(meshMessage.content)
             val isBrandNew = existing == null
@@ -692,6 +838,7 @@ class MeshRepositoryImpl(
 
         // Handle incoming Friend Accept
         if (meshMessage.type == MessageType.FRIEND_ACCEPT && isRecipientMe) {
+            if (isDeletedCloudUid(meshMessage.senderId)) return
             val existing = db.contactDao().getContactById(meshMessage.senderId)
             val embeddedPubKey = extractPublicKeyFromControlPayload(meshMessage.content)
             val updated = if (existing != null) {
@@ -740,7 +887,7 @@ class MeshRepositoryImpl(
             val senderEmbeddedKey = runCatching {
                 com.visentastudio.fichat.data.security.CryptoManager().extractEmbeddedSenderPublicKey(meshMessage.content)
             }.getOrNull()
-            if (!senderEmbeddedKey.isNullOrBlank()) {
+            if (!senderEmbeddedKey.isNullOrBlank() && !isDeletedCloudUid(meshMessage.senderId)) {
                 val existingSender = db.contactDao().getContactById(meshMessage.senderId)
                 if (existingSender != null && existingSender.publicKey != senderEmbeddedKey) {
                     db.contactDao().insertOrUpdateContact(existingSender.copy(publicKey = senderEmbeddedKey))
@@ -776,8 +923,12 @@ class MeshRepositoryImpl(
             }
         }
 
-        // Auto-create / Auto-heal contact for direct messages (No friend request approvals required!)
-        if (!isMe(meshMessage.senderId) && meshMessage.senderId.isNotBlank()) {
+        // Auto-create / Auto-heal contact for direct messages (never resurrect deleted accounts or strangers from public chat)
+        if ((isPrivateMessage || senderContact != null) &&
+            !isMe(meshMessage.senderId) &&
+            meshMessage.senderId.isNotBlank() &&
+            !isDeletedCloudUid(meshMessage.senderId)
+        ) {
             val contactName = if (meshMessage.senderName.isNotBlank() && meshMessage.senderName != "User") meshMessage.senderName else "FiChat User"
             val contactToSave = senderContact?.copy(
                 name = contactName,
@@ -1293,8 +1444,10 @@ class MeshRepositoryImpl(
     override suspend fun deleteAccountAndData(): com.visentastudio.fichat.domain.repository.DeleteAccountResult {
         val currentUser = runCatching { com.google.firebase.auth.FirebaseAuth.getInstance().currentUser }.getOrNull()
         if (currentUser != null) {
+            cloudRepository?.isAccountDeletionInProgress = true
             val cloudResult = cloudRepository?.purgeUserCloudData(currentUser.uid)
             if (cloudResult != null && !cloudResult.success && cloudResult.networkError) {
+                cloudRepository.isAccountDeletionInProgress = false
                 return com.visentastudio.fichat.domain.repository.DeleteAccountResult.NetworkError
             }
 
@@ -1311,6 +1464,7 @@ class MeshRepositoryImpl(
             }
 
             if (deleteOutcome == null) {
+                cloudRepository?.isAccountDeletionInProgress = false
                 return com.visentastudio.fichat.domain.repository.DeleteAccountResult.NetworkError
             }
 
@@ -1319,10 +1473,14 @@ class MeshRepositoryImpl(
                 return when (authError) {
                     is com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException ->
                         com.visentastudio.fichat.domain.repository.DeleteAccountResult.RequiresRecentLogin
-                    is com.google.firebase.FirebaseNetworkException ->
+                    is com.google.firebase.FirebaseNetworkException -> {
+                        cloudRepository?.isAccountDeletionInProgress = false
                         com.visentastudio.fichat.domain.repository.DeleteAccountResult.NetworkError
-                    else ->
+                    }
+                    else -> {
+                        cloudRepository?.isAccountDeletionInProgress = false
                         com.visentastudio.fichat.domain.repository.DeleteAccountResult.Failed(authError.localizedMessage)
+                    }
                 }
             }
 
@@ -1332,6 +1490,7 @@ class MeshRepositoryImpl(
         meshManager.stopMeshService()
         wipeAllLocalStores(preserveUserId = false)
         preferencesRepository.setOnboardingCompleted(false)
+        cloudRepository?.isAccountDeletionInProgress = false
         meshManager.startMeshService()
         return com.visentastudio.fichat.domain.repository.DeleteAccountResult.Success
     }

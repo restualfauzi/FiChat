@@ -78,6 +78,8 @@ fun MainScreen(
     repository: com.visentastudio.fichat.domain.repository.MeshRepository? = null,
     cloudRepository: com.visentastudio.fichat.data.repository.CloudRepository = remember { com.visentastudio.fichat.data.repository.CloudRepository() },
     onGoogleSignIn: () -> Unit = {},
+    onReauthenticateForDelete: (((Boolean, String?) -> Unit) -> Unit)? = null,
+    onGoogleSignOutCleanup: () -> Unit = {},
     playInAppUpdateManager: com.visentastudio.fichat.data.update.PlayInAppUpdateManager? = null,
     onStartPlayUpdate: (preferImmediate: Boolean) -> Unit = {},
     onCheckPlayUpdate: (() -> Unit)? = null
@@ -433,6 +435,8 @@ fun MainScreen(
                                 4 -> ProfileScreen(
                                     viewModel = profileViewModel,
                                     onGoogleSignIn = onGoogleSignIn,
+                                    onReauthenticateForDelete = onReauthenticateForDelete,
+                                    onGoogleSignOutCleanup = onGoogleSignOutCleanup,
                                     isPremium = billingState.isPremium,
                                     activePlanId = billingState.activePlanId,
                                     onOpenPaywall = openPaywall,

@@ -33,16 +33,20 @@ class BluetoothScanner(private val context: Context) {
         }
     }
 
-    fun startBleScan(scanCallback: ScanCallback, batteryMode: String = "BALANCED"): Boolean {
+    fun startBleScan(
+        scanCallback: ScanCallback,
+        batteryMode: String = "BALANCED",
+        isPowerSaver: Boolean = false
+    ): Boolean {
         if (!hasRequiredPermissions() || bluetoothAdapter?.isEnabled != true) {
             Log.w("BluetoothScanner", "Cannot start scan: permissions missing or Bluetooth disabled")
             return false
         }
         return try {
             val powerManager = context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
-            val isPowerSave = powerManager?.isPowerSaveMode == true
+            val isSystemPowerSave = powerManager?.isPowerSaveMode == true
             val mode = when {
-                isPowerSave || batteryMode == "LOW_POWER" || batteryMode == "BACKGROUND" -> ScanSettings.SCAN_MODE_LOW_POWER
+                isPowerSaver || isSystemPowerSave || batteryMode == "LOW_POWER" || batteryMode == "BACKGROUND" -> ScanSettings.SCAN_MODE_LOW_POWER
                 batteryMode == "HIGH_PERFORMANCE" -> ScanSettings.SCAN_MODE_LOW_LATENCY
                 else -> ScanSettings.SCAN_MODE_BALANCED
             }
@@ -62,9 +66,9 @@ class BluetoothScanner(private val context: Context) {
             false
         } catch (e: Exception) {
             try {
-                val mode = when (batteryMode) {
-                    "LOW_POWER", "BACKGROUND" -> ScanSettings.SCAN_MODE_LOW_POWER
-                    "HIGH_PERFORMANCE" -> ScanSettings.SCAN_MODE_LOW_LATENCY
+                val mode = when {
+                    isPowerSaver || batteryMode == "LOW_POWER" || batteryMode == "BACKGROUND" -> ScanSettings.SCAN_MODE_LOW_POWER
+                    batteryMode == "HIGH_PERFORMANCE" -> ScanSettings.SCAN_MODE_LOW_LATENCY
                     else -> ScanSettings.SCAN_MODE_BALANCED
                 }
                 val settings = ScanSettings.Builder()
