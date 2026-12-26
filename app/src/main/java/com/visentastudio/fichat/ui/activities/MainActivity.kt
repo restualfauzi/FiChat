@@ -244,6 +244,7 @@ class MainActivity : FragmentActivity() {
             val chatsTabLabels = remember(appLanguage) { com.visentastudio.fichat.ui.localization.chatsTabLabelsFor(appLanguage) }
             val locationBubbleStrings = remember(appLanguage) { com.visentastudio.fichat.ui.localization.locationBubbleStringsFor(appLanguage) }
             val proFeaturesStrings = remember(appLanguage) { com.visentastudio.fichat.ui.localization.proFeaturesStringsFor(appLanguage) }
+            val extraUiStrings = remember(appLanguage) { com.visentastudio.fichat.ui.localization.extraUiStringsFor(appLanguage) }
             val layoutDirection = if (LanguageManager.isRtl(appLanguage)) {
                 LayoutDirection.Rtl
             } else {
@@ -311,6 +312,7 @@ class MainActivity : FragmentActivity() {
                     com.visentastudio.fichat.ui.localization.LocalChatsTabLabels provides chatsTabLabels,
                     com.visentastudio.fichat.ui.localization.LocalLocationBubbleStrings provides locationBubbleStrings,
                     com.visentastudio.fichat.ui.localization.LocalProFeaturesStrings provides proFeaturesStrings,
+                    com.visentastudio.fichat.ui.localization.LocalExtraUiStrings provides extraUiStrings,
                     LocalLayoutDirection provides layoutDirection
                 ) {
                 FiChatTheme(darkTheme = isDarkTheme, themeVariant = darkModePref) {

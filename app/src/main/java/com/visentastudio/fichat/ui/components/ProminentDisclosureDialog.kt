@@ -141,7 +141,7 @@ fun ProminentDisclosureDialog(
                     Spacer(modifier = Modifier.height(12.dp))
 
                     Text(
-                        text = "Note: These permissions allow the offline mesh network to remain connected even when the app is closed or in the background. Your data is processed locally on your device for mesh routing and is never sold or shared with third parties.",
+                        text = com.visentastudio.fichat.ui.localization.LocalExtraUiStrings.current.disclosureNote,
                         style = FiTypography.bodySmall,
                         color = FiSecondaryText,
                         fontSize = 11.sp,

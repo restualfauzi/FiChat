@@ -154,6 +154,10 @@ fun PrivateChatScreen(
     val isPartnerTyping by viewModel.isPartnerTyping.collectAsState()
     val partnerLastReadTimestamp by viewModel.partnerLastReadTimestamp.collectAsState()
     val contactState by viewModel.contactState.collectAsState()
+    val isBlocked by viewModel.isBlockedState.collectAsState()
+    val pendingRequestState by viewModel.pendingRequestState.collectAsState()
+    val pendingOutgoingState by viewModel.pendingOutgoingState.collectAsState()
+    val isFriendshipResolved by viewModel.isFriendshipResolved.collectAsState()
     val isPttTransmitting by viewModel.isPttTransmitting.collectAsState()
     val isPttReceiving by viewModel.isPttReceiving.collectAsState()
     val selectedVoiceFilter by viewModel.selectedVoiceFilter.collectAsState()
@@ -186,14 +190,18 @@ fun PrivateChatScreen(
             val cId = contactId.trim()
             val cName = contactName.trim().lowercase()
             val dName = dev.name.trim().lowercase()
+            val cShort = com.visentastudio.fichat.domain.model.formatDisplayUid(cId)
 
             devId == cId ||
             (devId.length >= 8 && cId.length >= 8 && (devId.startsWith(cId) || cId.startsWith(devId))) ||
-            com.visentastudio.fichat.domain.model.formatDisplayUid(devId) == com.visentastudio.fichat.domain.model.formatDisplayUid(cId) ||
+            (cShort != "FC-00000000" && com.visentastudio.fichat.domain.model.formatDisplayUid(devId) == cShort) ||
             (dName.isNotBlank() && !dName.startsWith("fichat node") && cName.isNotBlank() && dName == cName)
         }
     }
     val isConnected = connectedDevice != null
+    val isMeshConnected = connectedDevice != null && !connectedDevice.isCloud
+    val isFriend = contactState != null && !isBlocked
+    val canSendMessages = !isBlocked && (isFriend || isMeshConnected)
     val partnerAvatarUrl = remember(contactState?.photoUrl, connectedDevice?.photoUrl, messages, userProfile.id, cloudUserId) {
         contactState?.photoUrl?.takeIf { it.isNotBlank() }
             ?: connectedDevice?.photoUrl?.takeIf { it.isNotBlank() }
@@ -333,80 +341,82 @@ fun PrivateChatScreen(
                     }
                 }
 
-                // Private Push-to-Talk (Hold to talk) Button with walkie-talkie press/release haptics
-                var isPrivatePttPressed by remember { mutableStateOf(false) }
-                val privatePttScale by androidx.compose.animation.core.animateFloatAsState(
-                    targetValue = if (isPrivatePttPressed || isPttTransmitting) 0.88f else 1f,
-                    animationSpec = androidx.compose.animation.core.spring(
-                        dampingRatio = androidx.compose.animation.core.Spring.DampingRatioMediumBouncy,
-                        stiffness = androidx.compose.animation.core.Spring.StiffnessMedium
-                    ),
-                    label = "private_ptt_scale"
-                )
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .graphicsLayer {
-                            scaleX = privatePttScale
-                            scaleY = privatePttScale
-                        }
-                        .testTag("private_ptt_button")
-                        .clip(androidx.compose.foundation.shape.CircleShape)
-                        .background(
-                            when {
-                                isPttTransmitting -> Color(0xFF34C759).copy(alpha = 0.22f)
-                                isPttReceiving -> IosSystemBlue.copy(alpha = 0.18f)
-                                else -> Color.Transparent
+                if (canSendMessages) {
+                    // Private Push-to-Talk (Hold to talk) Button with walkie-talkie press/release haptics
+                    var isPrivatePttPressed by remember { mutableStateOf(false) }
+                    val privatePttScale by androidx.compose.animation.core.animateFloatAsState(
+                        targetValue = if (isPrivatePttPressed || isPttTransmitting) 0.88f else 1f,
+                        animationSpec = androidx.compose.animation.core.spring(
+                            dampingRatio = androidx.compose.animation.core.Spring.DampingRatioMediumBouncy,
+                            stiffness = androidx.compose.animation.core.Spring.StiffnessMedium
+                        ),
+                        label = "private_ptt_scale"
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .graphicsLayer {
+                                scaleX = privatePttScale
+                                scaleY = privatePttScale
                             }
-                        )
-                        .pointerInput(Unit) {
-                            detectTapGestures(
-                                onPress = {
-                                    val hasMic = androidx.core.content.ContextCompat.checkSelfPermission(
-                                        context, android.Manifest.permission.RECORD_AUDIO
-                                    ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-                                    if (!hasMic) {
-                                        com.visentastudio.fichat.ui.tools.HapticFeedbackHelper.performPttDenied(context)
-                                        pttPermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
-                                        return@detectTapGestures
-                                    }
-                                    isPrivatePttPressed = true
-                                    com.visentastudio.fichat.ui.tools.HapticFeedbackHelper.performPttPress(context)
-                                    viewModel.startPrivatePtt()
-                                    try {
-                                        tryAwaitRelease()
-                                    } finally {
-                                        isPrivatePttPressed = false
-                                        com.visentastudio.fichat.ui.tools.HapticFeedbackHelper.performPttRelease(context)
-                                        viewModel.stopPrivatePtt()
-                                    }
+                            .testTag("private_ptt_button")
+                            .clip(androidx.compose.foundation.shape.CircleShape)
+                            .background(
+                                when {
+                                    isPttTransmitting -> Color(0xFF34C759).copy(alpha = 0.22f)
+                                    isPttReceiving -> IosSystemBlue.copy(alpha = 0.18f)
+                                    else -> Color.Transparent
                                 }
                             )
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = if (isPttTransmitting || isPttReceiving)
-                            Icons.Default.GraphicEq
-                        else
-                            Icons.Default.RecordVoiceOver,
-                        contentDescription = socialExtraStrings.privatePttLabel,
-                        tint = when {
-                            isPttTransmitting -> Color(0xFF34C759)
-                            isPttReceiving -> IosSystemBlue
-                            else -> FiSecondaryText
-                        },
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
+                            .pointerInput(canSendMessages) {
+                                detectTapGestures(
+                                    onPress = {
+                                        val hasMic = androidx.core.content.ContextCompat.checkSelfPermission(
+                                            context, android.Manifest.permission.RECORD_AUDIO
+                                        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                                        if (!hasMic) {
+                                            com.visentastudio.fichat.ui.tools.HapticFeedbackHelper.performPttDenied(context)
+                                            pttPermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+                                            return@detectTapGestures
+                                        }
+                                        isPrivatePttPressed = true
+                                        com.visentastudio.fichat.ui.tools.HapticFeedbackHelper.performPttPress(context)
+                                        viewModel.startPrivatePtt()
+                                        try {
+                                            tryAwaitRelease()
+                                        } finally {
+                                            isPrivatePttPressed = false
+                                            com.visentastudio.fichat.ui.tools.HapticFeedbackHelper.performPttRelease(context)
+                                            viewModel.stopPrivatePtt()
+                                        }
+                                    }
+                                )
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (isPttTransmitting || isPttReceiving)
+                                Icons.Default.GraphicEq
+                            else
+                                Icons.Default.RecordVoiceOver,
+                            contentDescription = socialExtraStrings.privatePttLabel,
+                            tint = when {
+                                isPttTransmitting -> Color(0xFF34C759)
+                                isPttReceiving -> IosSystemBlue
+                                else -> FiSecondaryText
+                            },
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
 
-                // Secret Message Toggle Button
-                IconButton(onClick = { isSelfDestructMode = !isSelfDestructMode }) {
-                    Icon(
-                        imageVector = Icons.Default.LocalFireDepartment,
-                        contentDescription = strings.secretModeActive,
-                        tint = if (isSelfDestructMode) IosSystemRed else FiSecondaryText
-                    )
+                    // Secret Message Toggle Button
+                    IconButton(onClick = { isSelfDestructMode = !isSelfDestructMode }) {
+                        Icon(
+                            imageVector = Icons.Default.LocalFireDepartment,
+                            contentDescription = strings.secretModeActive,
+                            tint = if (isSelfDestructMode) IosSystemRed else FiSecondaryText
+                        )
+                    }
                 }
 
                 // Delete Entire Conversation Button
@@ -693,76 +703,130 @@ fun PrivateChatScreen(
             }
         }
 
-        ChatInput(
-            onSendMessage = { text, isSelfDestruct ->
-                viewModel.sendMessage(text, replyingToMessage, isSelfDestruct = isSelfDestruct || isSelfDestructMode)
-                replyingToMessage = null
-            },
-            onSendImage = { base64Image ->
-                viewModel.sendImageMessage(base64Image)
-            },
-            onSendLocation = {
-                viewModel.sendLocationMessage()
-            },
-            replyingToMessage = replyingToMessage,
-            onCancelReply = { replyingToMessage = null },
-            isRecordingVoiceNote = isRecordingVoiceNote,
-            recordingDurationMs = recordingDurationMs,
-            recordingAmplitudes = recordingAmplitudes,
-            selectedVoiceFilter = selectedVoiceFilter,
-            onSelectVoiceFilter = { viewModel.setVoiceFilter(it) },
-            isCloud = false,
-            isPremium = isPremium,
-            languageCode = languageCode,
-            lockMediaForPro = !isConnected,
-            onRequirePremium = { onRequirePremium(socialStrings.cloudProOnlyDesc) },
-            onTextChanged = { viewModel.onTypingChanged(it) },
-            onStartVoiceNote = {
-                if (androidx.core.content.ContextCompat.checkSelfPermission(
+        if (isFriendshipResolved && !canSendMessages) {
+            PrivateChatFriendGateBar(
+                contactName = contactName,
+                isBlocked = isBlocked,
+                hasIncomingRequest = pendingRequestState != null,
+                hasOutgoingRequest = pendingOutgoingState != null,
+                socialStrings = socialStrings,
+                languageCode = languageCode,
+                onAddFriend = {
+                    viewModel.sendFriendRequest(contactName)
+                    android.widget.Toast.makeText(
                         context,
-                        android.Manifest.permission.RECORD_AUDIO
-                    ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-                ) {
-                    if (!viewModel.startRecordingVoiceNote()) {
-                        android.widget.Toast.makeText(
-                            context,
-                            vnFeedback.recordFailedToast,
-                            android.widget.Toast.LENGTH_SHORT
-                        ).show()
-                    }
-                } else {
-                    audioPermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+                        socialStrings.friendRequestSentToast(contactName),
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                },
+                onAcceptRequest = {
+                    viewModel.acceptFriendRequest()
+                    android.widget.Toast.makeText(
+                        context,
+                        socialStrings.friendRequestAcceptedToast(contactName),
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                },
+                onDeclineRequest = {
+                    viewModel.declineFriendRequest()
                 }
-            },
-            onStopVoiceNote = {
-                when (viewModel.stopRecordingAndSendVoiceNote(replyingToMessage)) {
-                    is com.visentastudio.fichat.data.media.VoiceNoteStopResult.TooShort -> {
+            )
+        } else if (isFriendshipResolved) {
+            if (!isFriend && isMeshConnected) {
+                OfflineMeshNonFriendNoticeStrip(
+                    hasIncomingRequest = pendingRequestState != null,
+                    hasOutgoingRequest = pendingOutgoingState != null,
+                    socialStrings = socialStrings,
+                    languageCode = languageCode,
+                    onAddFriend = {
+                        viewModel.sendFriendRequest(contactName)
                         android.widget.Toast.makeText(
                             context,
-                            vnFeedback.tooShortToast,
+                            socialStrings.friendRequestSentToast(contactName),
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    },
+                    onAcceptRequest = {
+                        viewModel.acceptFriendRequest()
+                        android.widget.Toast.makeText(
+                            context,
+                            socialStrings.friendRequestAcceptedToast(contactName),
                             android.widget.Toast.LENGTH_SHORT
                         ).show()
                     }
-                    is com.visentastudio.fichat.data.media.VoiceNoteStopResult.Failed -> {
-                        android.widget.Toast.makeText(
+                )
+            }
+            ChatInput(
+                onSendMessage = { text, isSelfDestruct ->
+                    viewModel.sendMessage(text, replyingToMessage, isSelfDestruct = isSelfDestruct || isSelfDestructMode)
+                    replyingToMessage = null
+                },
+                onSendImage = { base64Image ->
+                    viewModel.sendImageMessage(base64Image)
+                },
+                onSendLocation = {
+                    viewModel.sendLocationMessage()
+                },
+                replyingToMessage = replyingToMessage,
+                onCancelReply = { replyingToMessage = null },
+                isRecordingVoiceNote = isRecordingVoiceNote,
+                recordingDurationMs = recordingDurationMs,
+                recordingAmplitudes = recordingAmplitudes,
+                selectedVoiceFilter = selectedVoiceFilter,
+                onSelectVoiceFilter = { viewModel.setVoiceFilter(it) },
+                isCloud = false,
+                isPremium = isPremium,
+                languageCode = languageCode,
+                lockMediaForPro = !isConnected,
+                onRequirePremium = { onRequirePremium(socialStrings.cloudProOnlyDesc) },
+                onTextChanged = { viewModel.onTypingChanged(it) },
+                onStartVoiceNote = {
+                    if (androidx.core.content.ContextCompat.checkSelfPermission(
                             context,
-                            vnFeedback.recordFailedToast,
-                            android.widget.Toast.LENGTH_SHORT
-                        ).show()
+                            android.Manifest.permission.RECORD_AUDIO
+                        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                    ) {
+                        if (!viewModel.startRecordingVoiceNote()) {
+                            android.widget.Toast.makeText(
+                                context,
+                                vnFeedback.recordFailedToast,
+                                android.widget.Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    } else {
+                        audioPermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
                     }
-                    else -> Unit
-                }
-                replyingToMessage = null
-            },
-            onMaxVoiceNoteReached = {
-                android.widget.Toast.makeText(
-                    context,
-                    vnFeedback.maxDurationToast,
-                    android.widget.Toast.LENGTH_SHORT
-                ).show()
-            },
-            onDiscardVoiceNote = { viewModel.discardVoiceNote() }
-        )
+                },
+                onStopVoiceNote = {
+                    when (viewModel.stopRecordingAndSendVoiceNote(replyingToMessage)) {
+                        is com.visentastudio.fichat.data.media.VoiceNoteStopResult.TooShort -> {
+                            android.widget.Toast.makeText(
+                                context,
+                                vnFeedback.tooShortToast,
+                                android.widget.Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                        is com.visentastudio.fichat.data.media.VoiceNoteStopResult.Failed -> {
+                            android.widget.Toast.makeText(
+                                context,
+                                vnFeedback.recordFailedToast,
+                                android.widget.Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                        else -> Unit
+                    }
+                    replyingToMessage = null
+                },
+                onMaxVoiceNoteReached = {
+                    android.widget.Toast.makeText(
+                        context,
+                        vnFeedback.maxDurationToast,
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                },
+                onDiscardVoiceNote = { viewModel.discardVoiceNote() }
+            )
+        }
             }
         }
     }

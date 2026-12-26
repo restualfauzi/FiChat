@@ -47,11 +47,12 @@ val LocalHelpContentStrings = staticCompositionLocalOf {
 }
 
 fun helpContentStringsFor(savedLanguageCode: String): HelpContentStrings {
-    return when (LanguageManager.resolveEffectiveCode(savedLanguageCode)) {
+    val base = when (LanguageManager.resolveEffectiveCode(savedLanguageCode)) {
         "id" -> indonesianHelpContent()
         "ms" -> malayHelpContent()
         else -> englishHelpContent()
     }
+    return base.copy(tourSteps = tourStepsFor(savedLanguageCode))
 }
 
 private fun indonesianHelpContent() = HelpContentStrings(
@@ -227,38 +228,38 @@ private fun indonesianHelpContent() = HelpContentStrings(
     ),
     tourSteps = listOf(
         TourStepContent(
-            title = "Tab Offline & Online di Chats",
-            description = "Beralih cepat antara Offline (Chat Sekitar / Mesh gratis) dan Online (Chat Global / Cloud Pro). Foto yang diterima bisa langsung diunduh ke Galeri dari bubble maupun layar penuh.",
+            title = "Offline Mesh & Online Pro",
+            description = "Beralih cepat antara Offline (Chat Sekitar Mesh gratis tanpa internet) dan Online (Chat Global Cloud Pro). Foto yang diterima bisa disimpan langsung ke Galeri.",
             targetTab = 0,
             badgeLabel = "Chats"
         ),
         TourStepContent(
-            title = "Pengguna Aktif & Tambah Teman",
-            description = "Temukan pengguna sekitar (BLE Mesh) maupun online (Cloud) dengan foto profil Google tersinkron. Tambah teman langsung atau pindai QR di Kontak untuk tukar kunci E2EE otomatis.",
+            title = "Pengguna Sekitar & Pertemanan",
+            description = "Temukan pengguna sekitar (BLE Mesh) maupun akun online. Kirim permintaan pertemanan atau pindai QR di Kontak untuk terhubung lebih aman.",
             targetTab = 1,
             badgeLabel = "Pengguna"
         ),
         TourStepContent(
             title = "Peta Offline & Radar Tim",
-            description = "Pantau posisi anggota tim dan sinyal suar darurat SOS langsung di peta. Aktifkan berbagi lokasi di Profil agar posisimu selalu terbarui untuk tim.",
+            description = "Pantau posisi anggota tim dan sinyal darurat SOS langsung di peta. Aktifkan berbagi lokasi di Profil agar posisimu selalu terbarui.",
             targetTab = 2,
             badgeLabel = "Peta"
         ),
         TourStepContent(
-            title = "Alat Darurat, Pendakian & Pro Suite",
-            description = "Akses SOS, Walkie-Talkie, LoRa, alat pendakian (peluit, check-in, checklist, log, lampu malam), hingga FiChat Pro Suite (GPX, Kartu Medis SOS, Repeater, Brankas Chat).",
+            title = "Alat Lapangan & Pro Suite",
+            description = "Akses SOS, Walkie-Talkie, LoRa, sensor kompas & ketinggian, alat pendakian, hingga Pro Suite (GPX, Kartu Medis, Repeater, Brankas Chat).",
             targetTab = 3,
             badgeLabel = "Alat"
         ),
         TourStepContent(
-            title = "Chat Pribadi E2EE & Brankas Chat",
-            description = "Nikmati enkripsi E2E1:, lampiran file/foto yang bisa disimpan, PTT privat tahan-untuk-bicara, serta opsi kunci obrolan biometrik (Pro).",
+            title = "Privasi, Pertemanan & E2EE",
+            description = "Chat pribadi online terbuka setelah permintaan teman diterima, sementara koneksi Mesh offline tetap fleksibel. Dilengkapi enkripsi E2EE otomatis dan Brankas Chat biometrik.",
             targetTab = 0,
-            badgeLabel = "Pribadi"
+            badgeLabel = "Privasi"
         ),
         TourStepContent(
-            title = "Profil, Tema Outdoor & Panduan",
-            description = "Tautkan Google, kelola FiChat Pro & badge PRO, pilih tema Terang/Gelap/Sistem atau tema outdoor Pro (AMOLED, Tactical Olive, Slate Night), dan buka Panduan/FAQ kapan saja.",
+            title = "Profil, Tema & Panduan",
+            description = "Tautkan akun Google, kelola FiChat Pro, pilih tema Terang/Gelap/Outdoor, dan ulangi tur interaktif atau buka FAQ kapan saja.",
             targetTab = 4,
             badgeLabel = "Profil"
         )
@@ -351,12 +352,12 @@ private fun malayHelpContent() = HelpContentStrings(
         FaqEntry("Bagaimana mengunci sembang peribadi?", "Buka menu pada sembang peribadi di Chats dan pilih Kunci Chat (Pro), atau urus di Alatan → FiChat Pro Suite → Bilik Kebal Sembang.")
     ),
     tourSteps = listOf(
-        TourStepContent("Tab Offline & Online di Chats", "Tukar antara Offline (Mesh percuma) dan Online (Cloud Global Pro). Muat turun foto terus ke Galeri.", 0, "Chats"),
-        TourStepContent("Pengguna Aktif & Kod QR", "Cari pengguna sekitar atau online dengan foto Google. Imbas QR di Kenalan untuk kunci E2EE automatik.", 1, "Pengguna"),
+        TourStepContent("Offline Mesh & Online Pro", "Tukar antara Offline (Mesh percuma) dan Online (Cloud Global Pro). Simpan foto terus ke Galeri.", 0, "Chats"),
+        TourStepContent("Pengguna & Permintaan Rakan", "Cari pengguna sekitar atau online. Hantar permintaan rakan atau imbas QR di Kenalan.", 1, "Pengguna"),
         TourStepContent("Peta & Radar Pasukan", "Lihat kedudukan rakan dan suar kecemasan SOS terus pada peta.", 2, "Peta"),
-        TourStepContent("Alatan, Pendakian & Pro Suite", "Akses SOS, Walkie-Talkie, LoRa, alatan pendakian, serta FiChat Pro Suite (GPX, Kad Perubatan, Repeater, Bilik Kebal).", 3, "Alatan"),
-        TourStepContent("Chat Peribadi E2EE & Kunci Chat", "Nikmati penyulitan E2E1:, muat turun foto/fail, PTT peribadi, dan kunci sembang biometrik (Pro).", 0, "Peribadi"),
-        TourStepContent("Profil, Tema Outdoor & Bantuan", "Pautkan Google, urus FiChat Pro, pilih tema AMOLED/Olive/Slate, serta buka Panduan & FAQ.", 4, "Profil")
+        TourStepContent("Alatan & Pro Suite", "Akses SOS, Walkie-Talkie, LoRa, sensor langsung, alatan pendakian, serta Pro Suite (GPX, Kad Perubatan, Repeater, Bilik Kebal).", 3, "Alatan"),
+        TourStepContent("Privasi, Rakan & E2EE", "Sembang peribadi dalam talian dibuka selepas permintaan rakan diterima; Mesh luar talian kekal fleksibel dengan E2EE & Bilik Kebal biometrik.", 0, "Privasi"),
+        TourStepContent("Profil, Tema & Bantuan", "Pautkan Google, urus FiChat Pro, pilih tema Cerah/Gelap/Outdoor, dan ulangi tur atau buka FAQ bila-bila masa.", 4, "Profil")
     )
 )
 
@@ -533,14 +534,14 @@ private fun englishHelpContent() = HelpContentStrings(
     ),
     tourSteps = listOf(
         TourStepContent(
-            title = "Offline & Online Tabs in Chats",
-            description = "Switch between Offline (free Nearby Mesh) and Online (Pro Global Cloud). Save received photos straight to Gallery from the bubble or full-screen viewer.",
+            title = "Offline Mesh & Online Pro",
+            description = "Switch between Offline (free Nearby Mesh with no internet) and Online (Pro Global Cloud). Save received photos straight to Gallery.",
             targetTab = 0,
             badgeLabel = "Chats"
         ),
         TourStepContent(
-            title = "Active Users & Friend Requests",
-            description = "Discover nearby BLE Mesh and online Cloud users with synced Google photos. Add friends directly or scan QR codes in Contacts for instant E2EE key exchange.",
+            title = "Nearby Users & Friends",
+            description = "Discover nearby BLE Mesh and online accounts. Send friend requests or scan QR codes in Contacts to connect safely.",
             targetTab = 1,
             badgeLabel = "Users"
         ),
@@ -551,20 +552,20 @@ private fun englishHelpContent() = HelpContentStrings(
             badgeLabel = "Map"
         ),
         TourStepContent(
-            title = "Tools, Hiking & Pro Suite",
-            description = "Use SOS, Walkie-Talkie, LoRa, free hiking tools (whistle, check-in, checklist, log, night vision), and FiChat Pro Suite (GPX, Medical ID, Repeater, Chat Vault).",
+            title = "Field Tools & Pro Suite",
+            description = "Use SOS, Walkie-Talkie, LoRa, live compass & elevation sensors, hiking tools, and Pro Suite (GPX, Medical ID, Repeater, Chat Vault).",
             targetTab = 3,
             badgeLabel = "Tools"
         ),
         TourStepContent(
-            title = "Private E2EE Chat & Chat Vault",
-            description = "Enjoy E2E1: encryption, saveable photos/files, hold-to-talk Private PTT, and biometric Chat Vault locking (Pro).",
+            title = "Privacy, Friends & E2EE",
+            description = "Online private chats unlock once friend requests are accepted, while offline Mesh stays flexible. Protected by automatic E2EE and biometric Chat Vault.",
             targetTab = 0,
-            badgeLabel = "Private Chat"
+            badgeLabel = "Privacy"
         ),
         TourStepContent(
-            title = "Profile, Outdoor Themes & Help",
-            description = "Link Google, manage FiChat Pro & PRO badge visibility, pick Light/Dark/System or Pro outdoor themes (AMOLED, Tactical Olive, Slate Night), and reopen User Guide or FAQ anytime.",
+            title = "Profile, Themes & Help",
+            description = "Link Google, manage FiChat Pro, pick Light/Dark/Outdoor themes, and replay this interactive tour or check FAQ anytime.",
             targetTab = 4,
             badgeLabel = "Profile"
         )

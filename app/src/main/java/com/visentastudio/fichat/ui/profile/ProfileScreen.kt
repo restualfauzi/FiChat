@@ -1244,7 +1244,7 @@ fun ProfileScreen(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Powered by Circle Mesh Technology",
+                            text = com.visentastudio.fichat.ui.localization.LocalExtraUiStrings.current.poweredByTagline,
                             style = FiTypography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = IosSystemBlue,
@@ -2497,7 +2497,7 @@ private fun IosPrivacyPolicyDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Privacy Policy",
+                        text = com.visentastudio.fichat.ui.localization.LocalExtraUiStrings.current.privacyPolicyTitle,
                         style = FiTypography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = FiPrimary,
@@ -2575,7 +2575,7 @@ private fun IosPrivacyPolicyDialog(
                         .padding(vertical = 12.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("Open Online Policy (circlemesh.site)", color = FiButtonContent, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text(com.visentastudio.fichat.ui.localization.LocalExtraUiStrings.current.openOnlinePolicy, color = FiButtonContent, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                 }
             }
         }
@@ -2606,7 +2606,7 @@ private fun IosTermsOfServiceDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Terms of Service",
+                        text = com.visentastudio.fichat.ui.localization.LocalExtraUiStrings.current.termsOfServiceTitle,
                         style = FiTypography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = FiPrimary,
@@ -2684,7 +2684,7 @@ private fun IosTermsOfServiceDialog(
                         .padding(vertical = 12.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("Open Online Terms (circlemesh.site)", color = FiButtonContent, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text(com.visentastudio.fichat.ui.localization.LocalExtraUiStrings.current.openOnlineTerms, color = FiButtonContent, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                 }
             }
         }
@@ -2999,6 +2999,7 @@ private fun IosReportBugDialog(
 ) {
     val context = LocalContext.current
     val commonStrings = com.visentastudio.fichat.ui.localization.LocalCommonUiStrings.current
+    val extraStrings = com.visentastudio.fichat.ui.localization.LocalExtraUiStrings.current
     var selectedCategory by remember { mutableStateOf("Bluetooth Mesh") }
     var bugDescription by remember { mutableStateOf("") }
 
@@ -3030,7 +3031,7 @@ private fun IosReportBugDialog(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Report Bug / Feedback",
+                            text = extraStrings.reportBugTitle,
                             style = FiTypography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = FiPrimary,
@@ -3053,7 +3054,7 @@ private fun IosReportBugDialog(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 Text(
-                    text = "Issue Category",
+                    text = extraStrings.issueCategoryLabel,
                     style = FiTypography.labelSmall,
                     fontWeight = FontWeight.Bold,
                     color = FiSecondaryText,
@@ -3085,7 +3086,7 @@ private fun IosReportBugDialog(
                 Spacer(modifier = Modifier.height(14.dp))
 
                 Text(
-                    text = "Description of Bug or Suggestion",
+                    text = extraStrings.bugDescLabel,
                     style = FiTypography.labelSmall,
                     fontWeight = FontWeight.Bold,
                     color = FiSecondaryText,
@@ -3101,7 +3102,7 @@ private fun IosReportBugDialog(
                         .fillMaxWidth()
                         .height(110.dp),
                     placeholder = {
-                        Text("Describe what happened or how to reproduce...", fontSize = 12.sp, color = FiSecondaryText)
+                        Text(extraStrings.bugDescPlaceholder, fontSize = 12.sp, color = FiSecondaryText)
                     },
                     shape = RoundedCornerShape(12.dp),
                     colors = OutlinedTextFieldDefaults.colors(
@@ -3155,7 +3156,7 @@ private fun IosReportBugDialog(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Send Report via Email",
+                        text = extraStrings.sendReportEmail,
                         style = FiTypography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp
@@ -3172,7 +3173,7 @@ private fun IosReportBugDialog(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Open Online Support (circlemesh.site)",
+                        text = extraStrings.openOnlineSupport,
                         style = FiTypography.bodyMedium,
                         fontWeight = FontWeight.Medium,
                         color = IosSystemBlue,

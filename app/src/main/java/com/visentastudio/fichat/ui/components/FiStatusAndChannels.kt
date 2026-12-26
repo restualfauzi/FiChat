@@ -91,7 +91,7 @@ fun FiStatusRow(
             }
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "My Status",
+                text = com.visentastudio.fichat.ui.localization.LocalExtraUiStrings.current.myStatus,
                 style = FiTypography.labelSmall,
                 fontSize = 10.sp,
                 color = FiSecondaryText

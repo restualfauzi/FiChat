@@ -40,6 +40,7 @@ fun BluetoothPermissionCard(
     onDismiss: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val extraStrings = com.visentastudio.fichat.ui.localization.LocalExtraUiStrings.current
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -58,7 +59,7 @@ fun BluetoothPermissionCard(
             )
             Spacer(modifier = Modifier.width(12.dp))
             Text(
-                text = "Izin Bluetooth Diperlukan",
+                text = extraStrings.btPermTitle,
                 style = FiTypography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 fontSize = 16.sp,
@@ -69,7 +70,7 @@ fun BluetoothPermissionCard(
         Spacer(modifier = Modifier.height(8.dp))
 
         Text(
-            text = "FiChat requires Bluetooth to connect and find nearby friends without cellular internet.",
+            text = extraStrings.btPermDesc,
             style = FiTypography.bodyMedium,
             color = FiSecondaryText,
             fontSize = 13.sp,
@@ -86,7 +87,7 @@ fun BluetoothPermissionCard(
                 modifier = Modifier.weight(1f)
             ) {
                 Text(
-                    text = "Izinkan Bluetooth",
+                    text = extraStrings.btPermAllow,
                     style = FiTypography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = FiTextOnPrimary
@@ -102,7 +103,7 @@ fun BluetoothPermissionCard(
                 modifier = Modifier.weight(1f)
             ) {
                 Text(
-                    text = "Nanti Saja",
+                    text = extraStrings.btPermLater,
                     style = FiTypography.bodyMedium,
                     color = FiSecondaryText
                 )

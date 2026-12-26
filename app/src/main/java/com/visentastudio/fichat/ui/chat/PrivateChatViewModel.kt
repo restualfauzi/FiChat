@@ -83,6 +83,7 @@ class PrivateChatViewModel(
     }
 
     fun startPrivatePtt() {
+        if (!canSendPrivateMessageNow()) return
         val user = userProfile.value
         intercomManager?.setVoiceFilter(selectedVoiceFilter.value)
         intercomManager?.startTransmitting { audioBase64Frame ->
@@ -121,6 +122,7 @@ class PrivateChatViewModel(
 
     fun onTypingChanged(text: String) {
         if (!isPremium.value || !cloudRepository.isSignedIn || isPartnerConnectedOnMesh()) return
+        if (isBlockedState.value || contactState.value == null) return
         val shouldType = text.isNotBlank()
         typingTimeoutJob?.cancel()
         if (!shouldType) {
@@ -160,6 +162,7 @@ class PrivateChatViewModel(
     }
 
     fun startRecordingVoiceNote(): Boolean {
+        if (!canSendPrivateMessageNow()) return false
         return voiceNoteManager?.startRecording() ?: false
     }
 
@@ -171,8 +174,8 @@ class PrivateChatViewModel(
         if (result is com.visentastudio.fichat.data.media.VoiceNoteStopResult.Success) {
             val base64Audio = result.base64Audio
             viewModelScope.launch {
-                val contact = repository.getContact(contactId)
-                if (contact?.isBlocked == true) return@launch
+                val contact = resolveContact()
+                if (!canSendPrivateMessage(contact)) return@launch
 
                 val publicKey = contact?.publicKey
                 val finalAudioPayload = if (!publicKey.isNullOrBlank()) {
@@ -187,9 +190,10 @@ class PrivateChatViewModel(
 
                 val sentMsg = repository.sendVoiceNote(finalAudioPayload, replyToMessage, recipientId = contactId)
 
-                // Send via Cloud RTDB only for remote (non-Mesh) Pro users; offline Mesh stays strictly local/Bluetooth
+                // Send via Cloud RTDB only for accepted friends who are remote (non-Mesh) Pro users; offline Mesh stays strictly local/Bluetooth
                 val isMeshConnected = isPartnerConnectedOnMesh()
                 val canUseCloud = !isMeshConnected &&
+                    isAcceptedFriend(contact) &&
                     (isPremium.value || runCatching { repository.isPremiumFlow.first() }.getOrDefault(false)) &&
                     cloudRepository.isSignedIn
                 if (canUseCloud) {
@@ -245,14 +249,9 @@ class PrivateChatViewModel(
                 cloudRepository.fetchUserPublicKey(contactId) { fetchedKey ->
                     if (!fetchedKey.isNullOrBlank()) {
                         viewModelScope.launch {
-                            val current = repository.getContact(contactId)
-                            if (current?.publicKey != fetchedKey) {
-                                val updated = (current ?: ContactEntity(
-                                    id = contactId,
-                                    name = contactName.ifBlank { "User_${contactId.takeLast(4)}" },
-                                    username = "@user_${contactId.takeLast(4).lowercase()}"
-                                )).copy(publicKey = fetchedKey)
-                                repository.saveContact(updated)
+                            val current = resolveContact()
+                            if (current != null && current.publicKey != fetchedKey) {
+                                repository.saveContact(current.copy(publicKey = fetchedKey))
                             }
                         }
                     }
@@ -316,11 +315,9 @@ class PrivateChatViewModel(
                             val secondTry = runCatching { cryptoManager.decryptMessage(raw, embeddedKey) }.getOrNull()
                             if (secondTry != null && !secondTry.startsWith("E2E1:") && !secondTry.startsWith("E2E2:")) {
                                 viewModelScope.launch {
-                                    val current = repository.getContact(contactId)
-                                    if (current?.publicKey != embeddedKey) {
-                                        val fallbackName = contactName.ifBlank { "User_${contactId.takeLast(4)}" }
-                                        val fallbackUsername = "@${fallbackName.lowercase().replace(" ", "_")}"
-                                        repository.saveContact((current ?: ContactEntity(id = contactId, name = fallbackName, username = fallbackUsername)).copy(publicKey = embeddedKey))
+                                    val current = resolveContact()
+                                    if (current != null && current.publicKey != embeddedKey) {
+                                        repository.saveContact(current.copy(publicKey = embeddedKey))
                                     }
                                 }
                                 return secondTry
@@ -372,17 +369,54 @@ class PrivateChatViewModel(
             initialValue = UserProfile(id = "", name = "", username = "")
         )
 
+    private fun matchesContactId(id: String): Boolean {
+        if (id == contactId) return true
+        val cShort = com.visentastudio.fichat.domain.model.formatDisplayUid(contactId)
+        return cShort != "FC-00000000" &&
+            com.visentastudio.fichat.domain.model.formatDisplayUid(id) == cShort
+    }
+
+    private suspend fun resolveContact(): ContactEntity? {
+        val exact = repository.getContact(contactId)
+        if (exact != null) return exact
+        return repository.allRawContactsFlow.first().find { matchesContactId(it.id) }
+    }
+
+    private fun isAcceptedFriend(contact: ContactEntity?): Boolean {
+        return contact != null && !contact.isPendingRequest && !contact.isBlocked
+    }
+
+    private fun canSendPrivateMessage(contact: ContactEntity?): Boolean {
+        if (contact?.isBlocked == true) return false
+        if (isAcceptedFriend(contact)) return true
+        return isPartnerConnectedOnMesh()
+    }
+
+    private fun canSendPrivateMessageNow(): Boolean {
+        if (isBlockedState.value) return false
+        if (contactState.value != null) return true
+        return isPartnerConnectedOnMesh()
+    }
+
     val contactState: StateFlow<ContactEntity?> = repository.contactsFlow
-        .map { contacts -> contacts.find { (it.id == contactId || com.visentastudio.fichat.domain.model.formatDisplayUid(it.id) == com.visentastudio.fichat.domain.model.formatDisplayUid(contactId)) && !it.isPendingRequest } }
+        .map { contacts -> contacts.find { matchesContactId(it.id) && !it.isPendingRequest && !it.isBlocked } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
+    val isBlockedState: StateFlow<Boolean> = repository.blockedContactsFlow
+        .map { blocked -> blocked.any { matchesContactId(it.id) } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
     val pendingRequestState: StateFlow<ContactEntity?> = repository.pendingFriendRequestsFlow
-        .map { requests -> requests.find { it.id == contactId || com.visentastudio.fichat.domain.model.formatDisplayUid(it.id) == com.visentastudio.fichat.domain.model.formatDisplayUid(contactId) } }
+        .map { requests -> requests.find { matchesContactId(it.id) } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     val pendingOutgoingState: StateFlow<ContactEntity?> = repository.pendingOutgoingRequestsFlow
-        .map { requests -> requests.find { it.id == contactId || com.visentastudio.fichat.domain.model.formatDisplayUid(it.id) == com.visentastudio.fichat.domain.model.formatDisplayUid(contactId) } }
+        .map { requests -> requests.find { matchesContactId(it.id) } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val isFriendshipResolved: StateFlow<Boolean> = repository.allRawContactsFlow
+        .map { true }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     fun sendFriendRequest(targetName: String) {
         viewModelScope.launch {
@@ -392,13 +426,15 @@ class PrivateChatViewModel(
 
     fun acceptFriendRequest() {
         viewModelScope.launch {
-            repository.acceptFriendRequest(contactId)
+            val targetId = pendingRequestState.value?.id ?: contactId
+            repository.acceptFriendRequest(targetId)
         }
     }
 
     fun declineFriendRequest() {
         viewModelScope.launch {
-            repository.declineFriendRequest(contactId)
+            val targetId = pendingRequestState.value?.id ?: contactId
+            repository.declineFriendRequest(targetId)
         }
     }
 
@@ -419,8 +455,8 @@ class PrivateChatViewModel(
         if (content.isBlank()) return
 
         viewModelScope.launch {
-            var contact = repository.getContact(contactId)
-            if (contact?.isBlocked == true) return@launch
+            var contact = resolveContact()
+            if (!canSendPrivateMessage(contact)) return@launch
 
             val resolvedName = if (contactName.isNotBlank() && !contactName.startsWith("User ") && !contactName.startsWith("User_")) {
                 contactName
@@ -428,17 +464,7 @@ class PrivateChatViewModel(
                 "User ${contactId.take(4)}"
             }
 
-            if (contact == null) {
-                val newContact = ContactEntity(
-                    id = contactId,
-                    name = resolvedName,
-                    username = "@${resolvedName.lowercase().replace(" ", "_")}",
-                    isPendingRequest = false,
-                    isOutgoingRequest = false
-                )
-                repository.saveContact(newContact)
-                contact = newContact
-            } else if (contact.name.startsWith("User ") || contact.name.startsWith("User_")) {
+            if (contact != null && isAcceptedFriend(contact) && (contact.name.startsWith("User ") || contact.name.startsWith("User_"))) {
                 if (resolvedName != contact.name && !resolvedName.startsWith("User ")) {
                     val updated = contact.copy(
                         name = resolvedName,
@@ -449,7 +475,7 @@ class PrivateChatViewModel(
                 }
             }
 
-            val targetPublicKey = contact.publicKey?.takeIf { it.isNotBlank() }
+            val targetPublicKey = contact?.publicKey?.takeIf { it.isNotBlank() }
 
             val isEncrypted = !targetPublicKey.isNullOrBlank()
             val finalContent = if (isEncrypted && !targetPublicKey.isNullOrBlank()) {
@@ -473,8 +499,8 @@ class PrivateChatViewModel(
                 isSelfDestruct = isSelfDestruct
             )
 
-            // Deliver private text messages via Cloud RTDB only when partner is not directly connected over Bluetooth Mesh
-            if (!isPartnerConnectedOnMesh() && cloudRepository.isSignedIn) {
+            // Deliver private text messages via Cloud RTDB only for accepted friends not directly connected over Bluetooth Mesh
+            if (!isPartnerConnectedOnMesh() && isAcceptedFriend(contact) && cloudRepository.isSignedIn) {
                 val user = userProfile.value.takeIf { it.id.isNotBlank() } ?: repository.userProfileFlow.first()
                 val cloudMsg = MeshMessage(
                     id = sentMsg.id,
@@ -500,28 +526,10 @@ class PrivateChatViewModel(
     fun sendImageMessage(base64Image: String) {
         if (base64Image.isBlank()) return
         viewModelScope.launch {
-            var contact = repository.getContact(contactId)
-            if (contact?.isBlocked == true) return@launch
+            val contact = resolveContact()
+            if (!canSendPrivateMessage(contact)) return@launch
 
-            val resolvedName = if (contactName.isNotBlank() && !contactName.startsWith("User ") && !contactName.startsWith("User_")) {
-                contactName
-            } else {
-                "User ${contactId.take(4)}"
-            }
-
-            if (contact == null) {
-                val newContact = ContactEntity(
-                    id = contactId,
-                    name = resolvedName,
-                    username = "@${resolvedName.lowercase().replace(" ", "_")}",
-                    isPendingRequest = false,
-                    isOutgoingRequest = false
-                )
-                repository.saveContact(newContact)
-                contact = newContact
-            }
-
-            val publicKey = contact.publicKey
+            val publicKey = contact?.publicKey
             val finalMediaPayload = if (!publicKey.isNullOrBlank()) {
                 try {
                     cryptoManager.encryptMessage(base64Image, publicKey)
@@ -538,9 +546,10 @@ class PrivateChatViewModel(
                 recipientId = contactId
             )
 
-            // Send via Cloud RTDB only for remote (non-Mesh) Pro users; offline Mesh images/files stay strictly local/Bluetooth
+            // Send via Cloud RTDB only for accepted friends who are remote (non-Mesh) Pro users; offline Mesh images/files stay strictly local/Bluetooth
             val isMeshConnected = isPartnerConnectedOnMesh()
             val canUseCloud = !isMeshConnected &&
+                isAcceptedFriend(contact) &&
                 (isPremium.value || runCatching { repository.isPremiumFlow.first() }.getOrDefault(false)) &&
                 cloudRepository.isSignedIn
             if (canUseCloud) {
@@ -563,25 +572,8 @@ class PrivateChatViewModel(
 
     fun sendLocationMessage() {
         viewModelScope.launch {
-            val contact = repository.getContact(contactId)
-            if (contact?.isBlocked == true) return@launch
-
-            if (contact == null) {
-                val resolvedName = if (contactName.isNotBlank() && !contactName.startsWith("User ") && !contactName.startsWith("User_")) {
-                    contactName
-                } else {
-                    "User ${contactId.take(4)}"
-                }
-                repository.saveContact(
-                    ContactEntity(
-                        id = contactId,
-                        name = resolvedName,
-                        username = "@${resolvedName.lowercase().replace(" ", "_")}",
-                        isPendingRequest = false,
-                        isOutgoingRequest = false
-                    )
-                )
-            }
+            val contact = resolveContact()
+            if (!canSendPrivateMessage(contact)) return@launch
             repository.sendLocationMessage(recipientId = contactId)
         }
     }
@@ -589,7 +581,7 @@ class PrivateChatViewModel(
     fun markAsSeen(messageId: String, messageTimestamp: Long = 0L) {
         viewModelScope.launch {
             repository.markMessageAsSeen(messageId)
-            if (!isPartnerConnectedOnMesh() && cloudRepository.isSignedIn) {
+            if (!isPartnerConnectedOnMesh() && cloudRepository.isSignedIn && contactState.value != null && !isBlockedState.value) {
                 cloudRepository.markPrivateRead(contactId, maxOf(System.currentTimeMillis(), messageTimestamp))
             }
         }
@@ -597,6 +589,7 @@ class PrivateChatViewModel(
 
     fun markConversationReadOnline(latestIncomingTimestamp: Long) {
         if (isPartnerConnectedOnMesh() || !cloudRepository.isSignedIn || latestIncomingTimestamp <= 0L) return
+        if (contactState.value == null || isBlockedState.value) return
         cloudRepository.markPrivateRead(contactId, maxOf(System.currentTimeMillis(), latestIncomingTimestamp))
     }
 

@@ -148,30 +148,20 @@ class ContactListViewModel(
         val resolvedName = user.name.ifBlank { "User ${user.shortUid}" }
         viewModelScope.launch {
             val existing = repository.getContact(user.uid)
-            val updated = if (existing != null) {
-                existing.copy(
+            val resolvedDisplayName = if (existing != null && !existing.isBlocked) {
+                val updated = existing.copy(
                     name = if (existing.name.isBlank() || existing.name.startsWith("User ") || existing.name.startsWith("User_")) resolvedName else existing.name,
                     username = if (existing.username.isBlank()) user.username else existing.username,
                     photoUrl = existing.photoUrl?.takeIf { it.isNotBlank() } ?: user.photoUrl,
                     publicKey = existing.publicKey?.takeIf { it.isNotBlank() } ?: user.publicKey,
                     lastSeenTimestamp = maxOf(existing.lastSeenTimestamp, user.lastActive)
                 )
-            } else {
-                ContactEntity(
-                    id = user.uid,
-                    name = resolvedName,
-                    username = user.username,
-                    lastSeenTimestamp = if (user.lastActive > 0L) user.lastActive else System.currentTimeMillis(),
-                    isPendingRequest = false,
-                    isOutgoingRequest = false,
-                    photoUrl = user.photoUrl,
-                    publicKey = user.publicKey
-                )
-            }
-            if (existing?.isBlocked != true) {
                 repository.saveContact(updated)
+                updated.name
+            } else {
+                existing?.name?.takeIf { it.isNotBlank() } ?: resolvedName
             }
-            onReady(user.uid, updated.name)
+            onReady(user.uid, resolvedDisplayName)
         }
     }
 

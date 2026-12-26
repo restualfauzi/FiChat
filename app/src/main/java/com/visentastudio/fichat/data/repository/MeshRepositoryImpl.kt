@@ -991,21 +991,6 @@ class MeshRepositoryImpl(
                 val existingSender = db.contactDao().getContactById(meshMessage.senderId)
                 if (existingSender != null && existingSender.publicKey != senderEmbeddedKey) {
                     db.contactDao().insertOrUpdateContact(existingSender.copy(publicKey = senderEmbeddedKey))
-                } else if (existingSender == null && meshMessage.senderId.isNotBlank()) {
-                    val safeName = meshMessage.senderName.takeIf { it.isNotBlank() && it != "User" }
-                        ?: "User_${meshMessage.senderId.takeLast(4)}"
-                    db.contactDao().insertOrUpdateContact(
-                        ContactEntity(
-                            id = meshMessage.senderId,
-                            name = safeName,
-                            username = "@${safeName.lowercase().replace(" ", "_")}",
-                            lastSeenTimestamp = System.currentTimeMillis(),
-                            isPendingRequest = false,
-                            isOutgoingRequest = false,
-                            photoUrl = meshMessage.senderPhotoUrl,
-                            publicKey = senderEmbeddedKey
-                        )
-                    )
                 }
             }
         }
@@ -1023,27 +1008,23 @@ class MeshRepositoryImpl(
             }
         }
 
-        // Auto-create / Auto-heal contact for direct messages (never resurrect deleted accounts or strangers from public chat)
-        if ((isPrivateMessage || senderContact != null) &&
+        // Auto-heal metadata for existing contacts without promoting strangers or pending requests into friends
+        if (senderContact != null &&
+            !senderContact.isBlocked &&
             !isMe(meshMessage.senderId) &&
             meshMessage.senderId.isNotBlank() &&
             !isDeletedCloudUid(meshMessage.senderId)
         ) {
-            val contactName = if (meshMessage.senderName.isNotBlank() && meshMessage.senderName != "User") meshMessage.senderName else "FiChat User"
-            val contactToSave = senderContact?.copy(
+            val contactName = if (meshMessage.senderName.isNotBlank() && meshMessage.senderName != "User") {
+                meshMessage.senderName
+            } else {
+                senderContact.name.ifBlank { "FiChat User" }
+            }
+            val contactToSave = senderContact.copy(
                 name = contactName,
                 username = "@${contactName.lowercase().replace(" ", "_")}",
-                isPendingRequest = false,
-                isOutgoingRequest = false,
+                lastSeenTimestamp = maxOf(senderContact.lastSeenTimestamp, meshMessage.timestamp),
                 photoUrl = meshMessage.senderPhotoUrl?.takeIf { it.isNotBlank() } ?: senderContact.photoUrl
-            ) ?: ContactEntity(
-                id = meshMessage.senderId,
-                name = contactName,
-                username = "@${contactName.lowercase().replace(" ", "_")}",
-                lastSeenTimestamp = meshMessage.timestamp,
-                isPendingRequest = false,
-                isOutgoingRequest = false,
-                photoUrl = meshMessage.senderPhotoUrl
             )
             db.contactDao().insertOrUpdateContact(contactToSave)
         }

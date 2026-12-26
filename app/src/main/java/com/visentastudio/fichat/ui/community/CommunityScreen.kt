@@ -109,6 +109,7 @@ fun CommunityScreen(
 
     var activeChannel by remember { mutableStateOf<GroupChannelInfo?>(null) }
 
+    val extraStrings = com.visentastudio.fichat.ui.localization.LocalExtraUiStrings.current
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -122,7 +123,7 @@ fun CommunityScreen(
             horizontalArrangement = Arrangement.Start
         ) {
             Text(
-                text = "Grup Lokal",
+                text = extraStrings.localGroupsTitle,
                 style = FiTypography.headlineLarge,
                 fontWeight = FontWeight.Bold,
                 fontSize = 32.sp,
@@ -138,7 +139,7 @@ fun CommunityScreen(
         ) {
             item {
                 Text(
-                    text = "SALURAN GRUP MESH TERKAIT",
+                    text = extraStrings.meshGroupChannelsHeader,
                     style = FiTypography.labelSmall,
                     fontWeight = FontWeight.Bold,
                     color = FiSecondaryText,
@@ -155,8 +156,8 @@ fun CommunityScreen(
                     Column {
                         val generalChannel = GroupChannelInfo(
                             id = "general",
-                            title = "General Public Chat",
-                            subtitle = if (generalMessages.isNotEmpty()) "${generalMessages.size} messages in channel" else "Chat with users in your area",
+                            title = extraStrings.generalChannelTitle,
+                            subtitle = if (generalMessages.isNotEmpty()) extraStrings.channelMessagesCount(generalMessages.size) else extraStrings.generalChannelEmptySubtitle,
                             tag = "#general",
                             icon = Icons.Default.Group,
                             iconBgColor = IosSystemBlue
@@ -171,8 +172,8 @@ fun CommunityScreen(
 
                         val sosChannel = GroupChannelInfo(
                             id = "sos",
-                            title = "Help & SOS Center",
-                            subtitle = if (sosMessages.isNotEmpty()) "${sosMessages.size} active SOS broadcasts" else "Emergency standby for nearby area",
+                            title = extraStrings.sosChannelTitle,
+                            subtitle = if (sosMessages.isNotEmpty()) extraStrings.channelMessagesCount(sosMessages.size) else extraStrings.sosChannelEmptySubtitle,
                             tag = "#sos",
                             icon = Icons.Default.LocalHospital,
                             iconBgColor = IosSystemRed
@@ -187,8 +188,8 @@ fun CommunityScreen(
 
                         val marketChannel = GroupChannelInfo(
                             id = "market",
-                            title = "Local Market & Trade",
-                            subtitle = if (marketMessages.isNotEmpty()) "${marketMessages.size} trade posts" else "Local transactions without internet",
+                            title = extraStrings.marketChannelTitle,
+                            subtitle = if (marketMessages.isNotEmpty()) extraStrings.channelMessagesCount(marketMessages.size) else extraStrings.marketChannelEmptySubtitle,
                             tag = "#market",
                             icon = Icons.Default.Storefront,
                             iconBgColor = Color(0xFFFF9500)
@@ -203,8 +204,8 @@ fun CommunityScreen(
 
                         val walkieChannel = GroupChannelInfo(
                             id = "walkietalkie",
-                            title = "Radio Walkie-Talkie Channel",
-                            subtitle = if (walkieMessages.isNotEmpty()) "${walkieMessages.size} voice PTT transmissions" else "Local emergency voice frequency",
+                            title = extraStrings.walkieChannelTitle,
+                            subtitle = if (walkieMessages.isNotEmpty()) extraStrings.channelMessagesCount(walkieMessages.size) else extraStrings.walkieChannelEmptySubtitle,
                             tag = "#walkietalkie",
                             icon = Icons.Default.Radio,
                             iconBgColor = Color(0xFFAF52DE)
@@ -378,6 +379,7 @@ private fun ChannelChatRoomDialog(
 ) {
     var inputText by remember { mutableStateOf("") }
     var showClearConfirmDialog by remember { mutableStateOf(false) }
+    val extraStrings = com.visentastudio.fichat.ui.localization.LocalExtraUiStrings.current
 
     if (showClearConfirmDialog) {
         com.visentastudio.fichat.ui.components.IosDeleteConfirmationDialog(
@@ -471,7 +473,7 @@ private fun ChannelChatRoomDialog(
                                 color = FiPrimary
                             )
                             Text(
-                                text = "Saluran Broadcast ${channelInfo.tag}",
+                                text = "${extraStrings.broadcastChannelPrefix} ${channelInfo.tag}",
                                 style = FiTypography.bodySmall,
                                 fontSize = 11.sp,
                                 color = FiSecondaryText
@@ -483,7 +485,7 @@ private fun ChannelChatRoomDialog(
                         IconButton(onClick = { showClearConfirmDialog = true }) {
                             Icon(
                                 imageVector = Icons.Default.Delete,
-                                contentDescription = "Clear All Messages",
+                                contentDescription = extraStrings.clearAllMessagesDesc,
                                 tint = IosSystemRed,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -513,35 +515,35 @@ private fun ChannelChatRoomDialog(
                         "sos" -> {
                             AssistChip(
                                 onClick = onSendSosBeacon,
-                                label = { Text("🚨 SIARKAN SOS BEACON", fontWeight = FontWeight.Bold, fontSize = 11.sp) },
+                                label = { Text("🚨 ${extraStrings.chipBroadcastSos}", fontWeight = FontWeight.Bold, fontSize = 11.sp) },
                                 colors = AssistChipDefaults.assistChipColors(containerColor = IosSystemRed.copy(alpha = 0.15f), labelColor = IosSystemRed)
                             )
                         }
                         "market" -> {
                             AssistChip(
-                                onClick = { inputText = "[JUAL] " },
-                                label = { Text("🏷️ Jual Barang", fontSize = 11.sp) }
+                                onClick = { inputText = "[SELL] " },
+                                label = { Text("🏷️ ${extraStrings.chipSellItem}", fontSize = 11.sp) }
                             )
                             AssistChip(
-                                onClick = { inputText = "[BARTER] " },
-                                label = { Text("🔄 Barter Barang", fontSize = 11.sp) }
+                                onClick = { inputText = "[TRADE] " },
+                                label = { Text("🔄 ${extraStrings.chipTradeItem}", fontSize = 11.sp) }
                             )
                         }
                         "walkietalkie" -> {
                             AssistChip(
-                                onClick = { onSendMessage("[PTT Voice Transmit] Memanggil saluran radio...") },
-                                label = { Text("🎙️ Transmisi PTT Radio", fontSize = 11.sp) },
+                                onClick = { onSendMessage("[PTT] ${extraStrings.chipPttTransmit}...") },
+                                label = { Text("🎙️ ${extraStrings.chipPttTransmit}", fontSize = 11.sp) },
                                 leadingIcon = { Icon(Icons.Default.Mic, contentDescription = null, modifier = Modifier.size(14.dp)) }
                             )
                         }
                         else -> {
                             AssistChip(
                                 onClick = { inputText = "Hello nearby users! " },
-                                label = { Text("👋 Greet Nearby", fontSize = 11.sp) }
+                                label = { Text("👋 ${extraStrings.chipGreetNearby}", fontSize = 11.sp) }
                             )
                             AssistChip(
                                 onClick = { inputText = "[CAMP INFO] " },
-                                label = { Text("🏕️ Camp Info", fontSize = 11.sp) }
+                                label = { Text("🏕️ ${extraStrings.chipCampInfo}", fontSize = 11.sp) }
                             )
                         }
                     }
@@ -572,7 +574,7 @@ private fun ChannelChatRoomDialog(
                             )
                             Spacer(modifier = Modifier.height(12.dp))
                             Text(
-                                text = "No Messages in ${channelInfo.title} Yet",
+                                text = extraStrings.noMessagesInChannelYet(channelInfo.title),
                                 style = FiTypography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = FiPrimary,
@@ -580,7 +582,7 @@ private fun ChannelChatRoomDialog(
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "Be the first to send a message. All devices in Mesh range will receive this broadcast.",
+                                text = extraStrings.firstChannelMessageHint,
                                 style = FiTypography.bodySmall,
                                 color = FiSecondaryText,
                                 fontSize = 12.sp,
@@ -622,7 +624,7 @@ private fun ChannelChatRoomDialog(
                         OutlinedTextField(
                             value = inputText,
                             onValueChange = { inputText = it },
-                            placeholder = { Text("Send message to ${channelInfo.tag}...", fontSize = 13.sp, color = FiSecondaryText) },
+                            placeholder = { Text(extraStrings.sendMessageToChannelHint(channelInfo.tag), fontSize = 13.sp, color = FiSecondaryText) },
                             modifier = Modifier
                                 .weight(1f)
                                 .height(50.dp),
@@ -651,7 +653,7 @@ private fun ChannelChatRoomDialog(
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.Send,
-                                contentDescription = "Send",
+                                contentDescription = extraStrings.sendDesc,
                                 tint = if (inputText.isNotBlank()) FiButtonContent else FiSecondaryText,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -720,7 +722,7 @@ private fun GroupMessageBubble(message: MeshMessage) {
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "EMERGENCY SOS BEACON",
+                        text = com.visentastudio.fichat.ui.localization.LocalExtraUiStrings.current.emergencySosBanner,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = IosSystemRed
