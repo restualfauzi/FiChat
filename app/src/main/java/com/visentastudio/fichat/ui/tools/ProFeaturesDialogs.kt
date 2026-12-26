@@ -456,7 +456,8 @@ fun MeshRepeaterDialog(
 @Composable
 fun ChatVaultDialog(
     store: ProFeaturesStore,
-    onLockedCountChanged: (Int) -> Unit,
+    partnerNames: Map<String, String> = emptyMap(),
+    onLockedCountChanged: (Int) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val ps = LocalProFeaturesStrings.current
@@ -513,12 +514,32 @@ fun ChatVaultDialog(
                     Text(ps.vaultEmpty, color = FiSecondaryText, fontSize = 12.sp, modifier = Modifier.padding(vertical = 12.dp))
                 } else {
                     lockedIds.forEach { partnerId ->
+                        val resolvedName = partnerNames[partnerId]?.takeIf { it.isNotBlank() }
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(partnerId.take(22), color = FiPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = resolvedName ?: partnerId.take(22),
+                                    color = FiPrimary,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                )
+                                if (resolvedName != null) {
+                                    Text(
+                                        text = partnerId.take(22),
+                                        color = FiSecondaryText,
+                                        fontSize = 10.5.sp,
+                                        maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
                             OutlinedButton(
                                 onClick = {
                                     val next = store.toggleLockedChat(partnerId).toList()

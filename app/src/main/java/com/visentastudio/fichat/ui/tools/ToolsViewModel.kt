@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -127,15 +128,20 @@ class ToolsViewModel(
     val loraNodesCount: StateFlow<Int> = loraManager?.nodesCount
         ?: MutableStateFlow(0).asStateFlow()
 
-    // --- Compass & Altimeter Outdoor Sensors ---
-    private val _compassHeading = MutableStateFlow(0f)
-    val compassHeading: StateFlow<Float> = _compassHeading.asStateFlow()
-
-    private val _altitudeMeters = MutableStateFlow(0)
-    val altitudeMeters: StateFlow<Int> = _altitudeMeters.asStateFlow()
-
-    private val _pressureHpa = MutableStateFlow(1013.25f)
-    val pressureHpa: StateFlow<Float> = _pressureHpa.asStateFlow()
+    val contactNames: StateFlow<Map<String, String>> = combine(
+        repository.contactsFlow,
+        repository.connectedDevicesState
+    ) { contacts, devices ->
+        buildMap {
+            devices.forEach { device ->
+                if (device.name.isNotBlank()) put(device.id, device.name)
+            }
+            contacts.forEach { contact ->
+                val label = contact.name.ifBlank { contact.username }
+                if (label.isNotBlank()) put(contact.id, label)
+            }
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
     // --- Emergency Beacons ---
     private val _isSosFlashlightActive = MutableStateFlow(false)

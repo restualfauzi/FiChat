@@ -1277,7 +1277,11 @@ fun ChatScreen(
                                         com.visentastudio.fichat.data.security.BiometricHelper.promptBiometricAuth(
                                             activity = act,
                                             onSuccess = { onNavigateToPrivateChat(conversation.partnerId, conversation.partnerName) },
-                                            onFailed = {}
+                                            onFailed = { errMsg ->
+                                                if (errMsg.isNotBlank()) {
+                                                    android.widget.Toast.makeText(context, errMsg, android.widget.Toast.LENGTH_SHORT).show()
+                                                }
+                                            }
                                         )
                                     } else {
                                         onNavigateToPrivateChat(conversation.partnerId, conversation.partnerName)
@@ -1614,26 +1618,6 @@ private fun PrivateConversationRowItem(
                                 modifier = Modifier
                                     .size(13.dp)
                                     .testTag("conversation_vault_lock_badge")
-                            )
-                        }
-
-                        if (conversation.hasE2eeKey) {
-                            Spacer(modifier = Modifier.width(5.dp))
-                            Icon(
-                                imageVector = Icons.Rounded.Lock,
-                                contentDescription = e2eeStrings.bannerVerifiedTitle,
-                                tint = com.visentastudio.fichat.ui.theme.FiMeshConnected,
-                                modifier = Modifier
-                                    .size(13.dp)
-                                    .testTag("conversation_e2ee_badge")
-                            )
-                        } else if (conversation.lastMessage?.type == MessageType.PRIVATE_ENCRYPTED) {
-                            Spacer(modifier = Modifier.width(5.dp))
-                            Icon(
-                                imageVector = Icons.Outlined.LockOpen,
-                                contentDescription = e2eeStrings.dialogNoKeyTitle,
-                                tint = com.visentastudio.fichat.ui.theme.MeshAmber,
-                                modifier = Modifier.size(13.dp)
                             )
                         }
 

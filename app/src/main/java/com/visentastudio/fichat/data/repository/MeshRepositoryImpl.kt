@@ -88,14 +88,25 @@ class MeshRepositoryImpl(
             preferencesRepository.userProfileFlow.collect { profile ->
                 meshManager.localDeviceId = profile.id
                 if (profile.photoUrl.isNullOrBlank() && profile.name.isNotBlank()) {
-                    val authPhoto = cloudRepository?.currentAuthPhotoUrl?.takeIf { it.isNotBlank() }
-                        ?: runCatching { com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.photoUrl?.toString() }.getOrNull()
-                    if (!authPhoto.isNullOrBlank()) {
+                    val cachedPhoto = cloudRepository?.peekCurrentAuthPhotoUrl()?.takeIf { it.isNotBlank() }
+                    if (!cachedPhoto.isNullOrBlank()) {
                         preferencesRepository.saveUserProfile(
                             name = profile.name,
                             username = profile.username,
-                            photoUrl = authPhoto
+                            photoUrl = cachedPhoto
                         )
+                    } else {
+                        launch {
+                            delay(2500L)
+                            val authPhoto = cloudRepository?.currentAuthPhotoUrl?.takeIf { it.isNotBlank() }
+                            if (!authPhoto.isNullOrBlank()) {
+                                preferencesRepository.saveUserProfile(
+                                    name = profile.name,
+                                    username = profile.username,
+                                    photoUrl = authPhoto
+                                )
+                            }
+                        }
                     }
                 }
             }

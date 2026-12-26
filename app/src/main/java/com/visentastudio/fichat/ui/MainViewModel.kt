@@ -12,30 +12,58 @@ import com.visentastudio.fichat.ui.profile.ProfileViewModel
 import com.visentastudio.fichat.ui.tools.ToolsViewModel
 import com.visentastudio.fichat.ui.chat.ContactListViewModel
 import com.visentastudio.fichat.ui.community.CommunityViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class MainViewModel(
     private val repository: MeshRepository,
     private val cloudRepository: com.visentastudio.fichat.data.repository.CloudRepository
 ) : ViewModel() {
 
-    val appUpdateInfo: StateFlow<com.visentastudio.fichat.data.repository.AppUpdateInfo?> = cloudRepository.checkAppUpdateFlow(currentVersionCode = 20)
-        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    private val _cloudStartupReady = MutableStateFlow(false)
+
+    val appUpdateInfo: StateFlow<com.visentastudio.fichat.data.repository.AppUpdateInfo?> =
+        _cloudStartupReady
+            .flatMapLatest { ready ->
+                if (ready) {
+                    cloudRepository.checkAppUpdateFlow(currentVersionCode = 20)
+                } else {
+                    flowOf(null)
+                }
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     private val _dismissedSosIds = MutableStateFlow<Set<String>>(emptySet())
 
     init {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
+            _cloudStartupReady.first { it }
+            cloudRepository.warmUpIfSignedIn()
             repository.userProfileFlow.collect { user ->
                 if (user.id.isNotBlank()) {
                     cloudRepository.updateUserPresence(user.id, user.name, user.photoUrl)
                 }
             }
+        }
+    }
+
+    /**
+     * Enables non-essential Firebase cloud services (presence sync & RTDB update checks)
+     * after the splash screen and first main frame have rendered.
+     */
+    fun enableDeferredCloudServices() {
+        if (!_cloudStartupReady.value) {
+            _cloudStartupReady.value = true
         }
     }
 

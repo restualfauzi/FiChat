@@ -66,7 +66,7 @@ class ContactListViewModel(
     ).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
-        initialValue = cloudRepository?.isSignedIn ?: false
+        initialValue = false
     )
 
     val cloudUserId: StateFlow<String?> = (
@@ -74,7 +74,7 @@ class ContactListViewModel(
     ).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
-        initialValue = cloudRepository?.currentAuthUid
+        initialValue = null
     )
 
     // Pending friend requests received from other users (isPendingRequest = true && isOutgoingRequest = false)

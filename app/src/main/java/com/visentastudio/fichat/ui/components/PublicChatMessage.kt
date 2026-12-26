@@ -304,18 +304,6 @@ private fun OtherUserMessageItem(
                 Spacer(modifier = Modifier.width(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val ts = com.visentastudio.fichat.ui.localization.LocalToolsStrings.current
-                    val e2eeStrings = com.visentastudio.fichat.ui.localization.LocalE2eeStrings.current
-                    if (isE2eeEncrypted) {
-                        Icon(
-                            imageVector = Icons.Outlined.Lock,
-                            contentDescription = e2eeStrings.bannerVerifiedTitle,
-                            tint = FiMeshConnected,
-                            modifier = Modifier
-                                .size(11.dp)
-                                .testTag("message_e2ee_indicator")
-                        )
-                        Spacer(modifier = Modifier.width(3.dp))
-                    }
                     if (showMeshIndicator && !message.isCloud) {
                         Icon(
                             imageVector = Icons.Rounded.Bluetooth,
@@ -420,20 +408,23 @@ private fun OtherUserMessageItem(
                             },
                             onDeleteClick = { showDeleteDialog = true }
                         )
-                    } else if (message.type == MessageType.PRIVATE_ENCRYPTED && isRawBase64Cipher(message.content)) {
+                    } else if ((message.type == MessageType.PRIVATE_ENCRYPTED && isRawBase64Cipher(message.content)) ||
+                        message.content.trim().startsWith("E2E1:") ||
+                        message.content.trim().startsWith("E2E2:")
+                    ) {
+                        val ts = com.visentastudio.fichat.ui.localization.LocalToolsStrings.current
                         val crypto = remember { com.visentastudio.fichat.data.security.CryptoManager() }
                         val inlineDecrypted = remember(message.content) {
                             runCatching { crypto.decryptMessage(message.content, "") }.getOrNull()
                         }
-                        val displayText = if (!inlineDecrypted.isNullOrBlank() && !inlineDecrypted.startsWith("E2E1:") && !inlineDecrypted.startsWith("E2E2:")) {
-                            inlineDecrypted
-                        } else {
-                            message.content
-                        }
+                        val isStillEncrypted = inlineDecrypted.isNullOrBlank() ||
+                            inlineDecrypted.trim().startsWith("E2E1:") ||
+                            inlineDecrypted.trim().startsWith("E2E2:") ||
+                            isRawBase64Cipher(inlineDecrypted)
                         Text(
-                            text = displayText,
+                            text = if (isStillEncrypted) ts.encryptedMessageLabel else inlineDecrypted,
                             style = FiTypography.bodyLarge,
-                            color = FiPrimary
+                            color = if (isStillEncrypted) FiSecondaryText else FiPrimary
                         )
                     } else {
                         Text(
@@ -573,7 +564,6 @@ private fun CurrentUserMessageItem(
                     Spacer(modifier = Modifier.width(6.dp))
                 }
                 val ts = com.visentastudio.fichat.ui.localization.LocalToolsStrings.current
-                val e2eeStrings = com.visentastudio.fichat.ui.localization.LocalE2eeStrings.current
                 Text(
                     text = ts.youLabel,
                     style = FiTypography.bodyMedium,
@@ -581,17 +571,6 @@ private fun CurrentUserMessageItem(
                     color = FiSecondaryText
                 )
                 Spacer(modifier = Modifier.width(6.dp))
-                if (isE2eeEncrypted) {
-                    Icon(
-                        imageVector = Icons.Outlined.Lock,
-                        contentDescription = e2eeStrings.bannerVerifiedTitle,
-                        tint = FiMeshConnected,
-                        modifier = Modifier
-                            .size(11.dp)
-                            .testTag("message_e2ee_indicator")
-                    )
-                    Spacer(modifier = Modifier.width(3.dp))
-                }
                 if (showMeshIndicator && !message.isCloud) {
                     Icon(
                         imageVector = Icons.Rounded.Bluetooth,
@@ -704,20 +683,23 @@ private fun CurrentUserMessageItem(
                             },
                             onDeleteClick = { showDeleteDialog = true }
                         )
-                    } else if (message.type == MessageType.PRIVATE_ENCRYPTED && isRawBase64Cipher(message.content)) {
+                    } else if ((message.type == MessageType.PRIVATE_ENCRYPTED && isRawBase64Cipher(message.content)) ||
+                        message.content.trim().startsWith("E2E1:") ||
+                        message.content.trim().startsWith("E2E2:")
+                    ) {
+                        val ts = com.visentastudio.fichat.ui.localization.LocalToolsStrings.current
                         val crypto = remember { com.visentastudio.fichat.data.security.CryptoManager() }
                         val inlineDecrypted = remember(message.content) {
                             runCatching { crypto.decryptMessage(message.content, "") }.getOrNull()
                         }
-                        val displayText = if (!inlineDecrypted.isNullOrBlank() && !inlineDecrypted.startsWith("E2E1:") && !inlineDecrypted.startsWith("E2E2:")) {
-                            inlineDecrypted
-                        } else {
-                            message.content
-                        }
+                        val isStillEncrypted = inlineDecrypted.isNullOrBlank() ||
+                            inlineDecrypted.trim().startsWith("E2E1:") ||
+                            inlineDecrypted.trim().startsWith("E2E2:") ||
+                            isRawBase64Cipher(inlineDecrypted)
                         Text(
-                            text = displayText,
+                            text = if (isStillEncrypted) ts.encryptedMessageLabel else inlineDecrypted,
                             style = FiTypography.bodyLarge,
-                            color = FiTextOnPrimary
+                            color = if (isStillEncrypted) FiTextOnPrimary.copy(alpha = 0.78f) else FiTextOnPrimary
                         )
                     } else {
                         Text(
@@ -1351,8 +1333,27 @@ private fun QuotedReplyHeader(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            val ts = com.visentastudio.fichat.ui.localization.LocalToolsStrings.current
+            val safeReplyText = remember(content, ts.encryptedMessageLabel) {
+                val trimmed = content.trim()
+                if (trimmed.startsWith("E2E1:") || trimmed.startsWith("E2E2:")) {
+                    val decrypted = runCatching {
+                        com.visentastudio.fichat.data.security.CryptoManager().decryptMessage(trimmed, "")
+                    }.getOrNull()
+                    if (decrypted.isNullOrBlank() ||
+                        decrypted.trim().startsWith("E2E1:") ||
+                        decrypted.trim().startsWith("E2E2:")
+                    ) {
+                        ts.encryptedMessageLabel
+                    } else {
+                        decrypted
+                    }
+                } else {
+                    content
+                }
+            }
             Text(
-                text = content,
+                text = safeReplyText,
                 style = FiTypography.bodySmall,
                 color = if (isCurrentUser) FiTextOnPrimary.copy(alpha = 0.85f) else FiSecondaryText,
                 maxLines = 1,

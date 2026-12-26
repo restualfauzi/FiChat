@@ -9,7 +9,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import com.visentastudio.fichat.ui.components.AnimatedStatusText
 import com.visentastudio.fichat.ui.components.ScrollReactiveHeaderDivider
 import com.visentastudio.fichat.ui.components.SpringDialogContainer
 import com.visentastudio.fichat.ui.components.bounceClick
@@ -209,6 +208,7 @@ fun ToolsScreen(
     var gpxRouteCount by remember { mutableStateOf(proStore.loadGpxRoutes().size) }
     val lockedChatIds by proStore.lockedChatIdsFlow.collectAsState()
     val lockedChatCount = lockedChatIds.size
+    val contactNames by viewModel.contactNames.collectAsState()
     val repeaterConfig by proStore.repeaterConfigFlow.collectAsState()
 
     // UI-only countdown ticker; actual expiration auto-SOS & Repeater run in MainScreen so they survive tab switches.
@@ -344,10 +344,14 @@ fun ToolsScreen(
                         color = FiPrimary,
                         letterSpacing = (-0.5).sp
                     )
-                    AnimatedStatusText(
-                        text = "${connectedDevices.size} ${strings.nearbyNodes} • ${sensorData.compassHeading.toInt()}° ${getHeadingDirection(sensorData.compassHeading)} • ${ts.altitudeAslFormat(sensorData.altitudeMeters)}",
+                    val headingDeg = (kotlin.math.round(sensorData.compassHeading).toInt() % 360 + 360) % 360
+                    Text(
+                        text = "${connectedDevices.size} ${strings.nearbyNodes} • ${headingDeg}° ${getHeadingDirection(headingDeg.toFloat())} • ${ts.altitudeAslFormat(sensorData.altitudeMeters)}",
                         color = FiSecondaryText,
-                        fontSize = 12.sp
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = FiTypography.bodySmall.copy(fontFeatureSettings = "tnum")
                     )
                 }
             }
@@ -1637,7 +1641,7 @@ fun ToolsScreen(
     if (showVaultDialog) {
         ChatVaultDialog(
             store = proStore,
-            onLockedCountChanged = {},
+            partnerNames = contactNames,
             onDismiss = { showVaultDialog = false }
         )
     }
@@ -1989,7 +1993,7 @@ private fun BentoSensorTile(
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = metric,
-                    style = FiTypography.titleMedium,
+                    style = FiTypography.titleMedium.copy(fontFeatureSettings = "tnum"),
                     fontSize = 19.sp,
                     fontWeight = FontWeight.Bold,
                     color = FiPrimary,
@@ -1998,7 +2002,7 @@ private fun BentoSensorTile(
                 )
                 Text(
                     text = label,
-                    style = FiTypography.bodySmall,
+                    style = FiTypography.bodySmall.copy(fontFeatureSettings = "tnum"),
                     fontSize = 11.5.sp,
                     color = FiSecondaryText,
                     maxLines = 1,

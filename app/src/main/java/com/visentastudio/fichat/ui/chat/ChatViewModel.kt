@@ -61,13 +61,13 @@ class ChatViewModel(
     val isCloudSignedIn: StateFlow<Boolean> = cloudRepository.isSignedInFlow().stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
-        initialValue = cloudRepository.isSignedIn
+        initialValue = false
     )
 
     val cloudUserId: StateFlow<String?> = cloudRepository.currentAuthUidFlow().stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
-        initialValue = cloudRepository.currentAuthUid
+        initialValue = null
     )
 
     val isCloudConnected: StateFlow<Boolean> = cloudRepository.isConnectedFlow().stateIn(

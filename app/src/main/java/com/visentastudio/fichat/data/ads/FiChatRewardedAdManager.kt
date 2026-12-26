@@ -28,7 +28,7 @@ data class RewardedAdState(
 
 /**
  * Manages strictly opt-in Google AdMob Rewarded Ads for unlocking a temporary
- * 24-hour FiChat Pro Pass. Never triggers interstitials/pop-ups or blocks offline/SOS tools.
+ * 2-hour FiChat Pro Pass. Never triggers interstitials/pop-ups or blocks offline/SOS tools.
  */
 class FiChatRewardedAdManager(context: Context) {
 

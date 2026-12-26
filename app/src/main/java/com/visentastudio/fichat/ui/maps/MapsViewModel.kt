@@ -28,25 +28,25 @@ class MapsViewModel(
 
     val localMessages: StateFlow<List<MeshMessage>> = repository.messagesFlow.stateIn(
         scope = viewModelScope,
-        started = SharingStarted.Eagerly,
+        started = SharingStarted.WhileSubscribed(5000),
         initialValue = emptyList()
     )
 
     val cloudUsers: StateFlow<List<MeshDevice>> = cloudRepository.getCloudUsersFlow().stateIn(
         scope = viewModelScope,
-        started = SharingStarted.Eagerly,
+        started = SharingStarted.WhileSubscribed(5000),
         initialValue = emptyList()
     )
 
     val cloudMessages: StateFlow<List<MeshMessage>> = cloudRepository.getCloudMessagesFlow().stateIn(
         scope = viewModelScope,
-        started = SharingStarted.Eagerly,
+        started = SharingStarted.WhileSubscribed(5000),
         initialValue = emptyList()
     )
 
     val showOnMapEnabled: StateFlow<Boolean> = repository.showOnMapEnabledFlow.stateIn(
         scope = viewModelScope,
-        started = SharingStarted.Eagerly,
+        started = SharingStarted.WhileSubscribed(5000),
         initialValue = true
     )
 
@@ -54,15 +54,15 @@ class MapsViewModel(
         .map { it.id }
         .stateIn(
             scope = viewModelScope,
-            started = SharingStarted.Eagerly,
+            started = SharingStarted.WhileSubscribed(5000),
             initialValue = ""
         )
 
     val currentAuthUid: StateFlow<String?> = cloudRepository.currentAuthUidFlow()
         .stateIn(
             scope = viewModelScope,
-            started = SharingStarted.Eagerly,
-            initialValue = cloudRepository.currentAuthUid
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = null
         )
 
     private val _userLocation = MutableStateFlow<GeoPoint?>(null)

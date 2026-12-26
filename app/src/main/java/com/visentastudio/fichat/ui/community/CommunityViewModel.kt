@@ -27,28 +27,28 @@ class CommunityViewModel(
     
     val cloudMessages: StateFlow<List<MeshMessage>> = cloudRepository.getCloudMessagesFlow().stateIn(
         scope = viewModelScope,
-        started = SharingStarted.Eagerly,
+        started = SharingStarted.WhileSubscribed(5000),
         initialValue = emptyList()
     )
     val cloudUsers: StateFlow<List<MeshDevice>> = cloudRepository.getCloudUsersFlow().stateIn(
         scope = viewModelScope,
-        started = SharingStarted.Eagerly,
+        started = SharingStarted.WhileSubscribed(5000),
         initialValue = emptyList()
     )
     val registeredUsers: StateFlow<List<com.visentastudio.fichat.domain.model.RegisteredUser>> =
         cloudRepository.getRegisteredUsersFlow().stateIn(
             scope = viewModelScope,
-            started = SharingStarted.Eagerly,
+            started = SharingStarted.WhileSubscribed(5000),
             initialValue = emptyList()
         )
     val cloudUserId: StateFlow<String?> = cloudRepository.currentAuthUidFlow().stateIn(
         scope = viewModelScope,
-        started = SharingStarted.Eagerly,
-        initialValue = cloudRepository.currentAuthUid
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = null
     )
     val cloudPhotoUrls: StateFlow<Map<String, String>> = cloudRepository.getCloudUserPhotosFlow().stateIn(
         scope = viewModelScope,
-        started = SharingStarted.Eagerly,
+        started = SharingStarted.WhileSubscribed(5000),
         initialValue = emptyMap()
     )
     val networkHardwareStatus: StateFlow<com.visentastudio.fichat.domain.model.MeshHardwareStatus> = repository.networkHardwareStatusFlow.stateIn(
@@ -81,7 +81,8 @@ class CommunityViewModel(
     }
 
     init {
-        viewModelScope.launch {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            kotlinx.coroutines.delay(1500L)
             currentUser.collect { user ->
                 if (user.id.isNotBlank()) {
                     cloudRepository.updateUserPresence(user.id, user.name, user.photoUrl, publicKey = myPublicKey)

@@ -115,7 +115,13 @@ fun MainScreen(
         com.visentastudio.fichat.ui.localization.inAppUpdateStringsFor(appLanguage)
     }
 
+    androidx.compose.runtime.LaunchedEffect(mainViewModel) {
+        kotlinx.coroutines.delay(500L)
+        mainViewModel.enableDeferredCloudServices()
+    }
+
     androidx.compose.runtime.LaunchedEffect(playInAppUpdateManager) {
+        kotlinx.coroutines.delay(900L)
         playInAppUpdateManager?.checkForUpdate(isManual = false)
     }
 
@@ -664,13 +670,18 @@ fun MainScreen(
                         else -> 0
                     }
                     coroutineScope.launch {
-                        pagerState.animateScrollToPage(
-                            page = targetIndex,
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                stiffness = Spring.StiffnessMediumLow
+                        val distance = kotlin.math.abs(targetIndex - pagerState.currentPage)
+                        if (distance > 1) {
+                            pagerState.scrollToPage(targetIndex)
+                        } else if (distance == 1) {
+                            pagerState.animateScrollToPage(
+                                page = targetIndex,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = Spring.StiffnessMediumLow
+                                )
                             )
-                        )
+                        }
                     }
                     if (currentRoute !in BottomNavItem.items.map { it.route }) {
                         navController.popBackStack(BottomNavItem.Chat.route, false)

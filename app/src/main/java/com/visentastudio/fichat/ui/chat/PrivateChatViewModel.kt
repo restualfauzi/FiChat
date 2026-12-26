@@ -51,7 +51,7 @@ class PrivateChatViewModel(
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
-            initialValue = cloudRepository.currentAuthUid
+            initialValue = null
         )
 
     val isPartnerTyping: StateFlow<Boolean> = cloudRepository.observePrivateTyping(contactId)
@@ -304,17 +304,16 @@ class PrivateChatViewModel(
                 (msg.type == MessageType.PRIVATE_ENCRYPTED || cryptoManager.isEncryptedPayload(msg.replyToContent))
 
             if (shouldDecryptContent || shouldDecryptReply) {
-                val decryptedContent = if (shouldDecryptContent) {
+                fun decryptWithFallback(raw: String): String {
                     val firstTry = try {
-                        cryptoManager.decryptMessage(msg.content, publicKey)
+                        cryptoManager.decryptMessage(raw, publicKey)
                     } catch (_: Exception) {
-                        msg.content
+                        raw
                     }
                     if (firstTry.startsWith("E2E1:") || firstTry.startsWith("E2E2:")) {
-                        // Auto-healing: extract embedded sender key or search candidate keys
-                        val embeddedKey = cryptoManager.extractEmbeddedSenderPublicKey(msg.content)
+                        val embeddedKey = cryptoManager.extractEmbeddedSenderPublicKey(raw)
                         if (!embeddedKey.isNullOrBlank()) {
-                            val secondTry = runCatching { cryptoManager.decryptMessage(msg.content, embeddedKey) }.getOrNull()
+                            val secondTry = runCatching { cryptoManager.decryptMessage(raw, embeddedKey) }.getOrNull()
                             if (secondTry != null && !secondTry.startsWith("E2E1:") && !secondTry.startsWith("E2E2:")) {
                                 viewModelScope.launch {
                                     val current = repository.getContact(contactId)
@@ -324,19 +323,19 @@ class PrivateChatViewModel(
                                         repository.saveContact((current ?: ContactEntity(id = contactId, name = fallbackName, username = fallbackUsername)).copy(publicKey = embeddedKey))
                                     }
                                 }
-                                secondTry
-                            } else firstTry
-                        } else firstTry
-                    } else firstTry
+                                return secondTry
+                            }
+                        }
+                    }
+                    return firstTry
+                }
+                val decryptedContent = if (shouldDecryptContent) {
+                    decryptWithFallback(msg.content)
                 } else {
                     msg.content
                 }
                 val decryptedReplyContent = if (shouldDecryptReply && !msg.replyToContent.isNullOrBlank()) {
-                    try {
-                        cryptoManager.decryptMessage(msg.replyToContent, publicKey)
-                    } catch (_: Exception) {
-                        msg.replyToContent
-                    }
+                    decryptWithFallback(msg.replyToContent)
                 } else {
                     msg.replyToContent
                 }

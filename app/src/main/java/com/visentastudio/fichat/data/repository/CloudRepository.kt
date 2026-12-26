@@ -31,7 +31,7 @@ data class CloudErrorState(
 )
 
 class CloudRepository {
-    private val database: FirebaseDatabase by lazy {
+    private val database: FirebaseDatabase by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         val url = "https://fichatproject-default-rtdb.asia-southeast1.firebasedatabase.app"
         val db = try {
             FirebaseDatabase.getInstance(url)
@@ -44,7 +44,29 @@ class CloudRepository {
             }
         }
     }
-    private val auth = FirebaseAuth.getInstance()
+
+    @Volatile
+    private var isAuthInitialized: Boolean = false
+
+    private val auth: FirebaseAuth by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        FirebaseAuth.getInstance().also { isAuthInitialized = true }
+    }
+
+    /**
+     * Checks current sign-in state without forcing FirebaseAuth initialization if not yet created.
+     */
+    fun peekCurrentAuthPhotoUrl(): String? = if (isAuthInitialized) auth.currentUser?.photoUrl?.toString() else null
+
+    /**
+     * Pre-warms FirebaseAuth (and Realtime Database only when signed in) off the main thread.
+     */
+    fun warmUpIfSignedIn() {
+        runCatching {
+            if (auth.currentUser != null) {
+                database.reference
+            }
+        }
+    }
 
     private val MESSAGES_PATH = "public_messages"
     private val PRIVATE_MESSAGES_PATH = "private_messages"
@@ -102,18 +124,50 @@ class CloudRepository {
     }
 
     fun isConnectedFlow(): Flow<Boolean> = callbackFlow {
-        val connectedRef = database.getReference(".info/connected")
-        val listener = object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) {
-                trySend(snapshot.getValue(Boolean::class.java) == true)
-            }
+        var connectedRef: com.google.firebase.database.DatabaseReference? = null
+        var listener: ValueEventListener? = null
 
-            override fun onCancelled(error: DatabaseError) {
+        fun detachListener() {
+            val r = connectedRef
+            val l = listener
+            if (r != null && l != null) {
+                r.removeEventListener(l)
+            }
+            listener = null
+            connectedRef = null
+        }
+
+        fun attachListener() {
+            if (listener != null) return
+            val ref = database.getReference(".info/connected")
+            val valueListener = object : ValueEventListener {
+                override fun onDataChange(snapshot: DataSnapshot) {
+                    trySend(snapshot.getValue(Boolean::class.java) == true)
+                }
+
+                override fun onCancelled(error: DatabaseError) {
+                    trySend(false)
+                }
+            }
+            connectedRef = ref
+            listener = valueListener
+            ref.addValueEventListener(valueListener)
+        }
+
+        val authListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+            if (firebaseAuth.currentUser != null) {
+                attachListener()
+            } else {
+                detachListener()
                 trySend(false)
             }
         }
-        connectedRef.addValueEventListener(listener)
-        awaitClose { connectedRef.removeEventListener(listener) }
+        auth.addAuthStateListener(authListener)
+
+        awaitClose {
+            auth.removeAuthStateListener(authListener)
+            detachListener()
+        }
     }
 
     private fun classifyDatabaseError(message: String?): CloudErrorState {
@@ -185,20 +239,26 @@ class CloudRepository {
     }
 
     fun getCloudMessagesFlow(): Flow<List<MeshMessage>> = callbackFlow {
-        val query = database.getReference(MESSAGES_PATH)
-            .orderByChild("timestamp")
-            .limitToLast(120)
-
+        var query: com.google.firebase.database.Query? = null
         var listener: ValueEventListener? = null
 
         fun detachListener() {
-            listener?.let { query.removeEventListener(it) }
+            val q = query
+            val l = listener
+            if (q != null && l != null) {
+                q.removeEventListener(l)
+            }
             listener = null
+            query = null
         }
 
         fun attachListener() {
             if (listener != null) return
-            runCatching { query.keepSynced(true) }
+            val activeQuery = database.getReference(MESSAGES_PATH)
+                .orderByChild("timestamp")
+                .limitToLast(120)
+            query = activeQuery
+            runCatching { activeQuery.keepSynced(true) }
             val valueListener = object : ValueEventListener {
                 override fun onDataChange(snapshot: DataSnapshot) {
                     val allRaw = snapshot.children.mapNotNull { child ->
@@ -249,7 +309,7 @@ class CloudRepository {
                 }
             }
             listener = valueListener
-            query.addValueEventListener(valueListener)
+            activeQuery.addValueEventListener(valueListener)
         }
 
         val authListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
@@ -270,19 +330,25 @@ class CloudRepository {
     }
 
     fun getPrivateCloudMessagesFlow(): Flow<List<MeshMessage>> = callbackFlow {
-        val query = database.getReference(PRIVATE_MESSAGES_PATH)
-            .orderByChild("timestamp")
-            .limitToLast(250)
-
+        var query: com.google.firebase.database.Query? = null
         var listener: ValueEventListener? = null
 
         fun detachListener() {
-            listener?.let { query.removeEventListener(it) }
+            val q = query
+            val l = listener
+            if (q != null && l != null) {
+                q.removeEventListener(l)
+            }
             listener = null
+            query = null
         }
 
         fun attachListener() {
             if (listener != null) return
+            val activeQuery = database.getReference(PRIVATE_MESSAGES_PATH)
+                .orderByChild("timestamp")
+                .limitToLast(250)
+            query = activeQuery
             val valueListener = object : ValueEventListener {
                 override fun onDataChange(snapshot: DataSnapshot) {
                     if (lastErrorWasReadError && _cloudError.value != null) {
@@ -310,7 +376,7 @@ class CloudRepository {
                 }
             }
             listener = valueListener
-            query.addValueEventListener(valueListener)
+            activeQuery.addValueEventListener(valueListener)
         }
 
         val authListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
@@ -906,10 +972,10 @@ class CloudRepository {
             trySend(merged.values.toList())
         }
 
-        val usersRef = database.getReference(USERS_PATH)
-        val msgRef = database.getReference(MESSAGES_PATH).limitToLast(50)
-        val deletedRef = database.getReference(DELETED_USERS_PATH)
-        val dirRef = database.getReference(REGISTERED_USERS_PATH)
+        var usersRef: com.google.firebase.database.DatabaseReference? = null
+        var msgRef: com.google.firebase.database.Query? = null
+        var deletedRef: com.google.firebase.database.DatabaseReference? = null
+        var dirRef: com.google.firebase.database.DatabaseReference? = null
 
         var usersListener: ValueEventListener? = null
         var msgListener: ValueEventListener? = null
@@ -917,18 +983,31 @@ class CloudRepository {
         var dirListener: ValueEventListener? = null
 
         fun detachListeners() {
-            usersListener?.let { usersRef.removeEventListener(it) }
-            msgListener?.let { msgRef.removeEventListener(it) }
-            deletedListener?.let { deletedRef.removeEventListener(it) }
-            dirListener?.let { dirRef.removeEventListener(it) }
+            usersListener?.let { l -> usersRef?.removeEventListener(l) }
+            msgListener?.let { l -> msgRef?.removeEventListener(l) }
+            deletedListener?.let { l -> deletedRef?.removeEventListener(l) }
+            dirListener?.let { l -> dirRef?.removeEventListener(l) }
             usersListener = null
             msgListener = null
             deletedListener = null
             dirListener = null
+            usersRef = null
+            msgRef = null
+            deletedRef = null
+            dirRef = null
         }
 
         fun attachListeners() {
             if (usersListener != null || msgListener != null) return
+
+            val activeUsersRef = database.getReference(USERS_PATH)
+            val activeMsgRef = database.getReference(MESSAGES_PATH).limitToLast(50)
+            val activeDeletedRef = database.getReference(DELETED_USERS_PATH)
+            val activeDirRef = database.getReference(REGISTERED_USERS_PATH)
+            usersRef = activeUsersRef
+            msgRef = activeMsgRef
+            deletedRef = activeDeletedRef
+            dirRef = activeDirRef
 
             val delListener = object : ValueEventListener {
                 override fun onDataChange(snapshot: DataSnapshot) {
@@ -1078,10 +1157,10 @@ class CloudRepository {
             dirListener = regListener
             usersListener = activeUsersListener
             msgListener = messagesUsersListener
-            deletedRef.addValueEventListener(delListener)
-            dirRef.addValueEventListener(regListener)
-            usersRef.addValueEventListener(activeUsersListener)
-            msgRef.addValueEventListener(messagesUsersListener)
+            activeDeletedRef.addValueEventListener(delListener)
+            activeDirRef.addValueEventListener(regListener)
+            activeUsersRef.addValueEventListener(activeUsersListener)
+            activeMsgRef.addValueEventListener(messagesUsersListener)
         }
 
         val authListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
@@ -1110,15 +1189,18 @@ class CloudRepository {
 
     fun checkAppUpdateFlow(currentVersionCode: Int): Flow<AppUpdateInfo?> = callbackFlow {
         var listener: ValueEventListener? = null
-        val versionRef = database.getReference("app_config").child("version")
+        var versionRef: com.google.firebase.database.DatabaseReference? = null
 
         fun detachListener() {
-            listener?.let { versionRef.removeEventListener(it) }
+            listener?.let { l -> versionRef?.removeEventListener(l) }
             listener = null
+            versionRef = null
         }
 
         fun attachListener() {
             if (listener != null) return
+            val activeVersionRef = database.getReference("app_config").child("version")
+            versionRef = activeVersionRef
             val valueListener = object : ValueEventListener {
                 override fun onDataChange(snapshot: DataSnapshot) {
                     if (snapshot.exists()) {
@@ -1159,7 +1241,7 @@ class CloudRepository {
                 }
             }
             listener = valueListener
-            versionRef.addValueEventListener(valueListener)
+            activeVersionRef.addValueEventListener(valueListener)
         }
 
         val authListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
@@ -1200,7 +1282,7 @@ class CloudRepository {
     }
 
     fun observePublicTyping(): Flow<List<String>> = callbackFlow {
-        val ref = database.getReference(TYPING_PUBLIC_PATH)
+        var ref: com.google.firebase.database.DatabaseReference? = null
         val scope = this
         var listener: ValueEventListener? = null
         var expiryJob: kotlinx.coroutines.Job? = null
@@ -1223,13 +1305,16 @@ class CloudRepository {
         fun detach() {
             expiryJob?.cancel()
             expiryJob = null
-            listener?.let { ref.removeEventListener(it) }
+            listener?.let { l -> ref?.removeEventListener(l) }
             listener = null
+            ref = null
             latestEntries = emptyList()
         }
 
         fun attach() {
             if (listener != null) return
+            val activeRef = database.getReference(TYPING_PUBLIC_PATH)
+            ref = activeRef
             val valueListener = object : ValueEventListener {
                 override fun onDataChange(snapshot: DataSnapshot) {
                     val myUid = auth.currentUser?.uid
@@ -1251,7 +1336,7 @@ class CloudRepository {
                 }
             }
             listener = valueListener
-            ref.addValueEventListener(valueListener)
+            activeRef.addValueEventListener(valueListener)
         }
 
         val authListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
@@ -1362,7 +1447,7 @@ class CloudRepository {
     }
 
     fun observeAllPrivateTyping(): Flow<Map<String, String>> = callbackFlow {
-        val rootRef = database.getReference(TYPING_PRIVATE_PATH)
+        var rootRef: com.google.firebase.database.DatabaseReference? = null
         val scope = this
         var listener: ValueEventListener? = null
         var expiryJob: kotlinx.coroutines.Job? = null
@@ -1385,13 +1470,16 @@ class CloudRepository {
         fun detach() {
             expiryJob?.cancel()
             expiryJob = null
-            listener?.let { rootRef.removeEventListener(it) }
+            listener?.let { l -> rootRef?.removeEventListener(l) }
             listener = null
+            rootRef = null
             latestByPartner = emptyMap()
         }
 
         fun attach(authUid: String) {
             if (listener != null) return
+            val activeRootRef = database.getReference(TYPING_PRIVATE_PATH)
+            rootRef = activeRootRef
             val safeMyUid = authUid.replace(Regex("[.#$\\[\\]/]"), "_")
             val valueListener = object : ValueEventListener {
                 override fun onDataChange(snapshot: DataSnapshot) {
@@ -1428,7 +1516,7 @@ class CloudRepository {
                 }
             }
             listener = valueListener
-            rootRef.addValueEventListener(valueListener)
+            activeRootRef.addValueEventListener(valueListener)
         }
 
         val authListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
@@ -1663,16 +1751,19 @@ class CloudRepository {
     }
 
     fun observeAllPrivateReadTimestamps(): Flow<Map<String, Long>> = callbackFlow {
-        val rootRef = database.getReference(READ_RECEIPTS_PATH)
+        var rootRef: com.google.firebase.database.DatabaseReference? = null
         var listener: ValueEventListener? = null
 
         fun detach() {
-            listener?.let { rootRef.removeEventListener(it) }
+            listener?.let { l -> rootRef?.removeEventListener(l) }
             listener = null
+            rootRef = null
         }
 
         fun attach(myUid: String) {
             if (listener != null) return
+            val activeRootRef = database.getReference(READ_RECEIPTS_PATH)
+            rootRef = activeRootRef
             val safeMyUid = myUid.replace(Regex("[.#$\\[\\]/]"), "_")
             val valueListener = object : ValueEventListener {
                 override fun onDataChange(snapshot: DataSnapshot) {
@@ -1707,7 +1798,7 @@ class CloudRepository {
                 }
             }
             listener = valueListener
-            rootRef.addValueEventListener(valueListener)
+            activeRootRef.addValueEventListener(valueListener)
         }
 
         val authListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
@@ -1745,16 +1836,19 @@ class CloudRepository {
     }
 
     fun observePublicReadTimestamps(): Flow<Map<String, Long>> = callbackFlow {
-        val ref = database.getReference(READ_RECEIPTS_PATH).child(PUBLIC_READ_RECEIPTS_KEY)
+        var ref: com.google.firebase.database.DatabaseReference? = null
         var listener: ValueEventListener? = null
 
         fun detach() {
-            listener?.let { ref.removeEventListener(it) }
+            listener?.let { l -> ref?.removeEventListener(l) }
             listener = null
+            ref = null
         }
 
         fun attach(myUid: String) {
             if (listener != null) return
+            val activeRef = database.getReference(READ_RECEIPTS_PATH).child(PUBLIC_READ_RECEIPTS_KEY)
+            ref = activeRef
             val safeMyUid = myUid.replace(Regex("[.#$\\[\\]/]"), "_")
             val valueListener = object : ValueEventListener {
                 override fun onDataChange(snapshot: DataSnapshot) {
@@ -1775,7 +1869,7 @@ class CloudRepository {
                 }
             }
             listener = valueListener
-            ref.addValueEventListener(valueListener)
+            activeRef.addValueEventListener(valueListener)
         }
 
         val authListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
@@ -1821,25 +1915,34 @@ class CloudRepository {
             trySend(photosByKey.toMap())
         }
 
-        val usersRef = database.getReference(USERS_PATH)
-        val pubMsgRef = database.getReference(MESSAGES_PATH).limitToLast(100)
-        val privMsgRef = database.getReference(PRIVATE_MESSAGES_PATH).limitToLast(100)
+        var usersRef: com.google.firebase.database.DatabaseReference? = null
+        var pubMsgRef: com.google.firebase.database.Query? = null
+        var privMsgRef: com.google.firebase.database.Query? = null
 
         var usersListener: ValueEventListener? = null
         var pubListener: ValueEventListener? = null
         var privListener: ValueEventListener? = null
 
         fun detach() {
-            usersListener?.let { usersRef.removeEventListener(it) }
-            pubListener?.let { pubMsgRef.removeEventListener(it) }
-            privListener?.let { privMsgRef.removeEventListener(it) }
+            usersListener?.let { l -> usersRef?.removeEventListener(l) }
+            pubListener?.let { l -> pubMsgRef?.removeEventListener(l) }
+            privListener?.let { l -> privMsgRef?.removeEventListener(l) }
             usersListener = null
             pubListener = null
             privListener = null
+            usersRef = null
+            pubMsgRef = null
+            privMsgRef = null
         }
 
         fun attach() {
             if (usersListener != null) return
+            val activeUsersRef = database.getReference(USERS_PATH)
+            val activePubMsgRef = database.getReference(MESSAGES_PATH).limitToLast(100)
+            val activePrivMsgRef = database.getReference(PRIVATE_MESSAGES_PATH).limitToLast(100)
+            usersRef = activeUsersRef
+            pubMsgRef = activePubMsgRef
+            privMsgRef = activePrivMsgRef
             val ul = object : ValueEventListener {
                 override fun onDataChange(snapshot: DataSnapshot) {
                     snapshot.children.forEach { child ->
@@ -1888,9 +1991,9 @@ class CloudRepository {
             usersListener = ul
             pubListener = ml
             privListener = pml
-            usersRef.addValueEventListener(ul)
-            pubMsgRef.addValueEventListener(ml)
-            privMsgRef.addValueEventListener(pml)
+            activeUsersRef.addValueEventListener(ul)
+            activePubMsgRef.addValueEventListener(ml)
+            activePrivMsgRef.addValueEventListener(pml)
         }
 
         val authListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
@@ -2019,11 +2122,11 @@ class CloudRepository {
             trySend(enriched)
         }
 
-        val dirRef = database.getReference(REGISTERED_USERS_PATH)
-        val activeRef = database.getReference(USERS_PATH)
-        val pubRef = database.getReference(MESSAGES_PATH).limitToLast(150)
-        val privRef = database.getReference(PRIVATE_MESSAGES_PATH).limitToLast(100)
-        val deletedRef = database.getReference(DELETED_USERS_PATH)
+        var dirRef: com.google.firebase.database.DatabaseReference? = null
+        var activeRef: com.google.firebase.database.DatabaseReference? = null
+        var pubRef: com.google.firebase.database.Query? = null
+        var privRef: com.google.firebase.database.Query? = null
+        var deletedRef: com.google.firebase.database.DatabaseReference? = null
         var frRef: com.google.firebase.database.DatabaseReference? = null
 
         var dirListener: ValueEventListener? = null
@@ -2034,23 +2137,38 @@ class CloudRepository {
         var deletedListener: ValueEventListener? = null
 
         fun detachAll() {
-            dirListener?.let { dirRef.removeEventListener(it) }
-            activeListener?.let { activeRef.removeEventListener(it) }
-            pubListener?.let { pubRef.removeEventListener(it) }
-            privListener?.let { privRef.removeEventListener(it) }
+            dirListener?.let { l -> dirRef?.removeEventListener(l) }
+            activeListener?.let { l -> activeRef?.removeEventListener(l) }
+            pubListener?.let { l -> pubRef?.removeEventListener(l) }
+            privListener?.let { l -> privRef?.removeEventListener(l) }
             frListener?.let { l -> frRef?.removeEventListener(l) }
-            deletedListener?.let { deletedRef.removeEventListener(it) }
+            deletedListener?.let { l -> deletedRef?.removeEventListener(l) }
             dirListener = null
             activeListener = null
             pubListener = null
             privListener = null
             frListener = null
             deletedListener = null
+            dirRef = null
+            activeRef = null
+            pubRef = null
+            privRef = null
+            deletedRef = null
             frRef = null
         }
 
         fun attachAll(myUid: String) {
             if (activeListener != null) return
+            val targetDirRef = database.getReference(REGISTERED_USERS_PATH)
+            val targetActiveRef = database.getReference(USERS_PATH)
+            val targetPubRef = database.getReference(MESSAGES_PATH).limitToLast(150)
+            val targetPrivRef = database.getReference(PRIVATE_MESSAGES_PATH).limitToLast(100)
+            val targetDeletedRef = database.getReference(DELETED_USERS_PATH)
+            dirRef = targetDirRef
+            activeRef = targetActiveRef
+            pubRef = targetPubRef
+            privRef = targetPrivRef
+            deletedRef = targetDeletedRef
 
             val dell = object : ValueEventListener {
                 override fun onDataChange(snapshot: DataSnapshot) {
@@ -2193,11 +2311,11 @@ class CloudRepository {
             frListener = fl
             frRef = targetFrRef
 
-            deletedRef.addValueEventListener(dell)
-            dirRef.addValueEventListener(dl)
-            activeRef.addValueEventListener(al)
-            pubRef.addValueEventListener(ml)
-            privRef.addValueEventListener(pml)
+            targetDeletedRef.addValueEventListener(dell)
+            targetDirRef.addValueEventListener(dl)
+            targetActiveRef.addValueEventListener(al)
+            targetPubRef.addValueEventListener(ml)
+            targetPrivRef.addValueEventListener(pml)
             targetFrRef.addValueEventListener(fl)
         }
 
@@ -2251,25 +2369,34 @@ class CloudRepository {
             )
         }
 
-        val deletedRef = database.getReference(DELETED_USERS_PATH)
-        val dirRef = database.getReference(REGISTERED_USERS_PATH)
-        val activeRef = database.getReference(USERS_PATH)
+        var deletedRef: com.google.firebase.database.DatabaseReference? = null
+        var dirRef: com.google.firebase.database.DatabaseReference? = null
+        var activeRef: com.google.firebase.database.DatabaseReference? = null
 
         var deletedListener: ValueEventListener? = null
         var dirListener: ValueEventListener? = null
         var activeListener: ValueEventListener? = null
 
         fun detach() {
-            deletedListener?.let { deletedRef.removeEventListener(it) }
-            dirListener?.let { dirRef.removeEventListener(it) }
-            activeListener?.let { activeRef.removeEventListener(it) }
+            deletedListener?.let { l -> deletedRef?.removeEventListener(l) }
+            dirListener?.let { l -> dirRef?.removeEventListener(l) }
+            activeListener?.let { l -> activeRef?.removeEventListener(l) }
             deletedListener = null
             dirListener = null
             activeListener = null
+            deletedRef = null
+            dirRef = null
+            activeRef = null
         }
 
         fun attach() {
             if (dirListener != null) return
+            val targetDeletedRef = database.getReference(DELETED_USERS_PATH)
+            val targetDirRef = database.getReference(REGISTERED_USERS_PATH)
+            val targetActiveRef = database.getReference(USERS_PATH)
+            deletedRef = targetDeletedRef
+            dirRef = targetDirRef
+            activeRef = targetActiveRef
 
             val delL = object : ValueEventListener {
                 override fun onDataChange(snapshot: DataSnapshot) {
@@ -2321,9 +2448,9 @@ class CloudRepository {
             deletedListener = delL
             dirListener = dirL
             activeListener = actL
-            deletedRef.addValueEventListener(delL)
-            dirRef.addValueEventListener(dirL)
-            activeRef.addValueEventListener(actL)
+            targetDeletedRef.addValueEventListener(delL)
+            targetDirRef.addValueEventListener(dirL)
+            targetActiveRef.addValueEventListener(actL)
         }
 
         val authListener = FirebaseAuth.AuthStateListener { firebaseAuth ->

@@ -6,12 +6,10 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
@@ -20,10 +18,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -52,8 +48,12 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.visentastudio.fichat.ui.localization.LocalAppStrings
@@ -128,10 +128,10 @@ fun FiChatBottomNavigation(
                     .widthIn(max = 540.dp)
                     .shadow(
                         elevation = if (isDark) 12.dp else 8.dp,
-                        shape = RoundedCornerShape(30.dp),
+                        shape = RoundedCornerShape(29.dp),
                         spotColor = Color.Black.copy(alpha = if (isDark) 0.45f else 0.14f)
                     ),
-                shape = RoundedCornerShape(30.dp),
+                shape = RoundedCornerShape(29.dp),
                 color = navSurfaceColor,
                 border = BorderStroke(
                     width = 0.75.dp,
@@ -150,13 +150,13 @@ fun FiChatBottomNavigation(
                         modifier = Modifier
                             .offset(x = slotWidth * effectivePosition)
                             .width(slotWidth)
-                            .height(52.dp)
+                            .height(48.dp)
                             .padding(horizontal = 2.dp)
                             .graphicsLayer {
                                 scaleX = 1f + (motionFraction * 0.08f)
                                 scaleY = 1f - (motionFraction * 0.03f)
                             }
-                            .clip(RoundedCornerShape(26.dp))
+                            .clip(RoundedCornerShape(24.dp))
                             .background(pillContainerColor)
                     )
 
@@ -202,9 +202,14 @@ fun FiChatBottomNavigation(
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(52.dp)
+                                    .height(48.dp)
                                     .scale(scaleState)
-                                    .clip(RoundedCornerShape(26.dp))
+                                    .clip(RoundedCornerShape(24.dp))
+                                    .semantics {
+                                        this.contentDescription = label
+                                        this.role = Role.Tab
+                                        this.selected = selected
+                                    }
                                     .clickable(
                                         interactionSource = interactionSource,
                                         indication = null
@@ -215,94 +220,72 @@ fun FiChatBottomNavigation(
                                     .testTag("bottom_nav_${item.route}"),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.Center
-                                ) {
-                                    val badgeCount = when (item) {
-                                        BottomNavItem.Chat -> chatBadgeCount
-                                        BottomNavItem.ActiveUsers -> activeUsersBadgeCount
-                                        else -> 0
-                                    }
-                                    Box(contentAlignment = Alignment.Center) {
-                                        if (item == BottomNavItem.Profile && !userPhotoUrl.isNullOrBlank()) {
-                                            UserAvatar(
-                                                name = userName.ifBlank { label },
-                                                avatarUrl = userPhotoUrl,
-                                                identifier = userName,
-                                                modifier = Modifier
-                                                    .size(21.dp)
-                                                    .border(
-                                                        width = if (selected) 1.5.dp else 0.8.dp,
-                                                        color = if (selected) pillContentColor else FiBorder,
-                                                        shape = CircleShape
-                                                    ),
-                                                fontSize = 9.sp
-                                            )
-                                        } else if (item.iconVector != null) {
-                                            Icon(
-                                                imageVector = item.iconVector,
-                                                contentDescription = label,
-                                                tint = itemColor,
-                                                modifier = Modifier.size(21.dp)
-                                            )
-                                        } else if (item.iconResId != null) {
-                                            Icon(
-                                                painter = painterResource(id = item.iconResId),
-                                                contentDescription = label,
-                                                tint = itemColor,
-                                                modifier = Modifier.size(21.dp)
-                                            )
-                                        }
-
-                                        // Crisp outlined notification badge
-                                        androidx.compose.animation.AnimatedVisibility(
-                                            visible = badgeCount > 0,
-                                            enter = scaleIn(
-                                                animationSpec = spring(
-                                                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                                                    stiffness = Spring.StiffnessMedium
-                                                )
-                                            ) + fadeIn(tween(150)),
-                                            exit = scaleOut(tween(120)) + fadeOut(tween(120)),
+                                val badgeCount = when (item) {
+                                    BottomNavItem.Chat -> chatBadgeCount
+                                    BottomNavItem.ActiveUsers -> activeUsersBadgeCount
+                                    else -> 0
+                                }
+                                Box(contentAlignment = Alignment.Center) {
+                                    if (item == BottomNavItem.Profile && !userPhotoUrl.isNullOrBlank()) {
+                                        UserAvatar(
+                                            name = userName.ifBlank { label },
+                                            avatarUrl = userPhotoUrl,
+                                            identifier = userName,
                                             modifier = Modifier
-                                                .align(Alignment.TopEnd)
-                                                .offset(x = 8.dp, y = (-5).dp)
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(if (badgeCount > 9) 17.dp else 15.dp)
-                                                    .clip(CircleShape)
-                                                    .background(Color(0xFFFF3B30))
-                                                    .border(1.5.dp, badgeOutlineColor, CircleShape),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Text(
-                                                    text = if (badgeCount > 9) "9+" else badgeCount.toString(),
-                                                    color = Color.White,
-                                                    fontSize = 8.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    lineHeight = 8.sp
-                                                )
-                                            }
-                                        }
+                                                .size(23.dp)
+                                                .border(
+                                                    width = if (selected) 1.5.dp else 0.8.dp,
+                                                    color = if (selected) pillContentColor else FiBorder,
+                                                    shape = CircleShape
+                                                ),
+                                            fontSize = 10.sp
+                                        )
+                                    } else if (item.iconVector != null) {
+                                        Icon(
+                                            imageVector = item.iconVector,
+                                            contentDescription = null,
+                                            tint = itemColor,
+                                            modifier = Modifier.size(23.dp)
+                                        )
+                                    } else if (item.iconResId != null) {
+                                        Icon(
+                                            painter = painterResource(id = item.iconResId),
+                                            contentDescription = null,
+                                            tint = itemColor,
+                                            modifier = Modifier.size(23.dp)
+                                        )
                                     }
 
-                                    // Steady active label inside the solid monochrome capsule
+                                    // Crisp outlined notification badge
                                     androidx.compose.animation.AnimatedVisibility(
-                                        visible = selected,
-                                        enter = expandVertically(tween(150)) + fadeIn(tween(150)),
-                                        exit = shrinkVertically(tween(120)) + fadeOut(tween(100))
+                                        visible = badgeCount > 0,
+                                        enter = scaleIn(
+                                            animationSpec = spring(
+                                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                                stiffness = Spring.StiffnessMedium
+                                            )
+                                        ) + fadeIn(tween(150)),
+                                        exit = scaleOut(tween(120)) + fadeOut(tween(120)),
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .offset(x = 8.dp, y = (-5).dp)
                                     ) {
-                                        Text(
-                                            text = label,
-                                            fontSize = 9.5.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = itemColor,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.padding(top = 2.dp)
-                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .size(if (badgeCount > 9) 17.dp else 15.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(0xFFFF3B30))
+                                                .border(1.5.dp, badgeOutlineColor, CircleShape),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = if (badgeCount > 9) "9+" else badgeCount.toString(),
+                                                color = Color.White,
+                                                fontSize = 8.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                lineHeight = 8.sp
+                                            )
+                                        }
                                     }
                                 }
                             }

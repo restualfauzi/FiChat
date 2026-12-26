@@ -228,8 +228,6 @@ class MainActivity : FragmentActivity() {
         val contactListViewModel: ContactListViewModel by viewModels { factory }
         val communityViewModel: CommunityViewModel by viewModels { factory }
 
-        playInAppUpdateManager = com.visentastudio.fichat.data.update.PlayInAppUpdateManager(applicationContext)
-
         setContent {
             val darkModePref by profileViewModel.darkModePref.collectAsState()
             val appLanguage by profileViewModel.appLanguage.collectAsState()
@@ -365,6 +363,11 @@ class MainActivity : FragmentActivity() {
                         }
 
                         composable(Screen.Main.route) {
+                            val activeUpdateManager = remember {
+                                playInAppUpdateManager
+                                    ?: com.visentastudio.fichat.data.update.PlayInAppUpdateManager(applicationContext)
+                                        .also { playInAppUpdateManager = it }
+                            }
                             MainScreen(
                                 mainViewModel = mainViewModel,
                                 chatViewModel = chatViewModel,
@@ -378,13 +381,13 @@ class MainActivity : FragmentActivity() {
                                 onGoogleSignIn = { launchGoogleSignIn() },
                                 onReauthenticateForDelete = { onResult -> launchGoogleReauthForDelete(onResult) },
                                 onGoogleSignOutCleanup = { signOutGoogleClient() },
-                                playInAppUpdateManager = playInAppUpdateManager,
+                                playInAppUpdateManager = activeUpdateManager,
                                 onStartPlayUpdate = { preferImmediate ->
                                     lastUpdateWasImmediate = preferImmediate
-                                    val launched = playInAppUpdateManager?.startUpdate(
+                                    val launched = activeUpdateManager.startUpdate(
                                         launcher = inAppUpdateLauncher,
                                         preferImmediate = preferImmediate
-                                    ) ?: false
+                                    )
                                     if (!launched) {
                                         val strings = com.visentastudio.fichat.ui.localization.inAppUpdateStringsFor(currentLanguageCode)
                                         Toast.makeText(this@MainActivity, strings.unavailableToast, Toast.LENGTH_SHORT).show()
@@ -393,7 +396,7 @@ class MainActivity : FragmentActivity() {
                                 onCheckPlayUpdate = {
                                     val strings = com.visentastudio.fichat.ui.localization.inAppUpdateStringsFor(currentLanguageCode)
                                     Toast.makeText(this@MainActivity, strings.checkingToast, Toast.LENGTH_SHORT).show()
-                                    playInAppUpdateManager?.checkForUpdate(
+                                    activeUpdateManager.checkForUpdate(
                                         isManual = true,
                                         onManualResult = { resultState ->
                                             when (resultState) {
