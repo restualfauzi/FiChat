@@ -17,9 +17,15 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -46,6 +52,7 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imeNestedScroll
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.union
@@ -182,7 +189,8 @@ fun ChatScreen(
     offlineAiLanguage: String = "system",
     isPremium: Boolean = false,
     onRequirePremium: (String?) -> Unit = {},
-    onGoogleSignIn: () -> Unit = {}
+    onGoogleSignIn: () -> Unit = {},
+    onNavbarVisibilityChange: (Boolean) -> Unit = {}
 ) {
     val messages by viewModel.messages.collectAsState()
     val contacts by viewModel.contacts.collectAsState()
@@ -578,20 +586,55 @@ fun ChatScreen(
                 .fillMaxSize()
                 .widthIn(max = 840.dp)
         ) {
-        // iOS Large Title Bar
+        var isSearchExpanded by remember { mutableStateOf(false) }
+        val chatListState = rememberLazyListState()
+        val isChatListScrolled by remember {
+            derivedStateOf {
+                chatListState.firstVisibleItemIndex > 0 || chatListState.firstVisibleItemScrollOffset > 8
+            }
+        }
+        val nestedScrollConnection = remember {
+            object : NestedScrollConnection {
+                private var scrollDeltaAccumulator = 0f
+                override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                    val dy = available.y
+                    if (dy < -2f) {
+                        scrollDeltaAccumulator = (scrollDeltaAccumulator + dy).coerceAtLeast(-60f)
+                        if (scrollDeltaAccumulator <= -32f &&
+                            (chatListState.firstVisibleItemIndex > 0 || chatListState.firstVisibleItemScrollOffset > 24)
+                        ) {
+                            onNavbarVisibilityChange(false)
+                        }
+                    } else if (dy > 2f) {
+                        scrollDeltaAccumulator = (scrollDeltaAccumulator + dy).coerceAtMost(40f)
+                        if (scrollDeltaAccumulator >= 14f) {
+                            onNavbarVisibilityChange(true)
+                        }
+                    }
+                    return Offset.Zero
+                }
+            }
+        }
+        LaunchedEffect(isChatListScrolled) {
+            if (!isChatListScrolled) {
+                onNavbarVisibilityChange(true)
+            }
+        }
+
+        // Clean Compact Header Bar (frees ~60dp vertical space by collapsing Search)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 10.dp),
+                .padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 6.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = strings.chatsTitle,
                     style = FiTypography.headlineLarge,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 32.sp,
+                    fontSize = 28.sp,
                     color = FiPrimary,
                     letterSpacing = (-0.5).sp
                 )
@@ -603,87 +646,126 @@ fun ChatScreen(
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = {
+                        com.visentastudio.fichat.ui.tools.HapticFeedbackHelper.performTick(context)
+                        if (isSearchExpanded) {
+                            searchQuery = ""
+                            isSearchExpanded = false
+                        } else {
+                            isSearchExpanded = true
+                            onNavbarVisibilityChange(true)
+                        }
+                    },
+                    modifier = Modifier.testTag("toggle_chats_search_button")
+                ) {
+                    Icon(
+                        imageVector = if (isSearchExpanded || searchQuery.isNotEmpty()) Icons.Default.Close else Icons.Default.Search,
+                        contentDescription = strings.search,
+                        tint = if (isSearchExpanded || searchQuery.isNotEmpty()) IosSystemBlue else FiPrimary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+
                 val aiStringsHeader = remember(offlineAiLanguage) {
                     com.visentastudio.fichat.ui.ai.offlineAiStringsFor(offlineAiLanguage)
                 }
                 IconButton(
-                    onClick = { onNavigateToOfflineAi() },
+                    onClick = {
+                        com.visentastudio.fichat.ui.tools.HapticFeedbackHelper.performClick(context)
+                        onNavigateToOfflineAi()
+                    },
                     modifier = Modifier.testTag("open_offline_ai_header_button")
                 ) {
                     com.visentastudio.fichat.ui.ai.OfflineAiBrandIcon(
                         contentDescription = aiStringsHeader.title,
-                        modifier = Modifier.size(24.dp)
+                        modifier = Modifier.size(23.dp)
                     )
                 }
+
                 // New Direct Message / Contact List Button
                 IconButton(
-                    onClick = { onNavigateToContactList() },
+                    onClick = {
+                        com.visentastudio.fichat.ui.tools.HapticFeedbackHelper.performClick(context)
+                        onNavigateToContactList()
+                    },
                     modifier = Modifier.testTag("open_contact_list_button")
                 ) {
                     Icon(
                         painter = painterResource(id = R.drawable.ic_new_chat),
                         contentDescription = strings.dmAndContactsTitle,
                         tint = FiPrimary,
-                        modifier = Modifier.size(23.dp)
+                        modifier = Modifier.size(22.dp)
                     )
                 }
             }
         }
 
-        // Search Bar
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp)
+        // Collapsible Search Bar (expands smoothly on demand)
+        AnimatedVisibility(
+            visible = isSearchExpanded || searchQuery.isNotEmpty(),
+            enter = expandVertically(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioLowBouncy,
+                    stiffness = Spring.StiffnessMedium
+                )
+            ) + fadeIn(tween(180)),
+            exit = shrinkVertically(tween(160)) + fadeOut(tween(140))
         ) {
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(50.dp)
-                    .testTag("chats_search_input"),
-                placeholder = {
-                    Text(
-                        socialExtraStrings.searchUsersHint,
-                        fontSize = 13.sp,
-                        color = FiSecondaryText,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Default.Search,
-                        contentDescription = strings.search,
-                        tint = FiSecondaryText,
-                        modifier = Modifier.size(20.dp)
-                    )
-                },
-                trailingIcon = if (searchQuery.isNotEmpty()) {
-                    {
-                        IconButton(
-                            onClick = { searchQuery = "" },
-                            modifier = Modifier.testTag("clear_chats_search_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = socialExtraStrings.clearSearchDesc,
-                                tint = FiSecondaryText,
-                                modifier = Modifier.size(18.dp)
-                            )
+                    .padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 8.dp)
+            ) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("chats_search_input"),
+                    placeholder = {
+                        Text(
+                            socialExtraStrings.searchUsersHint,
+                            fontSize = 13.sp,
+                            color = FiSecondaryText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = strings.search,
+                            tint = FiSecondaryText,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    },
+                    trailingIcon = if (searchQuery.isNotEmpty()) {
+                        {
+                            IconButton(
+                                onClick = { searchQuery = "" },
+                                modifier = Modifier.testTag("clear_chats_search_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = socialExtraStrings.clearSearchDesc,
+                                    tint = FiSecondaryText,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
-                    }
-                } else null,
-                shape = RoundedCornerShape(24.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = FiSurfaceVariant.copy(alpha = 0.5f),
-                    unfocusedContainerColor = FiSurfaceVariant.copy(alpha = 0.35f),
-                    focusedBorderColor = IosSystemBlue.copy(alpha = 0.6f),
-                    unfocusedBorderColor = Color.Transparent
-                ),
-                singleLine = true
-            )
+                    } else null,
+                    shape = RoundedCornerShape(24.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = FiSurfaceVariant.copy(alpha = 0.5f),
+                        unfocusedContainerColor = FiSurfaceVariant.copy(alpha = 0.35f),
+                        focusedBorderColor = IosSystemBlue.copy(alpha = 0.6f),
+                        unfocusedBorderColor = Color.Transparent
+                    ),
+                    singleLine = true
+                )
+            }
         }
 
         val hardwareStatus by viewModel.networkHardwareStatus.collectAsState()
@@ -694,47 +776,6 @@ fun ChatScreen(
             viewModel.rescanMesh()
         }
 
-        if (hardwareStatus.needsAttention) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp)
-            ) {
-                com.visentastudio.fichat.ui.components.HardwareStatusBannerCard(
-                    status = hardwareStatus,
-                    onRequestPermissions = {
-                        val permissionsToRequest = mutableListOf<String>()
-                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-                            permissionsToRequest.add(android.Manifest.permission.BLUETOOTH_SCAN)
-                            permissionsToRequest.add(android.Manifest.permission.BLUETOOTH_CONNECT)
-                            permissionsToRequest.add(android.Manifest.permission.BLUETOOTH_ADVERTISE)
-                        }
-                        permissionsToRequest.add(android.Manifest.permission.ACCESS_FINE_LOCATION)
-                        permissionsToRequest.add(android.Manifest.permission.ACCESS_COARSE_LOCATION)
-                        permissionLauncher.launch(permissionsToRequest.toTypedArray())
-                    }
-                )
-            }
-        } else if (meshStatus != MeshStatus.CONNECTED) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp)
-            ) {
-                MeshConnectionCard(
-                    connectedCount = connectedDevices.size,
-                    meshStatus = meshStatus,
-                    onClick = { viewModel.rescanMesh() }
-                )
-            }
-        }
-
-        val chatListState = rememberLazyListState()
-        val isChatListScrolled by remember {
-            derivedStateOf {
-                chatListState.firstVisibleItemIndex > 0 || chatListState.firstVisibleItemScrollOffset > 8
-            }
-        }
         ScrollReactiveHeaderDivider(
             isScrolled = isChatListScrolled,
             borderColor = FiBorder
@@ -744,18 +785,52 @@ fun ChatScreen(
             state = chatListState,
             modifier = Modifier
                 .fillMaxSize()
+                .nestedScroll(nestedScrollConnection)
                 .animateContentSize(),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 8.dp, bottom = 104.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // Scrollable Hardware / Mesh Status Banner (does not permanently crowd top area)
+            if (hardwareStatus.needsAttention) {
+                item(key = "hardware_status_banner") {
+                    Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                        com.visentastudio.fichat.ui.components.HardwareStatusBannerCard(
+                            status = hardwareStatus,
+                            onRequestPermissions = {
+                                val permissionsToRequest = mutableListOf<String>()
+                                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                                    permissionsToRequest.add(android.Manifest.permission.BLUETOOTH_SCAN)
+                                    permissionsToRequest.add(android.Manifest.permission.BLUETOOTH_CONNECT)
+                                    permissionsToRequest.add(android.Manifest.permission.BLUETOOTH_ADVERTISE)
+                                }
+                                permissionsToRequest.add(android.Manifest.permission.ACCESS_FINE_LOCATION)
+                                permissionsToRequest.add(android.Manifest.permission.ACCESS_COARSE_LOCATION)
+                                permissionLauncher.launch(permissionsToRequest.toTypedArray())
+                            }
+                        )
+                    }
+                }
+            } else if (meshStatus != MeshStatus.CONNECTED) {
+                item(key = "mesh_status_banner") {
+                    Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                        MeshConnectionCard(
+                            connectedCount = connectedDevices.size,
+                            meshStatus = meshStatus,
+                            onClick = { viewModel.rescanMesh() }
+                        )
+                    }
+                }
+            }
+
             // Segmented Tab for Offline vs Online
-            item {
+            item(key = "chats_mode_tabs") {
                 androidx.compose.foundation.layout.Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(FiSurfaceVariant.copy(alpha = 0.6f))
-                        .padding(4.dp)
+                        .padding(horizontal = 16.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(FiSurfaceVariant.copy(alpha = 0.55f))
+                        .padding(3.dp)
                 ) {
                     listOf(chatsTabLabels.tabOffline, chatsTabLabels.tabOnline).forEachIndexed { index, title ->
                         val isSelected = selectedTabIndex == index
@@ -772,14 +847,14 @@ fun ChatScreen(
                         androidx.compose.foundation.layout.Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(16.dp))
+                                .clip(RoundedCornerShape(15.dp))
                                 .background(tabBg)
                                 .bounceClick(scaleDown = 0.96f, enableHaptics = true) {
                                     if (!isSelected) {
                                         selectedTabIndex = index
                                     }
                                 }
-                                .padding(vertical = 8.dp),
+                                .padding(vertical = 7.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
@@ -794,25 +869,26 @@ fun ChatScreen(
             }
 
             // 1. PINNED HERO CARD: GLOBAL CHAT BAR (Conditional on tab)
-            item {
+            item(key = "public_room_hero") {
                 val isCloudTab = selectedTabIndex == 1
                 val cloudEmerald = Color(0xFF10B981)
                 val cloudAmber = Color(0xFFF59E0B)
                 val latestTabMessage = if (isCloudTab) latestCloudMessage else latestOfflineMessage
 
+                Column(modifier = Modifier.padding(horizontal = 16.dp)) {
                 Text(
                     text = chatsTabLabels.publicRoomSection.uppercase(),
                     style = FiTypography.labelSmall,
                     fontWeight = FontWeight.Bold,
                     color = FiSecondaryText,
-                    modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)
+                    modifier = Modifier.padding(start = 4.dp, bottom = 5.dp)
                 )
 
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .shadow(2.dp, RoundedCornerShape(20.dp))
-                        .clip(RoundedCornerShape(20.dp))
+                        .clip(RoundedCornerShape(18.dp))
+                        .border(0.6.dp, FiBorder.copy(alpha = 0.7f), RoundedCornerShape(18.dp))
                         .bounceClick(scaleDown = 0.97f, showRipple = true) {
                             if (!isCloudTab) {
                                 onOpenPublicChat(false)
@@ -985,95 +1061,23 @@ fun ChatScreen(
                         }
                     }
                 }
-            }
-
-            // 2. FEATURED OFFLINE AI ASSISTANT CARD
-            item {
-                val aiStrings = remember(offlineAiLanguage) {
-                    com.visentastudio.fichat.ui.ai.offlineAiStringsFor(offlineAiLanguage)
-                }
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .shadow(2.dp, RoundedCornerShape(20.dp))
-                        .clip(RoundedCornerShape(20.dp))
-                        .clickable { onNavigateToOfflineAi() }
-                        .testTag("offline_ai_chat_card"),
-                    color = FiSurface
-                ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        com.visentastudio.fichat.ui.ai.OfflineAiBrandIcon(
-                            contentDescription = aiStrings.title,
-                            modifier = Modifier.size(30.dp)
-                        )
-
-                        Spacer(modifier = Modifier.width(14.dp))
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = aiStrings.title,
-                                    style = FiTypography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 15.sp,
-                                    color = FiPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(FiSurfaceVariant)
-                                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                                ) {
-                                    Text(
-                                        text = aiStrings.badgeOffline,
-                                        fontSize = 9.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = FiSecondaryText
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(3.dp))
-                            Text(
-                                text = if (offlineAiReady) aiStrings.cardSubtitleReady else aiStrings.cardSubtitleDownload,
-                                style = FiTypography.bodySmall,
-                                color = FiSecondaryText,
-                                fontSize = 12.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.width(8.dp))
-
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
-                            contentDescription = aiStrings.title,
-                            tint = FiSecondaryText.copy(alpha = 0.5f),
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
                 }
             }
 
-            // 3. ACTIVE MESH NODES NEARBY HORIZONTAL AVATAR ROW
+            // 2. ACTIVE MESH NODES NEARBY HORIZONTAL AVATAR ROW
             if (activeConnectedDevices.isNotEmpty()) {
-                item {
+                item(key = "active_mesh_nodes_row") {
+                    Column(modifier = Modifier.fillMaxWidth()) {
                     Text(
                         text = "${strings.activeUsersTitle.uppercase()} (${activeConnectedDevices.size})",
                         style = FiTypography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = FiSecondaryText,
-                        modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)
+                        modifier = Modifier.padding(start = 20.dp, bottom = 6.dp)
                     )
 
                     LazyRow(
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -1128,35 +1132,38 @@ fun ChatScreen(
                             }
                         }
                     }
+                    }
                 }
             }
 
-            // 3.5. REGISTERED ACCOUNTS SEARCH RESULTS (while searching on Chats tab)
+            // 3. REGISTERED ACCOUNTS SEARCH RESULTS (while searching on Chats tab)
             if (searchQuery.isNotBlank()) {
                 item(key = "chats_registered_user_search") {
-                    com.visentastudio.fichat.ui.components.RegisteredAccountsSection(
-                        users = filteredRegisteredUsers,
-                        isCloudSignedIn = isCloudSignedIn,
-                        searchQuery = searchQuery,
-                        resolveAvatar = resolveUserAvatar,
-                        onStartChat = { user ->
-                            viewModel.ensureContactSaved(user) { uid, name ->
-                                onNavigateToPrivateChat(uid, name)
-                            }
-                        },
-                        onSignInClick = onGoogleSignIn,
-                        onAddByIdClick = onNavigateToContactList,
-                        maxVisible = 15
-                    )
+                    Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                        com.visentastudio.fichat.ui.components.RegisteredAccountsSection(
+                            users = filteredRegisteredUsers,
+                            isCloudSignedIn = isCloudSignedIn,
+                            searchQuery = searchQuery,
+                            resolveAvatar = resolveUserAvatar,
+                            onStartChat = { user ->
+                                viewModel.ensureContactSaved(user) { uid, name ->
+                                    onNavigateToPrivateChat(uid, name)
+                                }
+                            },
+                            onSignInClick = onGoogleSignIn,
+                            onAddByIdClick = onNavigateToContactList,
+                            maxVisible = 15
+                        )
+                    }
                 }
             }
 
-            // 4. PRIVATE CHATS LIST SECTION (OBROLAN PRIBADI)
-            item {
+            // 4. PRIVATE CHATS SECTION HEADER (Spacious Edge-to-Edge Layout)
+            item(key = "direct_messages_header") {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                        .padding(start = 20.dp, end = 20.dp, top = 4.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -1169,21 +1176,25 @@ fun ChatScreen(
 
                     Text(
                         text = "${strings.contactListSection} (${contacts.size})",
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = FiPrimary,
-                        modifier = Modifier.clickable { onNavigateToContactList() }
+                        color = IosSystemBlue,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .bounceClick(scaleDown = 0.95f) { onNavigateToContactList() }
+                            .padding(horizontal = 6.dp, vertical = 4.dp)
                     )
                 }
+            }
 
-                Spacer(modifier = Modifier.height(6.dp))
-
-                if (directConversations.isEmpty()) {
+            if (directConversations.isEmpty()) {
+                item(key = "direct_messages_empty") {
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .shadow(1.dp, RoundedCornerShape(18.dp))
-                            .clip(RoundedCornerShape(18.dp)),
+                            .padding(horizontal = 16.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .border(0.6.dp, FiBorder.copy(alpha = 0.65f), RoundedCornerShape(18.dp)),
                         color = FiSurface
                     ) {
                         Column(
@@ -1196,7 +1207,7 @@ fun ChatScreen(
                                 imageVector = Icons.AutoMirrored.Filled.Chat,
                                 contentDescription = strings.directMessagesTab,
                                 tint = FiPrimary,
-                                modifier = Modifier.size(36.dp)
+                                modifier = Modifier.size(34.dp)
                             )
 
                             Spacer(modifier = Modifier.height(10.dp))
@@ -1224,10 +1235,10 @@ fun ChatScreen(
 
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .clip(RoundedCornerShape(12.dp))
                                     .background(FiButtonContainer)
                                     .bounceClick { onNavigateToContactList() }
-                                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                                    .padding(horizontal = 18.dp, vertical = 11.dp)
                             ) {
                                 Text(
                                     text = "+ ${strings.chatNow}",
@@ -1238,68 +1249,78 @@ fun ChatScreen(
                             }
                         }
                     }
-                } else {
-                    Surface(
+                }
+            } else {
+                itemsIndexed(
+                    items = directConversations,
+                    key = { _, conv -> "dm_${conv.partnerId}" }
+                ) { index, conversation ->
+                    val isLockedChat = conversation.partnerId in lockedChatIds
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .shadow(1.dp, RoundedCornerShape(18.dp))
-                            .clip(RoundedCornerShape(18.dp)),
-                        color = FiSurface
-                    ) {
-                        Column {
-                            directConversations.forEachIndexed { index, conversation ->
-                                val isLockedChat = conversation.partnerId in lockedChatIds
-                                PrivateConversationRowItem(
-                                    conversation = conversation,
-                                    isLocked = isLockedChat,
-                                    onClick = {
-                                        if (isLockedChat) {
-                                            val act = context as? androidx.fragment.app.FragmentActivity
-                                            if (act != null && com.visentastudio.fichat.data.security.BiometricHelper.isBiometricAvailable(act)) {
-                                                com.visentastudio.fichat.data.security.BiometricHelper.promptBiometricAuth(
-                                                    activity = act,
-                                                    onSuccess = { onNavigateToPrivateChat(conversation.partnerId, conversation.partnerName) },
-                                                    onFailed = {}
-                                                )
-                                            } else {
-                                                onNavigateToPrivateChat(conversation.partnerId, conversation.partnerName)
-                                            }
-                                        } else {
-                                            onNavigateToPrivateChat(conversation.partnerId, conversation.partnerName)
-                                        }
-                                    },
-                                    onTogglePin = {
-                                        viewModel.togglePinChat(conversation.partnerId)
-                                    },
-                                    onToggleLock = {
-                                        if (isPremium) {
-                                            val next = proStoreChat.toggleLockedChat(conversation.partnerId)
-                                            val msg = if (conversation.partnerId in next) psChat.vaultLockedToast else psChat.vaultUnlockedToast
-                                            android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
-                                        } else {
-                                            onRequirePremium(psChat.proGateNotice)
-                                        }
-                                    },
-                                    isLockProGated = !isPremium,
-                                    onDeleteChat = {
-                                        deletingConversationPartnerId = conversation.partnerId to conversation.partnerName
-                                    }
+                            .animateItem(
+                                fadeInSpec = tween(200),
+                                placementSpec = spring(
+                                    dampingRatio = Spring.DampingRatioLowBouncy,
+                                    stiffness = Spring.StiffnessMediumLow
                                 )
-                                if (index < directConversations.size - 1) {
-                                    HorizontalDivider(color = FiBorder, thickness = 0.5.dp, modifier = Modifier.padding(start = 64.dp))
+                            )
+                    ) {
+                        PrivateConversationRowItem(
+                            conversation = conversation,
+                            isLocked = isLockedChat,
+                            onClick = {
+                                if (isLockedChat) {
+                                    val act = context as? androidx.fragment.app.FragmentActivity
+                                    if (act != null && com.visentastudio.fichat.data.security.BiometricHelper.isBiometricAvailable(act)) {
+                                        com.visentastudio.fichat.data.security.BiometricHelper.promptBiometricAuth(
+                                            activity = act,
+                                            onSuccess = { onNavigateToPrivateChat(conversation.partnerId, conversation.partnerName) },
+                                            onFailed = {}
+                                        )
+                                    } else {
+                                        onNavigateToPrivateChat(conversation.partnerId, conversation.partnerName)
+                                    }
+                                } else {
+                                    onNavigateToPrivateChat(conversation.partnerId, conversation.partnerName)
                                 }
+                            },
+                            onTogglePin = {
+                                viewModel.togglePinChat(conversation.partnerId)
+                            },
+                            onToggleLock = {
+                                if (isPremium) {
+                                    val next = proStoreChat.toggleLockedChat(conversation.partnerId)
+                                    val msg = if (conversation.partnerId in next) psChat.vaultLockedToast else psChat.vaultUnlockedToast
+                                    android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+                                } else {
+                                    onRequirePremium(psChat.proGateNotice)
+                                }
+                            },
+                            isLockProGated = !isPremium,
+                            onDeleteChat = {
+                                deletingConversationPartnerId = conversation.partnerId to conversation.partnerName
                             }
+                        )
+                        if (index < directConversations.size - 1) {
+                            HorizontalDivider(
+                                color = FiBorder.copy(alpha = 0.55f),
+                                thickness = 0.5.dp,
+                                modifier = Modifier.padding(start = 78.dp, end = 16.dp)
+                            )
                         }
                     }
                 }
             }
 
             // 5. END-TO-END ENCRYPTION FOOTER BADGE
-            item {
+            item(key = "chats_e2ee_footer") {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 16.dp, bottom = 24.dp),
+                        .navigationBarsPadding()
+                        .padding(top = 14.dp, bottom = 16.dp),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {

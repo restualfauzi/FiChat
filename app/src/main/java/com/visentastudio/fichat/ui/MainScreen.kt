@@ -11,14 +11,25 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import com.visentastudio.fichat.ui.theme.FiBackground
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -240,133 +251,34 @@ fun MainScreen(
 
     val activeNavRoute = if (currentRoute in BottomNavItem.items.map { it.route }) currentTabRoute else currentRoute
 
+    var isNavbarVisible by remember { mutableStateOf(true) }
+
+    androidx.compose.runtime.LaunchedEffect(pagerState.currentPage, currentRoute) {
+        isNavbarVisible = true
+    }
+
     val offlineAiStrings = remember(appLanguage) {
         com.visentastudio.fichat.ui.ai.offlineAiStringsFor(appLanguage)
     }
 
-    Scaffold(
-        contentWindowInsets = if (showBottomBar) {
-            ScaffoldDefaults.contentWindowInsets
-        } else {
-            WindowInsets(0, 0, 0, 0)
-        },
-        floatingActionButton = {
-            AnimatedVisibility(
-                visible = showBottomBar && currentTabRoute != BottomNavItem.Maps.route,
-                enter = scaleIn(
-                    initialScale = 0.78f,
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                        stiffness = Spring.StiffnessMedium
-                    )
-                ) + fadeIn(tween(180)),
-                exit = scaleOut(targetScale = 0.78f, animationSpec = tween(140)) + fadeOut(tween(140))
-            ) {
-                FloatingActionButton(
-                    onClick = {
-                        com.visentastudio.fichat.ui.tools.HapticFeedbackHelper.performClick(appContext)
-                        navController.navigate(Screen.OfflineAiChat.route) {
-                            launchSingleTop = true
-                        }
-                    },
-                    shape = CircleShape,
-                    containerColor = FiSurface,
-                    contentColor = FiPrimary,
-                    elevation = FloatingActionButtonDefaults.elevation(
-                        defaultElevation = 8.dp,
-                        pressedElevation = 12.dp
-                    ),
-                    modifier = Modifier
-                        .size(56.dp)
-                        .shadow(10.dp, CircleShape)
-                        .border(1.dp, FiBorder, CircleShape)
-                        .testTag("floating_offline_ai_button")
-                ) {
-                    com.visentastudio.fichat.ui.ai.OfflineAiBrandIcon(
-                        contentDescription = offlineAiStrings.title,
-                        modifier = Modifier.size(30.dp)
-                    )
-                }
-            }
-        },
-        bottomBar = {
-            if (showBottomBar) {
-                val pendingRequests by contactListViewModel.pendingFriendRequests.collectAsState()
-                val allMsgs by chatViewModel.messages.collectAsState()
-                val me by chatViewModel.userProfile.collectAsState()
-                val myCloudUid by chatViewModel.cloudUserId.collectAsState()
-                val unreadPrivateCount = remember(allMsgs, me.id, myCloudUid) {
-                    val myLocalId = me.id.trim()
-                    val myAuthId = myCloudUid.orEmpty().trim()
-                    val myLocalShort = if (myLocalId.isNotEmpty()) com.visentastudio.fichat.domain.model.formatDisplayUid(myLocalId).takeIf { it != "FC-00000000" }.orEmpty() else ""
-                    val myAuthShort = if (myAuthId.isNotEmpty()) com.visentastudio.fichat.domain.model.formatDisplayUid(myAuthId).takeIf { it != "FC-00000000" }.orEmpty() else ""
-                    val myLocalPrefix = if (myLocalId.length >= 8) myLocalId.take(8) else ""
-                    val myAuthPrefix = if (myAuthId.length >= 8) myAuthId.take(8) else ""
-                    fun isMe(id: String): Boolean {
-                        val clean = id.trim()
-                        if (clean.isEmpty()) return false
-                        if (myLocalId.isNotEmpty() && clean == myLocalId) return true
-                        if (myAuthId.isNotEmpty() && clean == myAuthId) return true
-                        val shortId = com.visentastudio.fichat.domain.model.formatDisplayUid(clean)
-                        if (shortId != "FC-00000000" && ((myLocalShort.isNotEmpty() && shortId == myLocalShort) || (myAuthShort.isNotEmpty() && shortId == myAuthShort))) return true
-                        if (clean.length >= 8) {
-                            val cleanPrefix = clean.take(8)
-                            if (myLocalPrefix.isNotEmpty() && cleanPrefix == myLocalPrefix) return true
-                            if (myAuthPrefix.isNotEmpty() && cleanPrefix == myAuthPrefix) return true
-                        }
-                        return false
-                    }
-                    allMsgs.count { msg ->
-                        val recipient = msg.recipientId.orEmpty()
-                        recipient.isNotBlank() &&
-                            !isMe(msg.senderId) &&
-                            isMe(recipient) &&
-                            msg.seenTimestamp == null
-                    }
-                }
-                val resolvedUserPhotoUrl = remember(me.photoUrl) {
-                    me.photoUrl?.takeIf { it.isNotBlank() }
-                        ?: runCatching { com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.photoUrl?.toString() }.getOrNull()?.takeIf { it.isNotBlank() }
-                }
-                FiChatBottomNavigation(
-                    currentRoute = activeNavRoute,
-                    chatBadgeCount = unreadPrivateCount,
-                    activeUsersBadgeCount = pendingRequests.size,
-                    userPhotoUrl = resolvedUserPhotoUrl,
-                    userName = me.name,
-                    pagePosition = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
-                        .coerceIn(0f, (BottomNavItem.items.size - 1).toFloat()),
-                    onItemSelected = { item ->
-                        val targetIndex = when (item.route) {
-                            BottomNavItem.Chat.route -> 0
-                            BottomNavItem.ActiveUsers.route -> 1
-                            BottomNavItem.Maps.route -> 2
-                            BottomNavItem.Tools.route -> 3
-                            BottomNavItem.Profile.route -> 4
-                            else -> 0
-                        }
-                        coroutineScope.launch {
-                            pagerState.animateScrollToPage(
-                                page = targetIndex,
-                                animationSpec = spring(
-                                    dampingRatio = Spring.DampingRatioNoBouncy,
-                                    stiffness = Spring.StiffnessMediumLow
-                                )
-                            )
-                        }
-                        if (currentRoute !in BottomNavItem.items.map { it.route }) {
-                            navController.popBackStack(BottomNavItem.Chat.route, false)
-                        }
-                    }
-                )
-            }
-        }
-    ) { innerPadding ->
+    // Root container allows content to flow smoothly behind the translucent floating navbar
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(FiBackground)
+    ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
-                .consumeWindowInsets(innerPadding),
+                .then(
+                    if (showBottomBar) {
+                        Modifier.windowInsetsPadding(
+                            WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+                        )
+                    } else {
+                        Modifier
+                    }
+                ),
             contentAlignment = Alignment.TopCenter
         ) {
             Box(
@@ -429,19 +341,22 @@ fun MainScreen(
                                     offlineAiLanguage = appLanguage,
                                     isPremium = billingState.isPremium,
                                     onRequirePremium = openPaywall,
-                                    onGoogleSignIn = onGoogleSignIn
+                                    onGoogleSignIn = onGoogleSignIn,
+                                    onNavbarVisibilityChange = { isNavbarVisible = it }
                                 )
                                 1 -> ActiveUsersScreen(
                                     viewModel = communityViewModel,
                                     onNavigateToPrivateChat = { contactId, contactName ->
                                         navController.navigate(Screen.PrivateChat.createRoute(contactId, contactName))
-                                    }
+                                    },
+                                    onNavbarVisibilityChange = { isNavbarVisible = it }
                                 )
                                 2 -> MapsScreen(
                                     viewModel = mapsViewModel,
                                     onNavigateToPrivateChat = { contactId, contactName ->
                                         navController.navigate(Screen.PrivateChat.createRoute(contactId, contactName))
-                                    }
+                                    },
+                                    onNavbarVisibilityChange = { isNavbarVisible = it }
                                 )
                                 3 -> ToolsScreen(
                                     viewModel = toolsViewModel,
@@ -451,7 +366,8 @@ fun MainScreen(
                                     offlineAiReady = offlineAiUiState.downloadedModelIds.isNotEmpty(),
                                     offlineAiLanguage = appLanguage,
                                     isPremium = billingState.isPremium,
-                                    onRequirePremium = openPaywall
+                                    onRequirePremium = openPaywall,
+                                    onNavbarVisibilityChange = { isNavbarVisible = it }
                                 )
                                 4 -> ProfileScreen(
                                     viewModel = profileViewModel,
@@ -461,7 +377,8 @@ fun MainScreen(
                                     isPremium = billingState.isPremium,
                                     activePlanId = billingState.activePlanId,
                                     onOpenPaywall = openPaywall,
-                                    onCheckForUpdate = onCheckPlayUpdate
+                                    onCheckForUpdate = onCheckPlayUpdate,
+                                    onNavbarVisibilityChange = { isNavbarVisible = it }
                                 )
                             }
                         }
@@ -658,6 +575,109 @@ fun MainScreen(
                     modifier = Modifier.align(Alignment.TopCenter)
                 )
             }
+        }
+
+        // Subtle soft bottom scrim so scrolling content dissolves cleanly behind the floating liquid-glass navbar
+        if (showBottomBar && currentTabRoute != BottomNavItem.Maps.route) {
+            AnimatedVisibility(
+                visible = isNavbarVisible,
+                enter = fadeIn(tween(180)),
+                exit = fadeOut(tween(160)),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .height(78.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.Transparent,
+                                    FiBackground.copy(alpha = 0.72f),
+                                    FiBackground.copy(alpha = 0.94f)
+                                )
+                            )
+                        )
+                )
+            }
+        }
+
+        // Translucent Floating Liquid-Glass Bottom Navigation Bar Overlay
+        if (showBottomBar) {
+            val pendingRequests by contactListViewModel.pendingFriendRequests.collectAsState()
+            val allMsgs by chatViewModel.messages.collectAsState()
+            val me by chatViewModel.userProfile.collectAsState()
+            val myCloudUid by chatViewModel.cloudUserId.collectAsState()
+            val unreadPrivateCount = remember(allMsgs, me.id, myCloudUid) {
+                val myLocalId = me.id.trim()
+                val myAuthId = myCloudUid.orEmpty().trim()
+                val myLocalShort = if (myLocalId.isNotEmpty()) com.visentastudio.fichat.domain.model.formatDisplayUid(myLocalId).takeIf { it != "FC-00000000" }.orEmpty() else ""
+                val myAuthShort = if (myAuthId.isNotEmpty()) com.visentastudio.fichat.domain.model.formatDisplayUid(myAuthId).takeIf { it != "FC-00000000" }.orEmpty() else ""
+                val myLocalPrefix = if (myLocalId.length >= 8) myLocalId.take(8) else ""
+                val myAuthPrefix = if (myAuthId.length >= 8) myAuthId.take(8) else ""
+                fun isMe(id: String): Boolean {
+                    val clean = id.trim()
+                    if (clean.isEmpty()) return false
+                    if (myLocalId.isNotEmpty() && clean == myLocalId) return true
+                    if (myAuthId.isNotEmpty() && clean == myAuthId) return true
+                    val shortId = com.visentastudio.fichat.domain.model.formatDisplayUid(clean)
+                    if (shortId != "FC-00000000" && ((myLocalShort.isNotEmpty() && shortId == myLocalShort) || (myAuthShort.isNotEmpty() && shortId == myAuthShort))) return true
+                    if (clean.length >= 8) {
+                        val cleanPrefix = clean.take(8)
+                        if (myLocalPrefix.isNotEmpty() && cleanPrefix == myLocalPrefix) return true
+                        if (myAuthPrefix.isNotEmpty() && cleanPrefix == myAuthPrefix) return true
+                    }
+                    return false
+                }
+                allMsgs.count { msg ->
+                    val recipient = msg.recipientId.orEmpty()
+                    recipient.isNotBlank() &&
+                        !isMe(msg.senderId) &&
+                        isMe(recipient) &&
+                        msg.seenTimestamp == null
+                }
+            }
+            val resolvedUserPhotoUrl = remember(me.photoUrl) {
+                me.photoUrl?.takeIf { it.isNotBlank() }
+                    ?: runCatching { com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.photoUrl?.toString() }.getOrNull()?.takeIf { it.isNotBlank() }
+            }
+            FiChatBottomNavigation(
+                currentRoute = activeNavRoute,
+                chatBadgeCount = unreadPrivateCount,
+                activeUsersBadgeCount = pendingRequests.size,
+                userPhotoUrl = resolvedUserPhotoUrl,
+                userName = me.name,
+                pagePosition = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+                    .coerceIn(0f, (BottomNavItem.items.size - 1).toFloat()),
+                visible = isNavbarVisible,
+                onItemSelected = { item ->
+                    isNavbarVisible = true
+                    val targetIndex = when (item.route) {
+                        BottomNavItem.Chat.route -> 0
+                        BottomNavItem.ActiveUsers.route -> 1
+                        BottomNavItem.Maps.route -> 2
+                        BottomNavItem.Tools.route -> 3
+                        BottomNavItem.Profile.route -> 4
+                        else -> 0
+                    }
+                    coroutineScope.launch {
+                        pagerState.animateScrollToPage(
+                            page = targetIndex,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                stiffness = Spring.StiffnessMediumLow
+                            )
+                        )
+                    }
+                    if (currentRoute !in BottomNavItem.items.map { it.route }) {
+                        navController.popBackStack(BottomNavItem.Chat.route, false)
+                    }
+                },
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
         }
     }
 }

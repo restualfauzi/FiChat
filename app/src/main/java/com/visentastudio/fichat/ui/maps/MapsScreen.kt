@@ -7,9 +7,20 @@ import android.os.BatteryManager
 import android.os.Looper
 import android.util.Log
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,6 +36,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,16 +44,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddLocationAlt
 import androidx.compose.material.icons.filled.CropFree
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Layers
-import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Place
-import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.ShareLocation
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.rounded.Route
@@ -138,7 +150,8 @@ private fun getBatteryPercent(context: Context): Int? = runCatching {
 fun MapsScreen(
     viewModel: MapsViewModel,
     onNavigateToPrivateChat: (String, String) -> Unit = { _, _ -> },
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onNavbarVisibilityChange: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     val strings = LocalAppStrings.current
@@ -171,6 +184,15 @@ fun MapsScreen(
     var showSosConfirmDialog by remember { mutableStateOf(false) }
     var hasCenteredInitially by remember { mutableStateOf(false) }
     var mapViewRef by remember { mutableStateOf<MapView?>(null) }
+    var isBottomToolsExpanded by remember { mutableStateOf(false) }
+    var isCleanView by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isCleanView) {
+        onNavbarVisibilityChange(!isCleanView)
+    }
+    DisposableEffect(Unit) {
+        onDispose { onNavbarVisibilityChange(true) }
+    }
 
     LaunchedEffect(pendingFocusPoint, mapViewRef) {
         val target = pendingFocusPoint ?: return@LaunchedEffect
@@ -390,11 +412,18 @@ fun MapsScreen(
                 mapView.overlays.clear()
                 val center = userLocation ?: DEFAULT_CENTER
 
-                // Long-press anywhere on the map to drop an offline waypoint pin
+                // Tap empty map to collapse drawer or toggle Clean View; long-press to drop an offline waypoint pin
                 mapView.overlays.add(
                     MapEventsOverlay(
                         object : MapEventsReceiver {
-                            override fun singleTapConfirmedHelper(p: GeoPoint?): Boolean = false
+                            override fun singleTapConfirmedHelper(p: GeoPoint?): Boolean {
+                                if (isBottomToolsExpanded) {
+                                    isBottomToolsExpanded = false
+                                } else {
+                                    isCleanView = !isCleanView
+                                }
+                                return true
+                            }
                             override fun longPressHelper(p: GeoPoint?): Boolean {
                                 if (p != null) {
                                     pendingWaypointCoord = p
@@ -595,435 +624,575 @@ fun MapsScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-        // Top Header + Layer Filter Chips
-        Column(
+        // Minimal Restore Button when in Full-Screen Clean View
+        AnimatedVisibility(
+            visible = isCleanView,
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(140)),
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = 12.dp, end = 14.dp)
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = FiSurface.copy(alpha = 0.86f),
+                border = BorderStroke(0.6.dp, FiBorder.copy(alpha = 0.75f)),
+                modifier = Modifier.shadow(6.dp, CircleShape)
+            ) {
+                IconButton(
+                    onClick = {
+                        com.visentastudio.fichat.ui.tools.HapticFeedbackHelper.performTick(context)
+                        isCleanView = false
+                    },
+                    modifier = Modifier.testTag("map_exit_clean_view")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.FullscreenExit,
+                        contentDescription = strings.mapTitle,
+                        tint = FiPrimary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        }
+
+        // Slim Translucent Top Bar (Status Pill + Style & Privacy Controls + Filter Chips)
+        AnimatedVisibility(
+            visible = !isCleanView,
+            enter = fadeIn(tween(200)) + slideInVertically(initialOffsetY = { -it / 2 }),
+            exit = fadeOut(tween(160)) + slideOutVertically(targetOffsetY = { -it / 2 }),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp)
-                .align(Alignment.TopCenter),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .align(Alignment.TopCenter)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .shadow(10.dp, RoundedCornerShape(20.dp))
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(FiSurface.copy(alpha = 0.96f))
-                    .border(0.5.dp, FiBorder, RoundedCornerShape(20.dp))
-                    .padding(horizontal = 18.dp, vertical = 12.dp)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = strings.mapTitle,
-                        style = FiTypography.headlineMedium,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 20.sp,
-                        color = FiPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (sosPins.isNotEmpty()) {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = IosSystemRed.copy(alpha = 0.14f),
-                            modifier = Modifier.clickable { activeFilter = MapFilterLayer.SOS }
-                        ) {
-                            Text(
-                                text = ms.summarySosCount(sosPins.size),
-                                color = IosSystemRed,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
-                        }
-                    }
-                }
-                val baseSummary = if (allActiveDevices.isNotEmpty()) {
-                    "${allActiveDevices.size} ${strings.mapActiveUsers}"
-                } else {
-                    strings.mapSearchingDevices
-                }
-                val fullSummary = if (waypoints.isNotEmpty()) {
-                    "$baseSummary • ${ms.summaryWaypointsCount(waypoints.size)}"
-                } else baseSummary
-                Text(
-                    text = fullSummary,
-                    style = FiTypography.bodySmall,
-                    color = FiSecondaryText,
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                MapLayerPill(ms.filterAll, activeFilter == MapFilterLayer.ALL, tag = "map_filter_all") {
-                    activeFilter = MapFilterLayer.ALL
-                }
-                MapLayerPill(ms.filterMesh, activeFilter == MapFilterLayer.MESH, tag = "map_filter_mesh") {
-                    activeFilter = MapFilterLayer.MESH
-                }
-                MapLayerPill(ms.filterCloud, activeFilter == MapFilterLayer.CLOUD, tag = "map_filter_cloud") {
-                    activeFilter = MapFilterLayer.CLOUD
-                }
-                MapLayerPill(
-                    label = if (sosPins.isNotEmpty()) "${ms.filterSos} (${sosPins.size})" else ms.filterSos,
-                    selected = activeFilter == MapFilterLayer.SOS,
-                    accent = IosSystemRed,
-                    tag = "map_filter_sos"
-                ) {
-                    activeFilter = MapFilterLayer.SOS
-                }
-                MapLayerPill(
-                    label = if (waypoints.isNotEmpty()) "${ms.filterWaypoint} (${waypoints.size})" else ms.filterWaypoint,
-                    selected = activeFilter == MapFilterLayer.WAYPOINT,
-                    tag = "map_filter_waypoint"
-                ) {
-                    activeFilter = MapFilterLayer.WAYPOINT
-                }
-            }
-        }
-
-        // Right-side Map Controls (Zoom, Fit All, Tile Style, Add Pin, Privacy)
-        Surface(
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .padding(end = 12.dp)
-                .shadow(10.dp, RoundedCornerShape(18.dp))
-                .clip(RoundedCornerShape(18.dp)),
-            color = FiSurface.copy(alpha = 0.96f),
-            border = BorderStroke(0.5.dp, FiBorder)
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                IconButton(
-                    onClick = { mapViewRef?.controller?.zoomIn() },
-                    modifier = Modifier.testTag("map_zoom_in")
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = ms.zoomInDesc, tint = FiPrimary, modifier = Modifier.size(20.dp))
-                }
-                HorizontalDivider(color = FiBorder, thickness = 0.5.dp, modifier = Modifier.width(34.dp))
-                IconButton(
-                    onClick = { mapViewRef?.controller?.zoomOut() },
-                    modifier = Modifier.testTag("map_zoom_out")
-                ) {
-                    Icon(Icons.Default.Remove, contentDescription = ms.zoomOutDesc, tint = FiPrimary, modifier = Modifier.size(20.dp))
-                }
-                HorizontalDivider(color = FiBorder, thickness = 0.5.dp, modifier = Modifier.width(34.dp))
-                IconButton(
-                    onClick = {
-                        val pts = buildList {
-                            if (showOnMapEnabled) {
-                                userLocation?.let { add(it) }
-                            }
-                            allActiveDevices.forEach {
-                                if (it.latitude != null && it.longitude != null && it.latitude != 0.0 && it.longitude != 0.0) {
-                                    add(GeoPoint(it.latitude, it.longitude))
-                                }
-                            }
-                            waypoints.forEach { add(GeoPoint(it.latitude, it.longitude)) }
-                            sosPins.forEach { add(GeoPoint(it.latitude, it.longitude)) }
-                            gpxRoutes.forEach { route ->
-                                route.points.forEach { (lat, lon) ->
-                                    if (lat != 0.0 || lon != 0.0) add(GeoPoint(lat, lon))
-                                }
-                            }
-                        }
-                        if (pts.isNotEmpty() && mapViewRef != null) {
-                            runCatching {
-                                mapViewRef?.zoomToBoundingBox(BoundingBox.fromGeoPoints(pts), true, 120)
-                            }.onFailure {
-                                userLocation?.let { mapViewRef?.controller?.animateTo(it) }
-                            }
-                        }
-                    },
-                    modifier = Modifier.testTag("map_fit_all")
-                ) {
-                    Icon(Icons.Default.CropFree, contentDescription = strings.fitAllDevices, tint = FiPrimary, modifier = Modifier.size(20.dp))
-                }
-                HorizontalDivider(color = FiBorder, thickness = 0.5.dp, modifier = Modifier.width(34.dp))
-                IconButton(
-                    onClick = {
-                        tileStyle = if (tileStyle == MapTileStyle.STANDARD) MapTileStyle.TOPO else MapTileStyle.STANDARD
-                    },
-                    modifier = Modifier.testTag("map_toggle_style")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Layers,
-                        contentDescription = ms.toggleTileStyleDesc,
-                        tint = if (tileStyle == MapTileStyle.TOPO) IosSystemBlue else FiPrimary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-                HorizontalDivider(color = FiBorder, thickness = 0.5.dp, modifier = Modifier.width(34.dp))
-                IconButton(
-                    onClick = {
-                        pendingWaypointCoord = mapViewRef?.mapCenter?.let { GeoPoint(it.latitude, it.longitude) } ?: activeCenter
-                    },
-                    modifier = Modifier.testTag("map_add_pin_button")
-                ) {
-                    Icon(Icons.Default.AddLocationAlt, contentDescription = ms.addWaypointTitle, tint = IosSystemBlue, modifier = Modifier.size(20.dp))
-                }
-                HorizontalDivider(color = FiBorder, thickness = 0.5.dp, modifier = Modifier.width(34.dp))
-                IconButton(
-                    onClick = {
-                        val next = !showOnMapEnabled
-                        viewModel.setShowOnMapEnabled(next)
-                        Toast.makeText(
-                            context,
-                            if (next) ms.privacyVisibleToast else ms.privacyHiddenToast,
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    },
-                    modifier = Modifier.testTag("map_privacy_toggle")
-                ) {
-                    Icon(
-                        imageVector = if (showOnMapEnabled) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                        contentDescription = ms.privacyToggleDesc,
-                        tint = if (showOnMapEnabled) FiPrimary else FiSecondaryText,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-        }
-
-        // Recenter FAB above bottom panel
-        FloatingActionButton(
-            onClick = {
-                viewModel.refreshDevices()
-                userLocation?.let { mapViewRef?.controller?.animateTo(it) }
-                try {
-                    val fused = LocationServices.getFusedLocationProviderClient(context)
-                    val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-                    val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-                    if (fine || coarse) {
-                        fused.lastLocation.addOnSuccessListener { loc ->
-                            if (loc != null) {
-                                val gp = GeoPoint(loc.latitude, loc.longitude)
-                                viewModel.updateUserLocation(loc.latitude, loc.longitude)
-                                mapViewRef?.controller?.animateTo(gp)
-                            }
-                        }
-                    }
-                } catch (e: Exception) {
-                    Log.e("MapsScreen", "Error refreshing location", e)
-                }
-            },
-            containerColor = FiSurface,
-            contentColor = FiPrimary,
-            shape = CircleShape,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(bottom = 148.dp, end = 12.dp)
-                .size(48.dp)
-                .shadow(8.dp, CircleShape)
-                .testTag("map_recenter_fab")
-        ) {
-            Icon(
-                painter = painterResource(id = R.drawable.locate),
-                contentDescription = strings.myLocation,
-                tint = FiPrimary,
-                modifier = Modifier.size(22.dp)
-            )
-        }
-
-        // Bottom Floating Network, Track & Quick Action Card
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp)
-                .shadow(12.dp, RoundedCornerShape(20.dp))
-                .clip(RoundedCornerShape(20.dp))
-                .background(FiSurface.copy(alpha = 0.96f))
-                .border(0.5.dp, FiBorder, RoundedCornerShape(20.dp))
-                .animateContentSize()
-                .padding(horizontal = 14.dp, vertical = 12.dp)
-                .align(Alignment.BottomCenter)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = strings.mapNearbyNetwork,
-                            style = FiTypography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = FiPrimary,
-                            fontSize = 14.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (tileStyle == MapTileStyle.TOPO) {
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = "• ${ms.styleTopo}",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = IosSystemBlue
-                            )
-                        }
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        MeshStatusDot(status = meshStatus, size = 8.dp)
-                        Spacer(Modifier.width(6.dp))
-                        val statusSub = if (isRecordingTrack || trackPoints.isNotEmpty()) {
-                            "${connectedDevices.size} ${strings.mapActiveDevicesCount} • ${
-                                ms.trackPointsAndDist(
-                                    trackPoints.size,
-                                    String.format(Locale.US, "%.2f", trackDistanceKm)
-                                )
-                            }"
-                        } else {
-                            "${connectedDevices.size} ${strings.mapActiveDevicesCount}"
-                        }
-                        AnimatedStatusText(
-                            text = statusSub,
-                            color = if (isRecordingTrack) Color(0xFFEA580C) else FiSecondaryText,
-                            fontSize = 11.sp
-                        )
-                    }
-                }
-
-                // Breadcrumb Track Controls
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    if (trackPoints.size >= 2) {
-                        IconButton(
-                            onClick = {
-                                val stamp = java.text.SimpleDateFormat("dd MMM HH:mm", Locale.getDefault()).format(java.util.Date())
-                                val gpxRoute = com.visentastudio.fichat.data.pro.SavedGpxRoute(
-                                    name = "Track $stamp",
-                                    pointCount = trackPoints.size,
-                                    points = trackPoints.map { it.latitude to it.longitude }
-                                )
-                                val existing = proStore.loadGpxRoutes()
-                                proStore.saveGpxRoutes(listOf(gpxRoute) + existing)
-                                Toast.makeText(
-                                    context,
-                                    "GPX saved (${trackPoints.size} pts)",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                                com.visentastudio.fichat.data.pro.ProFeaturesStore.shareGpxFile(
-                                    context = context,
-                                    routeName = gpxRoute.name,
-                                    xmlContent = com.visentastudio.fichat.data.pro.ProFeaturesStore.buildGpxXml(gpxRoute)
-                                )
-                            },
-                            modifier = Modifier.testTag("map_track_export_gpx")
-                        ) {
-                            Icon(Icons.Rounded.Route, contentDescription = "Save & Export GPX", tint = IosSystemBlue, modifier = Modifier.size(18.dp))
-                        }
-                    }
-                    if (trackPoints.isNotEmpty()) {
-                        IconButton(
-                            onClick = {
-                                trackPoints = emptyList()
-                                offlineStore.saveTrackPoints(emptyList())
-                                Toast.makeText(context, ms.trackClearedToast, Toast.LENGTH_SHORT).show()
-                            },
-                            modifier = Modifier.testTag("map_track_clear")
-                        ) {
-                            Icon(Icons.Default.DeleteOutline, contentDescription = ms.trackClear, tint = FiSecondaryText, modifier = Modifier.size(18.dp))
-                        }
-                    }
+                    // Unified Translucent Live Status Pill (eliminates duplicate status cards)
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = if (isRecordingTrack) IosSystemRed.copy(alpha = 0.14f) else Color(0xFFEA580C).copy(alpha = 0.12f),
+                        shape = RoundedCornerShape(24.dp),
+                        color = FiSurface.copy(alpha = 0.88f),
+                        border = BorderStroke(0.6.dp, FiBorder.copy(alpha = 0.75f)),
                         modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .clip(RoundedCornerShape(14.dp))
-                            .clickable {
-                                val next = !isRecordingTrack
-                                isRecordingTrack = next
-                                offlineStore.saveIsRecordingTrack(next)
-                            }
-                            .testTag("map_track_toggle")
+                            .weight(1f)
+                            .shadow(6.dp, RoundedCornerShape(24.dp))
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            MeshStatusDot(status = meshStatus, size = 8.dp)
+                            val baseSummary = if (allActiveDevices.isNotEmpty()) {
+                                "${allActiveDevices.size} ${strings.mapActiveUsers}"
+                            } else {
+                                strings.mapSearchingDevices
+                            }
+                            val statusParts = buildList {
+                                add(baseSummary)
+                                if (tileStyle == MapTileStyle.TOPO) add(ms.styleTopo)
+                                if (waypoints.isNotEmpty()) add(ms.summaryWaypointsCount(waypoints.size))
+                            }
+                            AnimatedStatusText(
+                                text = statusParts.joinToString(" • "),
+                                color = FiPrimary,
+                                fontSize = 12.5.sp,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (sosPins.isNotEmpty()) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = IosSystemRed.copy(alpha = 0.14f),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { activeFilter = MapFilterLayer.SOS }
+                                ) {
+                                    Text(
+                                        text = ms.summarySosCount(sosPins.size),
+                                        color = IosSystemRed,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Tile Style Toggle (Standard / Topo)
+                    Surface(
+                        shape = CircleShape,
+                        color = if (tileStyle == MapTileStyle.TOPO) IosSystemBlue else FiSurface.copy(alpha = 0.88f),
+                        border = BorderStroke(
+                            width = 0.6.dp,
+                            color = if (tileStyle == MapTileStyle.TOPO) IosSystemBlue else FiBorder.copy(alpha = 0.75f)
+                        ),
+                        modifier = Modifier.shadow(6.dp, CircleShape)
+                    ) {
+                        IconButton(
+                            onClick = {
+                                com.visentastudio.fichat.ui.tools.HapticFeedbackHelper.performTick(context)
+                                tileStyle = if (tileStyle == MapTileStyle.STANDARD) MapTileStyle.TOPO else MapTileStyle.STANDARD
+                            },
+                            modifier = Modifier.testTag("map_toggle_style")
                         ) {
                             Icon(
-                                imageVector = if (isRecordingTrack) Icons.Default.Stop else Icons.Default.FiberManualRecord,
-                                contentDescription = if (isRecordingTrack) ms.trackStop else ms.trackRecord,
-                                tint = if (isRecordingTrack) IosSystemRed else Color(0xFFEA580C),
-                                modifier = Modifier.size(14.dp)
+                                imageVector = Icons.Default.Layers,
+                                contentDescription = ms.toggleTileStyleDesc,
+                                tint = if (tileStyle == MapTileStyle.TOPO) Color.White else FiPrimary,
+                                modifier = Modifier.size(20.dp)
                             )
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                text = if (isRecordingTrack) ms.trackStop else ms.trackRecord,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (isRecordingTrack) IosSystemRed else Color(0xFFEA580C)
+                        }
+                    }
+
+                    // Privacy Toggle (Visible / Hidden on Map)
+                    Surface(
+                        shape = CircleShape,
+                        color = FiSurface.copy(alpha = 0.88f),
+                        border = BorderStroke(0.6.dp, FiBorder.copy(alpha = 0.75f)),
+                        modifier = Modifier.shadow(6.dp, CircleShape)
+                    ) {
+                        IconButton(
+                            onClick = {
+                                com.visentastudio.fichat.ui.tools.HapticFeedbackHelper.performTick(context)
+                                val next = !showOnMapEnabled
+                                viewModel.setShowOnMapEnabled(next)
+                                Toast.makeText(
+                                    context,
+                                    if (next) ms.privacyVisibleToast else ms.privacyHiddenToast,
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            },
+                            modifier = Modifier.testTag("map_privacy_toggle")
+                        ) {
+                            Icon(
+                                imageVector = if (showOnMapEnabled) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                contentDescription = ms.privacyToggleDesc,
+                                tint = if (showOnMapEnabled) FiPrimary else FiSecondaryText,
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
                 }
+
+                // Compact Horizontally Scrollable Filter Chips
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    MapLayerPill(ms.filterAll, activeFilter == MapFilterLayer.ALL, tag = "map_filter_all") {
+                        activeFilter = MapFilterLayer.ALL
+                    }
+                    MapLayerPill(ms.filterMesh, activeFilter == MapFilterLayer.MESH, tag = "map_filter_mesh") {
+                        activeFilter = MapFilterLayer.MESH
+                    }
+                    MapLayerPill(ms.filterCloud, activeFilter == MapFilterLayer.CLOUD, tag = "map_filter_cloud") {
+                        activeFilter = MapFilterLayer.CLOUD
+                    }
+                    MapLayerPill(
+                        label = if (sosPins.isNotEmpty()) "${ms.filterSos} (${sosPins.size})" else ms.filterSos,
+                        selected = activeFilter == MapFilterLayer.SOS,
+                        accent = IosSystemRed,
+                        tag = "map_filter_sos"
+                    ) {
+                        activeFilter = MapFilterLayer.SOS
+                    }
+                    MapLayerPill(
+                        label = if (waypoints.isNotEmpty()) "${ms.filterWaypoint} (${waypoints.size})" else ms.filterWaypoint,
+                        selected = activeFilter == MapFilterLayer.WAYPOINT,
+                        tag = "map_filter_waypoint"
+                    ) {
+                        activeFilter = MapFilterLayer.WAYPOINT
+                    }
+                }
             }
+        }
 
-            Spacer(Modifier.height(8.dp))
-            HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
-            Spacer(Modifier.height(4.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+        // Bottom Controls + Collapsible Floating Quick Dock (auto-rides together without overlap)
+        AnimatedVisibility(
+            visible = !isCleanView,
+            enter = fadeIn(tween(200)) + slideInVertically(initialOffsetY = { it / 2 }),
+            exit = fadeOut(tween(160)) + slideOutVertically(targetOffsetY = { it / 2 }),
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.BottomCenter)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(start = 14.dp, end = 14.dp, bottom = 78.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                MapQuickAction(
-                    icon = Icons.Default.ShareLocation,
-                    label = ms.actionShareLocation,
-                    tint = IosSystemBlue,
-                    tag = "map_action_share_loc",
-                    modifier = Modifier.weight(1f)
+                // Compact Right-Side Essential Map Controls (Fit All, Add Pin, Recenter)
+                Column(
+                    modifier = Modifier.align(Alignment.End),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    if (userLocation != null) {
-                        viewModel.shareCurrentLocation()
-                        Toast.makeText(context, ms.locationSharedToast, Toast.LENGTH_SHORT).show()
-                    } else {
-                        Toast.makeText(context, ms.locationUnavailableToast, Toast.LENGTH_SHORT).show()
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = FiSurface.copy(alpha = 0.88f),
+                        border = BorderStroke(0.6.dp, FiBorder.copy(alpha = 0.75f)),
+                        modifier = Modifier.shadow(8.dp, RoundedCornerShape(22.dp))
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            IconButton(
+                                onClick = {
+                                    com.visentastudio.fichat.ui.tools.HapticFeedbackHelper.performTick(context)
+                                    val pts = buildList {
+                                        if (showOnMapEnabled) {
+                                            userLocation?.let { add(it) }
+                                        }
+                                        allActiveDevices.forEach {
+                                            if (it.latitude != null && it.longitude != null && it.latitude != 0.0 && it.longitude != 0.0) {
+                                                add(GeoPoint(it.latitude, it.longitude))
+                                            }
+                                        }
+                                        waypoints.forEach { add(GeoPoint(it.latitude, it.longitude)) }
+                                        sosPins.forEach { add(GeoPoint(it.latitude, it.longitude)) }
+                                        gpxRoutes.forEach { route ->
+                                            route.points.forEach { (lat, lon) ->
+                                                if (lat != 0.0 || lon != 0.0) add(GeoPoint(lat, lon))
+                                            }
+                                        }
+                                    }
+                                    if (pts.isNotEmpty() && mapViewRef != null) {
+                                        runCatching {
+                                            mapViewRef?.zoomToBoundingBox(BoundingBox.fromGeoPoints(pts), true, 120)
+                                        }.onFailure {
+                                            userLocation?.let { mapViewRef?.controller?.animateTo(it) }
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.testTag("map_fit_all")
+                            ) {
+                                Icon(
+                                    Icons.Default.CropFree,
+                                    contentDescription = strings.fitAllDevices,
+                                    tint = FiPrimary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            HorizontalDivider(color = FiBorder.copy(alpha = 0.65f), thickness = 0.5.dp, modifier = Modifier.width(28.dp))
+                            IconButton(
+                                onClick = {
+                                    com.visentastudio.fichat.ui.tools.HapticFeedbackHelper.performTick(context)
+                                    pendingWaypointCoord = mapViewRef?.mapCenter?.let { GeoPoint(it.latitude, it.longitude) } ?: activeCenter
+                                },
+                                modifier = Modifier.testTag("map_add_pin_button")
+                            ) {
+                                Icon(
+                                    Icons.Default.AddLocationAlt,
+                                    contentDescription = ms.addWaypointTitle,
+                                    tint = IosSystemBlue,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    FloatingActionButton(
+                        onClick = {
+                            com.visentastudio.fichat.ui.tools.HapticFeedbackHelper.performClick(context)
+                            viewModel.refreshDevices()
+                            userLocation?.let { mapViewRef?.controller?.animateTo(it) }
+                            try {
+                                val fused = LocationServices.getFusedLocationProviderClient(context)
+                                val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                                val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                                if (fine || coarse) {
+                                    fused.lastLocation.addOnSuccessListener { loc ->
+                                        if (loc != null) {
+                                            val gp = GeoPoint(loc.latitude, loc.longitude)
+                                            viewModel.updateUserLocation(loc.latitude, loc.longitude)
+                                            mapViewRef?.controller?.animateTo(gp)
+                                        }
+                                    }
+                                }
+                            } catch (e: Exception) {
+                                Log.e("MapsScreen", "Error refreshing location", e)
+                            }
+                        },
+                        containerColor = FiSurface.copy(alpha = 0.92f),
+                        contentColor = FiPrimary,
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .shadow(8.dp, CircleShape)
+                            .border(0.6.dp, FiBorder.copy(alpha = 0.75f), CircleShape)
+                            .testTag("map_recenter_fab")
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.locate),
+                            contentDescription = strings.myLocation,
+                            tint = FiPrimary,
+                            modifier = Modifier.size(22.dp)
+                        )
                     }
                 }
-                MapQuickAction(
-                    icon = Icons.Default.Warning,
-                    label = ms.actionSos,
-                    tint = IosSystemRed,
-                    tag = "map_action_sos",
-                    modifier = Modifier.weight(1f)
+
+                // Slim Collapsible Bottom Translucent Quick Dock (1 row by default, expands on demand)
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = FiSurface.copy(alpha = 0.90f),
+                    border = BorderStroke(0.6.dp, FiBorder.copy(alpha = 0.75f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .shadow(10.dp, RoundedCornerShape(22.dp))
+                        .animateContentSize(
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioLowBouncy,
+                                stiffness = Spring.StiffnessMediumLow
+                            )
+                        )
                 ) {
-                    if (userLocation != null) {
-                        showSosConfirmDialog = true
-                    } else {
-                        Toast.makeText(context, ms.locationUnavailableToast, Toast.LENGTH_SHORT).show()
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        // Compact Primary Row: Track Toggle + Live Distance + Quick SOS + Expand Drawer
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = if (isRecordingTrack) IosSystemRed.copy(alpha = 0.14f) else Color(0xFFEA580C).copy(alpha = 0.12f),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .bounceClick(scaleDown = 0.95f, enableHaptics = true) {
+                                        val next = !isRecordingTrack
+                                        isRecordingTrack = next
+                                        offlineStore.saveIsRecordingTrack(next)
+                                    }
+                                    .testTag("map_track_toggle")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (isRecordingTrack) Icons.Default.Stop else Icons.Default.FiberManualRecord,
+                                        contentDescription = if (isRecordingTrack) ms.trackStop else ms.trackRecord,
+                                        tint = if (isRecordingTrack) IosSystemRed else Color(0xFFEA580C),
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = if (isRecordingTrack) ms.trackStop else ms.trackRecord,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isRecordingTrack) IosSystemRed else Color(0xFFEA580C),
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+
+                            if (isRecordingTrack || trackPoints.isNotEmpty()) {
+                                Text(
+                                    text = "${String.format(Locale.US, "%.2f", trackDistanceKm)} km",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isRecordingTrack) Color(0xFFEA580C) else FiSecondaryText,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            } else {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+
+                            // 1-Tap Safety SOS Shortcut
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = IosSystemRed.copy(alpha = 0.12f),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .bounceClick(scaleDown = 0.94f, enableHaptics = true) {
+                                        if (userLocation != null) {
+                                            showSosConfirmDialog = true
+                                        } else {
+                                            Toast.makeText(context, ms.locationUnavailableToast, Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                    .testTag("map_action_sos")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Warning,
+                                        contentDescription = ms.actionSos,
+                                        tint = IosSystemRed,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Text(
+                                        text = ms.actionSos,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = IosSystemRed,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+
+                            // Expand / Collapse Extra Map Actions
+                            IconButton(
+                                onClick = {
+                                    com.visentastudio.fichat.ui.tools.HapticFeedbackHelper.performTick(context)
+                                    isBottomToolsExpanded = !isBottomToolsExpanded
+                                },
+                                modifier = Modifier.testTag("map_toggle_bottom_tools")
+                            ) {
+                                Icon(
+                                    imageVector = if (isBottomToolsExpanded) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp,
+                                    contentDescription = ms.actionWaypoints,
+                                    tint = FiPrimary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+
+                        // Expandable Map Tools Drawer (Share Location, Offline Map, Waypoints, GPX Export/Clear)
+                        AnimatedVisibility(
+                            visible = isBottomToolsExpanded,
+                            enter = expandVertically(tween(200)) + fadeIn(tween(180)),
+                            exit = shrinkVertically(tween(160)) + fadeOut(tween(140))
+                        ) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                HorizontalDivider(
+                                    color = FiBorder.copy(alpha = 0.65f),
+                                    thickness = 0.5.dp,
+                                    modifier = Modifier.padding(vertical = 6.dp)
+                                )
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    MapQuickAction(
+                                        icon = Icons.Default.ShareLocation,
+                                        label = ms.actionShareLocation,
+                                        tint = IosSystemBlue,
+                                        tag = "map_action_share_loc",
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        if (userLocation != null) {
+                                            viewModel.shareCurrentLocation()
+                                            Toast.makeText(context, ms.locationSharedToast, Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            Toast.makeText(context, ms.locationUnavailableToast, Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                    MapQuickAction(
+                                        icon = Icons.Default.Download,
+                                        label = ms.actionOfflineMap,
+                                        tint = FiPrimary,
+                                        tag = "map_action_offline_cache",
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        showOfflineCacheDialog = true
+                                    }
+                                    MapQuickAction(
+                                        icon = Icons.Default.Place,
+                                        label = if (waypoints.isNotEmpty()) "${ms.actionWaypoints} (${waypoints.size})" else ms.actionWaypoints,
+                                        tint = Color(0xFF10B981),
+                                        tag = "map_action_waypoints",
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        showWaypointsList = true
+                                    }
+                                }
+
+                                if (trackPoints.isNotEmpty()) {
+                                    HorizontalDivider(
+                                        color = FiBorder.copy(alpha = 0.5f),
+                                        thickness = 0.5.dp,
+                                        modifier = Modifier.padding(vertical = 6.dp)
+                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = ms.trackPointsAndDist(
+                                                trackPoints.size,
+                                                String.format(Locale.US, "%.2f", trackDistanceKm)
+                                            ),
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = FiSecondaryText,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            if (trackPoints.size >= 2) {
+                                                IconButton(
+                                                    onClick = {
+                                                        val stamp = java.text.SimpleDateFormat("dd MMM HH:mm", Locale.getDefault()).format(java.util.Date())
+                                                        val gpxRoute = com.visentastudio.fichat.data.pro.SavedGpxRoute(
+                                                            name = "Track $stamp",
+                                                            pointCount = trackPoints.size,
+                                                            points = trackPoints.map { it.latitude to it.longitude }
+                                                        )
+                                                        val existing = proStore.loadGpxRoutes()
+                                                        proStore.saveGpxRoutes(listOf(gpxRoute) + existing)
+                                                        Toast.makeText(
+                                                            context,
+                                                            "GPX saved (${trackPoints.size} pts)",
+                                                            Toast.LENGTH_SHORT
+                                                        ).show()
+                                                        com.visentastudio.fichat.data.pro.ProFeaturesStore.shareGpxFile(
+                                                            context = context,
+                                                            routeName = gpxRoute.name,
+                                                            xmlContent = com.visentastudio.fichat.data.pro.ProFeaturesStore.buildGpxXml(gpxRoute)
+                                                        )
+                                                    },
+                                                    modifier = Modifier.testTag("map_track_export_gpx")
+                                                ) {
+                                                    Icon(Icons.Rounded.Route, contentDescription = "Save & Export GPX", tint = IosSystemBlue, modifier = Modifier.size(18.dp))
+                                                }
+                                            }
+                                            IconButton(
+                                                onClick = {
+                                                    trackPoints = emptyList()
+                                                    offlineStore.saveTrackPoints(emptyList())
+                                                    Toast.makeText(context, ms.trackClearedToast, Toast.LENGTH_SHORT).show()
+                                                },
+                                                modifier = Modifier.testTag("map_track_clear")
+                                            ) {
+                                                Icon(Icons.Default.DeleteOutline, contentDescription = ms.trackClear, tint = FiSecondaryText, modifier = Modifier.size(18.dp))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
-                }
-                MapQuickAction(
-                    icon = Icons.Default.Download,
-                    label = ms.actionOfflineMap,
-                    tint = FiPrimary,
-                    tag = "map_action_offline_cache",
-                    modifier = Modifier.weight(1f)
-                ) {
-                    showOfflineCacheDialog = true
-                }
-                MapQuickAction(
-                    icon = Icons.Default.Place,
-                    label = if (waypoints.isNotEmpty()) "${ms.actionWaypoints} (${waypoints.size})" else ms.actionWaypoints,
-                    tint = Color(0xFF10B981),
-                    tag = "map_action_waypoints",
-                    modifier = Modifier.weight(1f)
-                ) {
-                    showWaypointsList = true
                 }
             }
         }
@@ -1121,12 +1290,12 @@ private fun MapLayerPill(
     onClick: () -> Unit
 ) {
     val pillBg by animateColorAsState(
-        targetValue = if (selected) accent else FiSurface.copy(alpha = 0.94f),
+        targetValue = if (selected) accent else FiSurface.copy(alpha = 0.88f),
         animationSpec = tween(180),
         label = "mapLayerPillBg"
     )
     val pillBorder by animateColorAsState(
-        targetValue = if (selected) accent else FiBorder,
+        targetValue = if (selected) accent else FiBorder.copy(alpha = 0.75f),
         animationSpec = tween(180),
         label = "mapLayerPillBorder"
     )
@@ -1136,20 +1305,20 @@ private fun MapLayerPill(
         label = "mapLayerPillText"
     )
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(20.dp),
         color = pillBg,
         border = BorderStroke(0.6.dp, pillBorder),
         modifier = Modifier
             .minimumInteractiveComponentSize()
-            .shadow(4.dp, RoundedCornerShape(16.dp))
-            .clip(RoundedCornerShape(16.dp))
+            .shadow(4.dp, RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(20.dp))
             .bounceClick(scaleDown = 0.94f, enableHaptics = true, showRipple = true) { onClick() }
             .testTag(tag)
     ) {
         Text(
             text = label,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
+            fontSize = 11.5.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
             color = pillText,
             maxLines = 1,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)

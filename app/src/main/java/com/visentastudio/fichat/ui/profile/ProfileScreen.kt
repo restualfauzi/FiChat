@@ -7,16 +7,22 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import com.visentastudio.fichat.ui.components.AnimatedStatusText
 import com.visentastudio.fichat.ui.components.ScrollReactiveHeaderDivider
 import com.visentastudio.fichat.ui.components.SpringDialogContainer
+import com.visentastudio.fichat.ui.components.bounceClick
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -39,6 +45,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.AutoDelete
 import androidx.compose.material.icons.filled.Backup
@@ -58,11 +65,18 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.QrCode
 import androidx.compose.material.icons.filled.Radio
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.SignalCellularAlt
@@ -71,6 +85,7 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -92,13 +107,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import com.visentastudio.fichat.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -135,6 +155,7 @@ fun ProfileScreen(
     activePlanId: String? = null,
     onOpenPaywall: (String?) -> Unit = {},
     onCheckForUpdate: (() -> Unit)? = null,
+    onNavbarVisibilityChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -263,985 +284,979 @@ fun ProfileScreen(
         modifier = modifier.fillMaxSize()
     ) {
         val profileScrollState = rememberScrollState()
+        val effectiveLang = remember(appLanguage) { LanguageManager.resolveEffectiveCode(appLanguage) }
+        // 0 = All, 1 = Account, 2 = Network & GPS, 3 = Privacy & Data, 4 = Display & Help
+        var selectedCategory by remember { mutableIntStateOf(0) }
+        val categoryLabels = remember(effectiveLang) {
+            when (effectiveLang) {
+                "id" -> listOf("Semua", "Akun", "Jaringan & GPS", "Privasi & Data", "Tampilan & Bantuan")
+                "ms" -> listOf("Semua", "Akaun", "Rangkaian & GPS", "Privasi & Data", "Paparan & Bantuan")
+                "es" -> listOf("Todos", "Cuenta", "Red y GPS", "Privacidad", "Pantalla y Ayuda")
+                "fr" -> listOf("Tous", "Compte", "Réseau & GPS", "Confidentialité", "Affichage & Aide")
+                "de" -> listOf("Alle", "Konto", "Netz & GPS", "Datenschutz", "Anzeige & Hilfe")
+                else -> listOf("All", "Account", "Network & GPS", "Privacy & Data", "Display & Help")
+            }
+        }
+        val rescanLabel = remember(effectiveLang) {
+            when (effectiveLang) {
+                "id" -> "Pindai Ulang"
+                "ms" -> "Imbas Semula"
+                "es" -> "Reescanear"
+                "fr" -> "Rescanner"
+                "de" -> "Neu scannen"
+                else -> "Rescan"
+            }
+        }
+        val dangerZoneTitle = remember(effectiveLang) {
+            when (effectiveLang) {
+                "id" -> "ZONA BAHAYA"
+                "ms" -> "ZON BAHAYA"
+                "es" -> "ZONA DE PELIGRO"
+                "fr" -> "ZONE DANGEREUSE"
+                "de" -> "GEFAHRENZONE"
+                else -> "DANGER ZONE"
+            }
+        }
+        val meshStatusLabel = when (meshStatus) {
+            MeshStatus.CONNECTED -> if (isIndonesian) "Mesh Aktif" else "Mesh Active"
+            MeshStatus.CONNECTING, MeshStatus.SEARCHING -> if (isIndonesian) "Memindai Mesh..." else "Scanning Mesh..."
+            MeshStatus.DISCONNECTED -> if (isIndonesian) "Mesh Terputus" else "Mesh Offline"
+        }
+        val meshStatusColor = when (meshStatus) {
+            MeshStatus.CONNECTED -> Color(0xFF34C759)
+            MeshStatus.CONNECTING, MeshStatus.SEARCHING -> Color(0xFFFF9500)
+            MeshStatus.DISCONNECTED -> IosSystemRed
+        }
+
+        val nestedScrollConnection = remember {
+            object : NestedScrollConnection {
+                private var scrollDeltaAccumulator = 0f
+                override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                    val dy = available.y
+                    if (dy < -2f) {
+                        scrollDeltaAccumulator = (scrollDeltaAccumulator + dy).coerceAtLeast(-60f)
+                        if (scrollDeltaAccumulator <= -32f && profileScrollState.value > 24) {
+                            onNavbarVisibilityChange(false)
+                        }
+                    } else if (dy > 2f) {
+                        scrollDeltaAccumulator = (scrollDeltaAccumulator + dy).coerceAtMost(40f)
+                        if (scrollDeltaAccumulator >= 14f) {
+                            onNavbarVisibilityChange(true)
+                        }
+                    }
+                    return Offset.Zero
+                }
+            }
+        }
+        LaunchedEffect(profileScrollState.value <= 8) {
+            if (profileScrollState.value <= 8) {
+                onNavbarVisibilityChange(true)
+            }
+        }
+        LaunchedEffect(selectedCategory) {
+            onNavbarVisibilityChange(true)
+            if (profileScrollState.value > 0) {
+                profileScrollState.animateScrollTo(0)
+            }
+        }
+
+        val showAccount = selectedCategory == 0 || selectedCategory == 1
+        val showNetwork = selectedCategory == 0 || selectedCategory == 2
+        val showPrivacyData = selectedCategory == 0 || selectedCategory == 3
+        val showDisplayHelp = selectedCategory == 0 || selectedCategory == 4
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .background(FiBackground)
         ) {
-        // Sticky Title Bar
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = strings.profileTitle,
-                style = FiTypography.headlineLarge,
-                fontWeight = FontWeight.Bold,
-                fontSize = 28.sp,
-                color = FiPrimary
-            )
-        }
-        ScrollReactiveHeaderDivider(
-            isScrolled = profileScrollState.value > 8,
-            borderColor = FiBorder
-        )
-
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(profileScrollState)
-                .animateContentSize()
-                .padding(horizontal = 16.dp, vertical = 14.dp)
-        ) {
-
-        // Profile Card
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .shadow(2.dp, RoundedCornerShape(20.dp))
-                .clip(RoundedCornerShape(20.dp)),
-            color = FiSurface
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                val googlePhoto = firebaseUser?.photoUrl?.toString()
-                val avatarDisplayUrl = userProfile.photoUrl?.takeIf { it.isNotBlank() }
-                    ?: if (isGoogleLinked) googlePhoto else null
-
-                Box(
-                    modifier = Modifier
-                        .size(88.dp)
-                        .clickable { showEditDialog = true }
-                        .testTag("profile_avatar_edit_button"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    UserAvatar(
-                        name = userProfile.name,
-                        avatarUrl = avatarDisplayUrl,
-                        identifier = userProfile.id,
-                        modifier = Modifier.size(80.dp),
-                        fontSize = 32.sp
-                    )
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .size(28.dp)
-                            .clip(CircleShape)
-                            .background(IosSystemBlue)
-                            .border(2.dp, FiSurface, CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.CameraAlt,
-                            contentDescription = strings.editProfile,
-                            tint = Color.White,
-                            modifier = Modifier.size(15.dp)
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = userProfile.name,
-                        style = FiTypography.headlineMedium,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 20.sp,
-                        color = FiPrimary
-                    )
-                    val showProBadge by proStore.proBadgeVisibleFlow.collectAsState()
-                    if (isPremium && showProBadge) {
-                        Surface(
-                            color = com.visentastudio.fichat.ui.theme.MeshAmber.copy(alpha = 0.2f),
-                            shape = RoundedCornerShape(6.dp)
-                        ) {
-                            Text(
-                                text = "PRO",
-                                color = com.visentastudio.fichat.ui.theme.MeshAmber,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
-                }
-
-                Text(
-                    text = userProfile.username,
-                    style = FiTypography.bodyMedium,
-                    color = FiSecondaryText,
-                    fontSize = 14.sp
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                Row(
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(FiSurfaceVariant)
-                            .clickable {
-                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                                val clip = android.content.ClipData.newPlainText("UID", userProfile.displayUid)
-                                clipboard?.setPrimaryClip(clip)
-                                Toast.makeText(context, commonStrings.uidCopied(userProfile.displayUid), Toast.LENGTH_SHORT).show()
-                            }
-                            .padding(horizontal = 12.dp, vertical = 5.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "UID: ${userProfile.displayUid}",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = FiPrimary
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Icon(
-                                imageVector = Icons.Default.ContentCopy,
-                                contentDescription = "Copy UID",
-                                tint = FiPrimary,
-                                modifier = Modifier.size(13.dp)
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.width(8.dp))
-
-                    // Simple clean green status dot
-                    Box(
-                        modifier = Modifier
-                            .size(10.dp)
-                            .clip(CircleShape)
-                            .background(
-                                when (meshStatus) {
-                                    MeshStatus.CONNECTED -> Color(0xFF34C759)
-                                    MeshStatus.CONNECTING, MeshStatus.SEARCHING -> Color(0xFFFF9500)
-                                    MeshStatus.DISCONNECTED -> IosSystemRed
-                                }
-                            )
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(FiButtonContainer)
-                        .clickable { showEditDialog = true }
-                        .padding(horizontal = 20.dp, vertical = 10.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.Edit,
-                            contentDescription = "Edit",
-                            tint = FiButtonContent,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = strings.editProfile,
-                            color = FiButtonContent,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp
-                        )
-                    }
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        // Status Koneksi Mesh & Cloud Perangkat Active
-        com.visentastudio.fichat.ui.components.MeshConnectionCard(
-            connectedCount = connectedDevices.size,
-            meshStatus = meshStatus,
-            onClick = { viewModel.rescanMesh() }
-        )
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        // FiChat Pro Subscription Banner Card
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .shadow(1.dp, RoundedCornerShape(18.dp))
-                .clip(RoundedCornerShape(18.dp))
-                .border(
-                    width = if (isPremium) 1.5.dp else 1.dp,
-                    color = if (isPremium) FiPrimary else FiBorder,
-                    shape = RoundedCornerShape(18.dp)
-                )
-                .clickable { onOpenPaywall(null) }
-                .testTag("profile_fichat_pro_card"),
-            color = FiSurface
-        ) {
+            // Compact Sticky Header with live sync & Mesh status subtitle
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                    .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = strings.profileTitle,
+                        style = FiTypography.headlineLarge,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 28.sp,
+                        color = FiPrimary,
+                        letterSpacing = (-0.5).sp
+                    )
+                    AnimatedStatusText(
+                        text = "${if (isGoogleLinked) "Cloud ${strings.online}" else strings.offline} • $meshStatusLabel (${connectedDevices.size} ${strings.nearbyNodes})",
+                        color = FiSecondaryText,
+                        fontSize = 12.sp
+                    )
+                }
+            }
+            ScrollReactiveHeaderDivider(
+                isScrolled = profileScrollState.value > 8,
+                borderColor = FiBorder
+            )
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .nestedScroll(nestedScrollConnection)
+                    .verticalScroll(profileScrollState)
+                    .animateContentSize()
+                    .padding(top = 8.dp)
+            ) {
+                // Horizontally Scrollable Category Filter Pill Chips
+                val categoryIcons = listOf(
+                    null,
+                    Icons.Default.Person,
+                    Icons.Default.Radio,
+                    Icons.Default.Shield,
+                    Icons.Default.Tune
+                )
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 12.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = if (isPremium) subStrings.activeTitle else subStrings.profileCardFreeTitle,
-                            style = FiTypography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp,
-                            color = FiPrimary
+                    itemsIndexed(categoryLabels) { index, label ->
+                        val isSelected = selectedCategory == index
+                        val chipBg by animateColorAsState(
+                            targetValue = if (isSelected) IosSystemBlue else FiSurfaceVariant.copy(alpha = 0.55f),
+                            animationSpec = tween(180),
+                            label = "profileCatBg"
                         )
-                        if (isPremium) {
-                            com.visentastudio.fichat.ui.subscription.FiChatProActiveBadge(
-                                label = subStrings.proBadge
-                            )
-                        } else {
-                            com.visentastudio.fichat.ui.subscription.PremiumLockBadge(
-                                label = subStrings.proBadge,
-                                compact = true
-                            )
+                        val chipTextColor by animateColorAsState(
+                            targetValue = if (isSelected) Color.White else FiPrimary,
+                            animationSpec = tween(180),
+                            label = "profileCatText"
+                        )
+                        Box(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("profile_category_chip_$index")
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(chipBg)
+                                .border(
+                                    width = if (isSelected) 0.dp else 0.5.dp,
+                                    color = if (isSelected) Color.Transparent else FiBorder.copy(alpha = 0.7f),
+                                    shape = RoundedCornerShape(20.dp)
+                                )
+                                .bounceClick(scaleDown = 0.95f, enableHaptics = true) {
+                                    selectedCategory = index
+                                }
+                                .padding(horizontal = 13.dp, vertical = 7.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                val icon = categoryIcons.getOrNull(index)
+                                if (icon != null) {
+                                    Icon(
+                                        imageVector = icon,
+                                        contentDescription = null,
+                                        tint = if (isSelected) Color.White else FiSecondaryText,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                                Text(
+                                    text = label,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = chipTextColor,
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
-                    val activePlanLabel = remember(activePlanId, subStrings) {
-                        val plan = com.visentastudio.fichat.data.billing.SubscriptionPlan.fromPlanId(activePlanId)
-                        if (plan != null) {
-                            with(com.visentastudio.fichat.ui.subscription.SubscriptionStrings::class) {
-                                when (plan) {
-                                    com.visentastudio.fichat.data.billing.SubscriptionPlan.MONTHLY -> subStrings.plan1Month
-                                    com.visentastudio.fichat.data.billing.SubscriptionPlan.QUARTERLY -> subStrings.plan3Months
-                                    com.visentastudio.fichat.data.billing.SubscriptionPlan.YEARLY -> subStrings.plan1Year
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                ) {
+                    // Compact Horizontal Profile Hero + Integrated Mesh Status Strip
+                    if (showAccount) {
+                        ProfileSectionCard(cornerRadius = 20.dp) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                val googlePhoto = firebaseUser?.photoUrl?.toString()
+                                val avatarDisplayUrl = userProfile.photoUrl?.takeIf { it.isNotBlank() }
+                                    ?: if (isGoogleLinked) googlePhoto else null
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(64.dp)
+                                            .clickable { showEditDialog = true }
+                                            .testTag("profile_avatar_edit_button"),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        UserAvatar(
+                                            name = userProfile.name,
+                                            avatarUrl = avatarDisplayUrl,
+                                            identifier = userProfile.id,
+                                            modifier = Modifier.size(60.dp),
+                                            fontSize = 24.sp
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.BottomEnd)
+                                                .size(22.dp)
+                                                .clip(CircleShape)
+                                                .background(IosSystemBlue)
+                                                .border(2.dp, FiSurface, CircleShape),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.CameraAlt,
+                                                contentDescription = strings.editProfile,
+                                                tint = Color.White,
+                                                modifier = Modifier.size(12.dp)
+                                            )
+                                        }
+                                    }
+
+                                    Spacer(modifier = Modifier.width(12.dp))
+
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Text(
+                                                text = userProfile.name,
+                                                style = FiTypography.titleMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 17.sp,
+                                                color = FiPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false)
+                                            )
+                                            val showProBadge by proStore.proBadgeVisibleFlow.collectAsState()
+                                            if (isPremium && showProBadge) {
+                                                Surface(
+                                                    color = com.visentastudio.fichat.ui.theme.MeshAmber.copy(alpha = 0.2f),
+                                                    shape = RoundedCornerShape(6.dp)
+                                                ) {
+                                                    Text(
+                                                        text = "PRO",
+                                                        color = com.visentastudio.fichat.ui.theme.MeshAmber,
+                                                        fontSize = 9.5.sp,
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        Text(
+                                            text = userProfile.username,
+                                            style = FiTypography.bodySmall,
+                                            color = FiSecondaryText,
+                                            fontSize = 12.5.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+
+                                        Spacer(modifier = Modifier.height(2.dp))
+
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .background(FiSurfaceVariant.copy(alpha = 0.7f))
+                                                .clickable {
+                                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                                                    val clip = android.content.ClipData.newPlainText("UID", userProfile.displayUid)
+                                                    clipboard?.setPrimaryClip(clip)
+                                                    Toast.makeText(context, commonStrings.uidCopied(userProfile.displayUid), Toast.LENGTH_SHORT).show()
+                                                }
+                                                .testTag("profile_copy_uid_pill")
+                                                .padding(horizontal = 9.dp, vertical = 4.dp)
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                            ) {
+                                                Text(
+                                                    text = "UID: ${userProfile.displayUid}",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = FiPrimary,
+                                                    maxLines = 1
+                                                )
+                                                Icon(
+                                                    imageVector = Icons.Default.ContentCopy,
+                                                    contentDescription = "Copy UID",
+                                                    tint = FiSecondaryText,
+                                                    modifier = Modifier.size(11.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    IconButton(
+                                        onClick = { showEditDialog = true },
+                                        modifier = Modifier.testTag("profile_edit_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Edit,
+                                            contentDescription = strings.editProfile,
+                                            tint = FiPrimary,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+
+                                HorizontalDivider(color = FiBorder.copy(alpha = 0.55f), thickness = 0.5.dp)
+
+                                // Compact interactive Mesh Status & Rescan strip
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            viewModel.rescanMesh()
+                                            Toast.makeText(
+                                                context,
+                                                if (isIndonesian) "Memindai ulang jaringan Mesh..." else "Rescanning Mesh network...",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                        .testTag("profile_mesh_rescan_strip")
+                                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(8.dp)
+                                                .clip(CircleShape)
+                                                .background(meshStatusColor)
+                                        )
+                                        Text(
+                                            text = "$meshStatusLabel • ${connectedDevices.size} ${strings.nearbyNodes}",
+                                            style = FiTypography.bodySmall,
+                                            fontWeight = FontWeight.Medium,
+                                            fontSize = 12.5.sp,
+                                            color = FiPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(IosSystemBlue.copy(alpha = 0.1f))
+                                            .padding(horizontal = 9.dp, vertical = 4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Refresh,
+                                            contentDescription = rescanLabel,
+                                            tint = IosSystemBlue,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                        Text(
+                                            text = rescanLabel,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = IosSystemBlue
+                                        )
+                                    }
                                 }
                             }
-                        } else {
-                            subStrings.proBadge
                         }
-                    }
-                    Text(
-                        text = if (isPremium) {
-                            subStrings.profileCardActiveSubtitle(activePlanLabel)
-                        } else {
-                            subStrings.profileCardFreeSubtitle
-                        },
-                        style = FiTypography.bodySmall,
-                        fontSize = 12.sp,
-                        lineHeight = 16.sp,
-                        color = FiSecondaryText
-                    )
-                }
 
-                Spacer(modifier = Modifier.width(10.dp))
+                        Spacer(modifier = Modifier.height(12.dp))
 
-                if (!isPremium) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(FiButtonContainer)
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = subStrings.profileCardUpgradeCta,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = FiButtonContent
-                        )
-                    }
-                } else {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = subStrings.manageInPlayStore,
-                        tint = FiSecondaryText,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(20.dp))
-
-        // Group: Cloud & Google Account
-        IosSectionTitle(title = strings.accountSection)
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .shadow(1.dp, RoundedCornerShape(18.dp))
-                .clip(RoundedCornerShape(18.dp)),
-            color = FiSurface
-        ) {
-            Column {
-                IosProfileMenuItem(
-                    icon = Icons.Default.Cloud,
-                    title = "Firebase Realtime Sync",
-                    value = if (isGoogleLinked) strings.online else strings.offline,
-                    onClick = {
-                        Toast.makeText(context, commonStrings.cloudRtdbStatus(if (isGoogleLinked) strings.online else strings.offline), Toast.LENGTH_SHORT).show()
-                    }
-                )
-                HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
-
-                if (isGoogleLinked) {
-                    IosProfileMenuItem(
-                        icon = Icons.Default.AccountCircle,
-                        title = strings.googleAccount,
-                        value = firebaseUser?.email ?: strings.active,
-                        onClick = {
-                            showSignOutDialog = true
-                        }
-                    )
-                    HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
-                    IosProfileMenuItem(
-                        icon = Icons.Default.ExitToApp,
-                        title = strings.signOutAccount,
-                        value = strings.signOutAction,
-                        valueColor = IosSystemRed,
-                        iconTint = IosSystemRed,
-                        onClick = { showSignOutDialog = true }
-                    )
-                } else {
-                    IosProfileMenuItem(
-                        icon = Icons.Default.AccountCircle,
-                        title = strings.googleAccount,
-                        value = strings.offline,
-                        onClick = {
-                            onGoogleSignIn()
-                        }
-                    )
-                    HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
-
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onGoogleSignIn() }
-                            .padding(horizontal = 16.dp, vertical = 12.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically
+                        // FiChat Pro Subscription Banner Card (Hairline border, zero heavy shadow)
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                                .bounceClick(scaleDown = 0.98f, enableHaptics = true, showRipple = true) {
+                                    onOpenPaywall(null)
+                                }
+                                .testTag("profile_fichat_pro_card"),
+                            shape = RoundedCornerShape(18.dp),
+                            color = FiSurface,
+                            border = BorderStroke(
+                                width = if (isPremium) 1.dp else 0.6.dp,
+                                color = if (isPremium) IosSystemBlue.copy(alpha = 0.55f) else FiBorder.copy(alpha = 0.65f)
+                            ),
+                            shadowElevation = 0.dp
                         ) {
-                            androidx.compose.foundation.Image(
-                                painter = painterResource(id = R.drawable.ic_google),
-                                contentDescription = "Google Logo",
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 13.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            text = if (isPremium) subStrings.activeTitle else subStrings.profileCardFreeTitle,
+                                            style = FiTypography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 14.5.sp,
+                                            color = FiPrimary
+                                        )
+                                        if (isPremium) {
+                                            com.visentastudio.fichat.ui.subscription.FiChatProActiveBadge(
+                                                label = subStrings.proBadge
+                                            )
+                                        } else {
+                                            com.visentastudio.fichat.ui.subscription.PremiumLockBadge(
+                                                label = subStrings.proBadge,
+                                                compact = true
+                                            )
+                                        }
+                                    }
+                                    val activePlanLabel = remember(activePlanId, subStrings) {
+                                        val plan = com.visentastudio.fichat.data.billing.SubscriptionPlan.fromPlanId(activePlanId)
+                                        if (plan != null) {
+                                            when (plan) {
+                                                com.visentastudio.fichat.data.billing.SubscriptionPlan.MONTHLY -> subStrings.plan1Month
+                                                com.visentastudio.fichat.data.billing.SubscriptionPlan.QUARTERLY -> subStrings.plan3Months
+                                                com.visentastudio.fichat.data.billing.SubscriptionPlan.YEARLY -> subStrings.plan1Year
+                                            }
+                                        } else {
+                                            subStrings.proBadge
+                                        }
+                                    }
+                                    Text(
+                                        text = if (isPremium) {
+                                            subStrings.profileCardActiveSubtitle(activePlanLabel)
+                                        } else {
+                                            subStrings.profileCardFreeSubtitle
+                                        },
+                                        style = FiTypography.bodySmall,
+                                        fontSize = 12.sp,
+                                        lineHeight = 16.sp,
+                                        color = FiSecondaryText
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.width(10.dp))
+
+                                if (!isPremium) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(FiButtonContainer)
+                                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = subStrings.profileCardUpgradeCta,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = FiButtonContent
+                                        )
+                                    }
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                        contentDescription = subStrings.manageInPlayStore,
+                                        tint = FiSecondaryText,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(16.dp))
+
+                        // Group: Cloud & Google Account
+                        IosSectionTitle(title = strings.accountSection)
+                        ProfileSectionCard {
                             Column {
-                                Text(
-                                    text = strings.signInWithGoogle,
-                                    style = FiTypography.bodyMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = FiPrimary,
-                                    fontSize = 15.sp
+                                IosProfileMenuItem(
+                                    icon = Icons.Default.Cloud,
+                                    title = "Firebase Realtime Sync",
+                                    value = if (isGoogleLinked) strings.online else strings.offline,
+                                    onClick = {
+                                        Toast.makeText(
+                                            context,
+                                            commonStrings.cloudRtdbStatus(if (isGoogleLinked) strings.online else strings.offline),
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
                                 )
-                                Text(
-                                    text = strings.connectGoogleSync,
-                                    style = FiTypography.bodySmall,
-                                    color = IosSystemBlue,
-                                    fontSize = 12.sp
+                                HorizontalDivider(color = FiBorder.copy(alpha = 0.55f), thickness = 0.5.dp)
+
+                                if (isGoogleLinked) {
+                                    IosProfileMenuItem(
+                                        icon = Icons.Default.AccountCircle,
+                                        title = strings.googleAccount,
+                                        value = firebaseUser?.email ?: strings.active,
+                                        onClick = { showSignOutDialog = true }
+                                    )
+                                    HorizontalDivider(color = FiBorder.copy(alpha = 0.55f), thickness = 0.5.dp)
+                                    IosProfileMenuItem(
+                                        icon = Icons.Default.ExitToApp,
+                                        title = strings.signOutAccount,
+                                        value = strings.signOutAction,
+                                        valueColor = IosSystemRed,
+                                        iconTint = IosSystemRed,
+                                        onClick = { showSignOutDialog = true }
+                                    )
+                                } else {
+                                    IosProfileMenuItem(
+                                        icon = Icons.Default.AccountCircle,
+                                        title = strings.googleAccount,
+                                        value = strings.offline,
+                                        onClick = { onGoogleSignIn() }
+                                    )
+                                    HorizontalDivider(color = FiBorder.copy(alpha = 0.55f), thickness = 0.5.dp)
+
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { onGoogleSignIn() }
+                                            .testTag("profile_google_signin_row")
+                                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Box(
+                                            modifier = Modifier.size(26.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            androidx.compose.foundation.Image(
+                                                painter = painterResource(id = R.drawable.ic_google),
+                                                contentDescription = "Google Logo",
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(12.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = strings.signInWithGoogle,
+                                                style = FiTypography.bodyMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = FiPrimary,
+                                                fontSize = 14.5.sp
+                                            )
+                                            Text(
+                                                text = strings.connectGoogleSync,
+                                                style = FiTypography.bodySmall,
+                                                color = IosSystemBlue,
+                                                fontSize = 11.5.sp
+                                            )
+                                        }
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                            contentDescription = null,
+                                            tint = FiSecondaryText.copy(alpha = 0.5f),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(16.dp))
+                    }
+
+                    // Group: Mesh Radio, GPS & Notifications
+                    if (showNetwork) {
+                        IosSectionTitle(title = strings.meshNetworkSection)
+                        ProfileSectionCard {
+                            Column {
+                                IosProfileMenuItem(
+                                    icon = Icons.Default.SignalCellularAlt,
+                                    title = strings.transmitPower,
+                                    value = when (meshTransmitPower) {
+                                        "HIGH" -> strings.powerHigh
+                                        "BALANCED" -> strings.powerBalanced
+                                        else -> strings.powerLow
+                                    },
+                                    onClick = { showPowerDialog = true }
+                                )
+                                HorizontalDivider(color = FiBorder.copy(alpha = 0.55f), thickness = 0.5.dp)
+                                IosProfileMenuItem(
+                                    icon = Icons.Default.BatteryStd,
+                                    title = strings.batteryMode,
+                                    value = when (meshBatteryMode) {
+                                        "HIGH_PERFORMANCE" -> strings.batteryHighPerf
+                                        "STEALTH" -> strings.batteryStealth
+                                        else -> strings.batteryBalanced
+                                    },
+                                    onClick = { showBatteryModeDialog = true }
+                                )
+                                HorizontalDivider(color = FiBorder.copy(alpha = 0.55f), thickness = 0.5.dp)
+                                IosProfileMenuItem(
+                                    icon = Icons.Default.CheckCircle,
+                                    title = strings.autoResponder,
+                                    value = if (autoResponderMessage.isNullOrBlank()) strings.disabled else strings.active,
+                                    isLocked = !isPremium,
+                                    onClick = {
+                                        if (isPremium) showAutoResponderDialog = true else onOpenPaywall(null)
+                                    },
+                                    modifier = Modifier.testTag("profile_auto_responder_item")
                                 )
                             }
                         }
-                    }
-                }
 
-                HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
-                IosProfileMenuItem(
-                    icon = Icons.Default.DeleteForever,
-                    title = strings.deleteAccountPermanent,
-                    value = strings.delete,
-                    valueColor = IosSystemRed,
-                    iconTint = IosSystemRed,
-                    onClick = { showDeleteAccountDialog = true }
-                )
-            }
-        }
+                        Spacer(modifier = Modifier.height(16.dp))
 
-        Spacer(modifier = Modifier.height(20.dp))
+                        IosSectionTitle(title = strings.gpsSettingsSection)
+                        ProfileSectionCard {
+                            Column {
+                                ProfileSwitchItem(
+                                    icon = Icons.Default.GpsFixed,
+                                    title = strings.autoGpsBroadcast,
+                                    checked = autoGpsBroadcast,
+                                    onCheckedChange = { viewModel.toggleAutoGpsBroadcast(it) },
+                                    modifier = Modifier.testTag("profile_auto_gps_switch")
+                                )
 
-        // Group: Panduan & Bantuan
-        val helpStrings = com.visentastudio.fichat.ui.localization.LocalHelpContentStrings.current
-        IosSectionTitle(title = helpStrings.sectionTitle)
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .shadow(1.dp, RoundedCornerShape(18.dp))
-                .clip(RoundedCornerShape(18.dp)),
-            color = FiSurface
-        ) {
-            Column {
-                IosProfileMenuItem(
-                    icon = Icons.Default.MenuBook,
-                    title = helpStrings.userGuideTitle,
-                    value = helpStrings.userGuideSubtitle,
-                    onClick = { showUserGuideDialog = true }
-                )
-                HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
-                IosProfileMenuItem(
-                    icon = Icons.Default.MenuBook,
-                    title = helpStrings.replayTourTitle,
-                    value = helpStrings.replayTourSubtitle,
-                    onClick = {
-                        viewModel.restartCoachMarks()
-                        Toast.makeText(context, commonStrings.tourRestarted, Toast.LENGTH_SHORT).show()
-                    }
-                )
-                HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
-                IosProfileMenuItem(
-                    icon = Icons.Default.HelpOutline,
-                    title = helpStrings.faqTitle,
-                    value = helpStrings.faqSubtitle,
-                    onClick = { showFaqDialog = true }
-                )
-                HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
-                IosProfileMenuItem(
-                    icon = Icons.Default.BugReport,
-                    title = helpStrings.reportBugTitle,
-                    value = helpStrings.reportBugSubtitle,
-                    onClick = { showReportBugDialog = true }
-                )
-            }
-        }
+                                HorizontalDivider(color = FiBorder.copy(alpha = 0.55f), thickness = 0.5.dp)
 
-        Spacer(modifier = Modifier.height(20.dp))
+                                val showOnMapEnabled by viewModel.showOnMapEnabled.collectAsState()
+                                ProfileSwitchItem(
+                                    icon = Icons.Default.LocationOn,
+                                    title = strings.showOnMap,
+                                    checked = showOnMapEnabled,
+                                    onCheckedChange = { viewModel.toggleShowOnMap(it) },
+                                    modifier = Modifier.testTag("profile_show_on_map_switch")
+                                )
 
-        // Group 1: Radio & Perangkat Outdoor
-        IosSectionTitle(title = strings.meshNetworkSection)
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .shadow(1.dp, RoundedCornerShape(18.dp))
-                .clip(RoundedCornerShape(18.dp)),
-            color = FiSurface
-        ) {
-            Column {
-                IosProfileMenuItem(
-                    icon = Icons.Default.SignalCellularAlt,
-                    title = strings.transmitPower,
-                    value = when (meshTransmitPower) {
-                        "HIGH" -> strings.powerHigh
-                        "BALANCED" -> strings.powerBalanced
-                        else -> strings.powerLow
-                    },
-                    onClick = { showPowerDialog = true }
-                )
-                HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
-                IosProfileMenuItem(
-                    icon = Icons.Default.BatteryStd,
-                    title = strings.batteryMode,
-                    value = when (meshBatteryMode) {
-                        "HIGH_PERFORMANCE" -> strings.batteryHighPerf
-                        "STEALTH" -> strings.batteryStealth
-                        else -> strings.batteryBalanced
-                    },
-                    onClick = { showBatteryModeDialog = true }
-                )
-                HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
-                IosProfileMenuItem(
-                    icon = Icons.Default.CheckCircle,
-                    title = strings.autoResponder,
-                    value = if (autoResponderMessage.isNullOrBlank()) strings.disabled else strings.active,
-                    isLocked = !isPremium,
-                    onClick = {
-                        if (isPremium) showAutoResponderDialog = true else onOpenPaywall(null)
-                    },
-                    modifier = Modifier.testTag("profile_auto_responder_item")
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(20.dp))
-
-        // Group 2: Pengaturan GPS & Navigasi Tim
-        IosSectionTitle(title = strings.gpsSettingsSection)
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .shadow(1.dp, RoundedCornerShape(18.dp))
-                .clip(RoundedCornerShape(18.dp)),
-            color = FiSurface
-        ) {
-            Column {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = strings.autoGpsBroadcast,
-                            style = FiTypography.titleMedium,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 15.sp,
-                            color = FiPrimary
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Switch(
-                        checked = autoGpsBroadcast,
-                        onCheckedChange = { viewModel.toggleAutoGpsBroadcast(it) },
-                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = IosSystemBlue)
-                    )
-                }
-
-                HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
-
-                val showOnMapEnabled by viewModel.showOnMapEnabled.collectAsState()
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFF34C759)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(imageVector = Icons.Default.Info, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-                    }
-                    Spacer(modifier = Modifier.width(14.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = strings.showOnMap,
-                            style = FiTypography.titleMedium,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 15.sp,
-                            color = FiPrimary
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Switch(
-                        checked = showOnMapEnabled,
-                        onCheckedChange = { viewModel.toggleShowOnMap(it) },
-                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = IosSystemBlue)
-                    )
-                }
-
-                if (autoGpsBroadcast) {
-                    HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
-                    IosProfileMenuItem(
-                        icon = Icons.Default.GpsFixed,
-                        title = strings.gpsUpdateInterval,
-                        value = strings.everyMinutes.replace("%d", gpsIntervalMinutes.toString()),
-                        onClick = { showGpsIntervalDialog = true }
-                    )
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(20.dp))
-
-        // Group 3: Otomatisasi & Pembersihan Pesan
-        IosSectionTitle(title = strings.dataManagementSection)
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .shadow(1.dp, RoundedCornerShape(18.dp))
-                .clip(RoundedCornerShape(18.dp)),
-            color = FiSurface
-        ) {
-            Column {
-                IosProfileMenuItem(
-                    icon = Icons.Default.AutoDelete,
-                    title = strings.messageExpiration,
-                    value = if (messageExpirationDays == 0) {
-                        strings.neverAutoDelete
-                    } else {
-                        strings.autoDeleteAfterDays.replace("%d", messageExpirationDays.toString())
-                    },
-                    isLocked = !isPremium,
-                    onClick = {
-                        if (isPremium) showExpirationDialog = true else onOpenPaywall(null)
-                    },
-                    modifier = Modifier.testTag("profile_message_expiration_item")
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(20.dp))
-
-        // Group: Pengaturan Notifikasi
-        IosSectionTitle(title = strings.notificationsSection)
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .shadow(1.dp, RoundedCornerShape(18.dp))
-                .clip(RoundedCornerShape(18.dp)),
-            color = FiSurface
-        ) {
-            Column {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = strings.publicChatNotif,
-                            style = FiTypography.titleMedium,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 15.sp,
-                            color = FiPrimary
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Switch(
-                        checked = notifPublicEnabled,
-                        onCheckedChange = { viewModel.toggleNotifPublic(it) },
-                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = IosSystemBlue)
-                    )
-                }
-
-                HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
-
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = strings.privateChatNotif,
-                            style = FiTypography.titleMedium,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 15.sp,
-                            color = FiPrimary
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Switch(
-                        checked = notifPrivateEnabled,
-                        onCheckedChange = { viewModel.toggleNotifPrivate(it) },
-                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = IosSystemBlue)
-                    )
-                }
-
-                HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
-
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = strings.notifSound,
-                            style = FiTypography.titleMedium,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 15.sp,
-                            color = FiPrimary
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Switch(
-                        checked = notifSoundEnabled,
-                        onCheckedChange = { viewModel.toggleNotifSound(it) },
-                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = IosSystemBlue)
-                    )
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(20.dp))
-
-        // Group 4: Keamanan & Privasi
-        IosSectionTitle(title = strings.privacySecuritySection)
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .shadow(1.dp, RoundedCornerShape(18.dp))
-                .clip(RoundedCornerShape(18.dp)),
-            color = FiSurface
-        ) {
-            Column {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(enabled = !isPremium) { onOpenPaywall(null) }
-                        .padding(horizontal = 16.dp, vertical = 10.dp)
-                        .testTag("profile_biometric_lock_row"),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = strings.biometricAppLock,
-                            style = FiTypography.titleMedium,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 15.sp,
-                            color = FiPrimary
-                        )
-                        if (!isPremium) {
-                            com.visentastudio.fichat.ui.subscription.PremiumLockBadge(
-                                label = "PRO",
-                                compact = true
-                            )
+                                if (autoGpsBroadcast) {
+                                    HorizontalDivider(color = FiBorder.copy(alpha = 0.55f), thickness = 0.5.dp)
+                                    IosProfileMenuItem(
+                                        icon = Icons.Default.GpsFixed,
+                                        title = strings.gpsUpdateInterval,
+                                        value = strings.everyMinutes.replace("%d", gpsIntervalMinutes.toString()),
+                                        onClick = { showGpsIntervalDialog = true }
+                                    )
+                                }
+                            }
                         }
+
+                        Spacer(modifier = Modifier.height(16.dp))
+
+                        IosSectionTitle(title = strings.notificationsSection)
+                        ProfileSectionCard {
+                            Column {
+                                ProfileSwitchItem(
+                                    icon = Icons.Default.Notifications,
+                                    title = strings.publicChatNotif,
+                                    checked = notifPublicEnabled,
+                                    onCheckedChange = { viewModel.toggleNotifPublic(it) }
+                                )
+                                HorizontalDivider(color = FiBorder.copy(alpha = 0.55f), thickness = 0.5.dp)
+                                ProfileSwitchItem(
+                                    icon = Icons.AutoMirrored.Filled.Chat,
+                                    title = strings.privateChatNotif,
+                                    checked = notifPrivateEnabled,
+                                    onCheckedChange = { viewModel.toggleNotifPrivate(it) }
+                                )
+                                HorizontalDivider(color = FiBorder.copy(alpha = 0.55f), thickness = 0.5.dp)
+                                ProfileSwitchItem(
+                                    icon = Icons.AutoMirrored.Filled.VolumeUp,
+                                    title = strings.notifSound,
+                                    checked = notifSoundEnabled,
+                                    onCheckedChange = { viewModel.toggleNotifSound(it) }
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(16.dp))
                     }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Switch(
-                        checked = isAppLockEnabled && isPremium,
-                        onCheckedChange = {
-                            if (isPremium) viewModel.toggleAppLock(it) else onOpenPaywall(null)
-                        },
-                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = IosSystemBlue)
-                    )
-                }
 
-                HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
+                    // Group: Privacy, Security & Merged Data Management + Danger Zone
+                    if (showPrivacyData) {
+                        IosSectionTitle(title = strings.privacySecuritySection)
+                        ProfileSectionCard {
+                            Column {
+                                ProfileSwitchItem(
+                                    icon = Icons.Default.Lock,
+                                    title = strings.biometricAppLock,
+                                    checked = isAppLockEnabled && isPremium,
+                                    isLocked = !isPremium,
+                                    onRowClick = if (!isPremium) { { onOpenPaywall(null) } } else null,
+                                    onCheckedChange = {
+                                        if (isPremium) viewModel.toggleAppLock(it) else onOpenPaywall(null)
+                                    },
+                                    modifier = Modifier.testTag("profile_biometric_lock_row")
+                                )
+                                HorizontalDivider(color = FiBorder.copy(alpha = 0.55f), thickness = 0.5.dp)
+                                ProfileSwitchItem(
+                                    icon = Icons.Default.BatteryStd,
+                                    title = strings.powerLow,
+                                    checked = isPowerSaverEnabled,
+                                    onCheckedChange = { viewModel.togglePowerSaver(it) }
+                                )
+                            }
+                        }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                        Spacer(modifier = Modifier.height(16.dp))
+
+                        // Unified Data Management & Encrypted Backup (eliminates duplicate section!)
+                        IosSectionTitle(title = strings.dataManagementSection)
+                        ProfileSectionCard {
+                            Column {
+                                IosProfileMenuItem(
+                                    icon = Icons.Default.AutoDelete,
+                                    title = strings.messageExpiration,
+                                    value = if (messageExpirationDays == 0) {
+                                        strings.neverAutoDelete
+                                    } else {
+                                        strings.autoDeleteAfterDays.replace("%d", messageExpirationDays.toString())
+                                    },
+                                    isLocked = !isPremium,
+                                    onClick = {
+                                        if (isPremium) showExpirationDialog = true else onOpenPaywall(null)
+                                    },
+                                    modifier = Modifier.testTag("profile_message_expiration_item")
+                                )
+                                HorizontalDivider(color = FiBorder.copy(alpha = 0.55f), thickness = 0.5.dp)
+                                IosProfileMenuItem(
+                                    icon = Icons.Default.Backup,
+                                    title = if (isIndonesian) "Ekspor Cadangan Terenkripsi" else "Export Encrypted Backup",
+                                    value = "AES-256",
+                                    onClick = {
+                                        if (!isProcessingBackup) {
+                                            showExportBackupDialog = true
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("export_backup_item")
+                                )
+                                HorizontalDivider(color = FiBorder.copy(alpha = 0.55f), thickness = 0.5.dp)
+                                IosProfileMenuItem(
+                                    icon = Icons.Default.Restore,
+                                    title = if (isIndonesian) "Pulihkan Cadangan Terenkripsi" else "Restore Encrypted Backup",
+                                    value = ".fcbak",
+                                    onClick = {
+                                        if (!isProcessingBackup) {
+                                            restoreBackupLauncher.launch(arrayOf("*/*"))
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("restore_backup_item")
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(16.dp))
+                    }
+
+                    // Group: Appearance, Help & Legal
+                    if (showDisplayHelp) {
+                        IosSectionTitle(title = strings.appAppearanceSection)
+                        ProfileSectionCard {
+                            Column {
+                                IosProfileMenuItem(
+                                    icon = Icons.Default.Palette,
+                                    title = strings.appTheme,
+                                    value = when (darkModePref) {
+                                        "DARK" -> strings.themeDark
+                                        "LIGHT" -> strings.themeLight
+                                        "AMOLED" -> psProfile.themeAmoled
+                                        "TACTICAL_OLIVE" -> psProfile.themeTacticalOlive
+                                        "SLATE_NIGHT" -> psProfile.themeSlateNight
+                                        else -> strings.themeSystem
+                                    },
+                                    onClick = { showThemePickerDialog = true }
+                                )
+                                HorizontalDivider(color = FiBorder.copy(alpha = 0.55f), thickness = 0.5.dp)
+                                val resolvedLanguage = remember(appLanguage) { LanguageManager.findLanguage(appLanguage) }
+                                val languageDisplayValue = if (appLanguage == LanguageManager.SYSTEM_CODE) {
+                                    "${strings.languageSystemDefault} (${resolvedLanguage.nativeName})"
+                                } else {
+                                    resolvedLanguage.nativeName
+                                }
+                                IosProfileMenuItem(
+                                    icon = Icons.Default.Language,
+                                    title = strings.appLanguage,
+                                    value = languageDisplayValue,
+                                    onClick = { showLanguageDialog = true },
+                                    modifier = Modifier.testTag("language_selector_item")
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(16.dp))
+
+                        val helpStrings = com.visentastudio.fichat.ui.localization.LocalHelpContentStrings.current
+                        IosSectionTitle(title = helpStrings.sectionTitle)
+                        ProfileSectionCard {
+                            Column {
+                                IosProfileMenuItem(
+                                    icon = Icons.Default.MenuBook,
+                                    title = helpStrings.userGuideTitle,
+                                    value = helpStrings.userGuideSubtitle,
+                                    onClick = { showUserGuideDialog = true }
+                                )
+                                HorizontalDivider(color = FiBorder.copy(alpha = 0.55f), thickness = 0.5.dp)
+                                IosProfileMenuItem(
+                                    icon = Icons.Default.MenuBook,
+                                    title = helpStrings.replayTourTitle,
+                                    value = helpStrings.replayTourSubtitle,
+                                    onClick = {
+                                        viewModel.restartCoachMarks()
+                                        Toast.makeText(context, commonStrings.tourRestarted, Toast.LENGTH_SHORT).show()
+                                    }
+                                )
+                                HorizontalDivider(color = FiBorder.copy(alpha = 0.55f), thickness = 0.5.dp)
+                                IosProfileMenuItem(
+                                    icon = Icons.Default.HelpOutline,
+                                    title = helpStrings.faqTitle,
+                                    value = helpStrings.faqSubtitle,
+                                    onClick = { showFaqDialog = true }
+                                )
+                                HorizontalDivider(color = FiBorder.copy(alpha = 0.55f), thickness = 0.5.dp)
+                                IosProfileMenuItem(
+                                    icon = Icons.Default.BugReport,
+                                    title = helpStrings.reportBugTitle,
+                                    value = helpStrings.reportBugSubtitle,
+                                    onClick = { showReportBugDialog = true }
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(16.dp))
+
+                        IosSectionTitle(title = strings.aboutSupportSection)
+                        ProfileSectionCard {
+                            Column {
+                                IosProfileMenuItem(
+                                    icon = Icons.Default.Security,
+                                    title = strings.privacyPolicy,
+                                    value = "circlemesh.site",
+                                    onClick = {
+                                        openWebUrl(context, "https://circlemesh.site/fichatprivacy")
+                                    }
+                                )
+                                HorizontalDivider(color = FiBorder.copy(alpha = 0.55f), thickness = 0.5.dp)
+                                IosProfileMenuItem(
+                                    icon = Icons.Default.Description,
+                                    title = strings.termsOfService,
+                                    value = "circlemesh.site",
+                                    onClick = {
+                                        openWebUrl(context, "https://circlemesh.site/fichatterms")
+                                    }
+                                )
+                                if (onCheckForUpdate != null) {
+                                    HorizontalDivider(color = FiBorder.copy(alpha = 0.55f), thickness = 0.5.dp)
+                                    val updateStrings = remember(appLanguageForSub) {
+                                        com.visentastudio.fichat.ui.localization.inAppUpdateStringsFor(appLanguageForSub)
+                                    }
+                                    IosProfileMenuItem(
+                                        icon = Icons.Default.SystemUpdate,
+                                        title = updateStrings.checkForUpdatesLabel,
+                                        value = "Google Play",
+                                        onClick = onCheckForUpdate
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(16.dp))
+                    }
+
+                    // Isolated Danger Zone (shown in All & Privacy/Data)
+                    if (showPrivacyData) {
+                        IosSectionTitle(title = dangerZoneTitle, color = IosSystemRed.copy(alpha = 0.85f))
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(18.dp),
+                            color = IosSystemRed.copy(alpha = 0.04f),
+                            border = BorderStroke(0.6.dp, IosSystemRed.copy(alpha = 0.28f)),
+                            shadowElevation = 0.dp
+                        ) {
+                            Column {
+                                IosProfileMenuItem(
+                                    icon = Icons.Default.Warning,
+                                    title = strings.panicWipeButton,
+                                    value = if (isIndonesian) "Hapus cepat semua pesan & jejak lokal" else "Instant wipe of local chats & traces",
+                                    titleColor = IosSystemRed,
+                                    iconTint = IosSystemRed,
+                                    onClick = { showPanicDialog = true },
+                                    modifier = Modifier.testTag("profile_panic_wipe_row")
+                                )
+                                HorizontalDivider(color = IosSystemRed.copy(alpha = 0.16f), thickness = 0.5.dp)
+                                IosProfileMenuItem(
+                                    icon = Icons.Default.AutoDelete,
+                                    title = strings.clearLocalData,
+                                    value = if (isIndonesian) "Reset database & cache perangkat" else "Reset local database & cache",
+                                    titleColor = IosSystemRed,
+                                    iconTint = IosSystemRed,
+                                    onClick = { showResetDialog = true },
+                                    modifier = Modifier.testTag("profile_clear_local_data_row")
+                                )
+                                HorizontalDivider(color = IosSystemRed.copy(alpha = 0.16f), thickness = 0.5.dp)
+                                IosProfileMenuItem(
+                                    icon = Icons.Default.DeleteForever,
+                                    title = strings.deleteAccountPermanent,
+                                    value = strings.delete,
+                                    titleColor = IosSystemRed,
+                                    valueColor = IosSystemRed.copy(alpha = 0.85f),
+                                    iconTint = IosSystemRed,
+                                    onClick = { showDeleteAccountDialog = true },
+                                    modifier = Modifier.testTag("profile_delete_account_row")
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(16.dp))
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // Footer: Powered by Circle Mesh Technology
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
                         Text(
-                            text = strings.powerLow,
-                            style = FiTypography.titleMedium,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 15.sp,
-                            color = FiPrimary
+                            text = "FiChat v${com.visentastudio.fichat.BuildConfig.VERSION_NAME}",
+                            style = FiTypography.bodySmall,
+                            color = FiSecondaryText,
+                            fontSize = 12.sp
                         )
-                    }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Switch(
-                        checked = isPowerSaverEnabled,
-                        onCheckedChange = { viewModel.togglePowerSaver(it) },
-                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = IosSystemBlue)
-                    )
-                }
-
-                HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
-
-                // Panic Button / Stealth Mode
-                Row(
-                    modifier = Modifier.fillMaxWidth().clickable { showPanicDialog = true }.padding(horizontal = 16.dp, vertical = 14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                        Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = strings.panicWipeButton,
-                            style = FiTypography.titleMedium,
+                            text = "Powered by Circle Mesh Technology",
+                            style = FiTypography.labelMedium,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp,
-                            color = IosSystemRed
+                            color = IosSystemBlue,
+                            fontSize = 13.sp,
+                            letterSpacing = 0.3.sp
                         )
                     }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Icon(
-                        imageVector = Icons.Default.Warning,
-                        contentDescription = strings.panicWipeButton,
-                        tint = IosSystemRed,
-                        modifier = Modifier.size(24.dp)
-                    )
+
+                    Spacer(modifier = Modifier.navigationBarsPadding().height(96.dp))
                 }
             }
         }
-
-        Spacer(modifier = Modifier.height(20.dp))
-
-        // Group 5: Tampilan, Tema & Bahasa
-        IosSectionTitle(title = strings.appAppearanceSection)
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .shadow(1.dp, RoundedCornerShape(18.dp))
-                .clip(RoundedCornerShape(18.dp)),
-            color = FiSurface
-        ) {
-            Column {
-                IosProfileMenuItem(
-                    icon = Icons.Default.Palette,
-                    title = strings.appTheme,
-                    value = when (darkModePref) {
-                        "DARK" -> strings.themeDark
-                        "LIGHT" -> strings.themeLight
-                        "AMOLED" -> psProfile.themeAmoled
-                        "TACTICAL_OLIVE" -> psProfile.themeTacticalOlive
-                        "SLATE_NIGHT" -> psProfile.themeSlateNight
-                        else -> strings.themeSystem
-                    },
-                    onClick = { showThemePickerDialog = true }
-                )
-                HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
-                val resolvedLanguage = remember(appLanguage) { LanguageManager.findLanguage(appLanguage) }
-                val languageDisplayValue = if (appLanguage == LanguageManager.SYSTEM_CODE) {
-                    "${strings.languageSystemDefault} (${resolvedLanguage.nativeName})"
-                } else {
-                    resolvedLanguage.nativeName
-                }
-                IosProfileMenuItem(
-                    icon = Icons.Default.Language,
-                    title = strings.appLanguage,
-                    value = languageDisplayValue,
-                    onClick = { showLanguageDialog = true },
-                    modifier = Modifier.testTag("language_selector_item")
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(20.dp))
-
-        // Group 6: Manajemen Data & Reset
-        IosSectionTitle(title = strings.dataManagementSection)
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .shadow(1.dp, RoundedCornerShape(18.dp))
-                .clip(RoundedCornerShape(18.dp)),
-            color = FiSurface
-        ) {
-            Column {
-                IosProfileMenuItem(
-                    icon = Icons.Default.Backup,
-                    title = if (isIndonesian) "Ekspor Cadangan Terenkripsi" else "Export Encrypted Backup",
-                    value = "AES-256",
-                    onClick = {
-                        if (!isProcessingBackup) {
-                            showExportBackupDialog = true
-                        }
-                    },
-                    modifier = Modifier.testTag("export_backup_item")
-                )
-                HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
-                IosProfileMenuItem(
-                    icon = Icons.Default.Restore,
-                    title = if (isIndonesian) "Pulihkan Cadangan Terenkripsi" else "Restore Encrypted Backup",
-                    value = ".fcbak",
-                    onClick = {
-                        if (!isProcessingBackup) {
-                            restoreBackupLauncher.launch(arrayOf("*/*"))
-                        }
-                    },
-                    modifier = Modifier.testTag("restore_backup_item")
-                )
-                HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { showResetDialog = true }
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = strings.clearLocalData,
-                        style = FiTypography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = IosSystemRed,
-                        fontSize = 15.sp
-                    )
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = null,
-                        tint = IosSystemRed,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(20.dp))
-
-        // Group 6: Legal & About
-        IosSectionTitle(title = strings.aboutSupportSection)
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .shadow(1.dp, RoundedCornerShape(18.dp))
-                .clip(RoundedCornerShape(18.dp)),
-            color = FiSurface
-        ) {
-            Column {
-                IosProfileMenuItem(
-                    icon = Icons.Default.Security,
-                    title = strings.privacyPolicy,
-                    value = "circlemesh.site",
-                    onClick = {
-                        openWebUrl(context, "https://circlemesh.site/fichatprivacy")
-                    }
-                )
-                HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
-                IosProfileMenuItem(
-                    icon = Icons.Default.Description,
-                    title = strings.termsOfService,
-                    value = "circlemesh.site",
-                    onClick = {
-                        openWebUrl(context, "https://circlemesh.site/fichatterms")
-                    }
-                )
-                if (onCheckForUpdate != null) {
-                    HorizontalDivider(color = FiBorder, thickness = 0.5.dp)
-                    val updateStrings = remember(appLanguageForSub) {
-                        com.visentastudio.fichat.ui.localization.inAppUpdateStringsFor(appLanguageForSub)
-                    }
-                    IosProfileMenuItem(
-                        icon = Icons.Default.SystemUpdate,
-                        title = updateStrings.checkForUpdatesLabel,
-                        value = "Google Play",
-                        onClick = onCheckForUpdate
-                    )
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(28.dp))
-
-        // Footer: Powered by Circle Mesh Technology
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                text = "FiChat v${com.visentastudio.fichat.BuildConfig.VERSION_NAME}",
-                style = FiTypography.bodySmall,
-                color = FiSecondaryText,
-                fontSize = 12.sp
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "Powered by Circle Mesh Technology",
-                style = FiTypography.labelMedium,
-                fontWeight = FontWeight.Bold,
-                color = IosSystemBlue,
-                fontSize = 13.sp,
-                letterSpacing = 0.3.sp
-            )
-        }
-
-        Spacer(modifier = Modifier.height(30.dp))
-    }
-    }
     }
 
     // Dialogs
@@ -1714,34 +1729,55 @@ fun ProfileScreen(
 }
 
 @Composable
-private fun IosSectionTitle(title: String) {
+private fun IosSectionTitle(
+    title: String,
+    color: Color = FiSecondaryText
+) {
     Text(
         text = title,
         style = FiTypography.labelSmall,
         fontWeight = FontWeight.Bold,
-        color = FiSecondaryText,
+        color = color,
         fontSize = 11.sp,
         modifier = Modifier.padding(start = 4.dp, bottom = 6.dp)
     )
 }
 
 @Composable
-private fun IosProfileMenuItem(
-    icon: Any,
+private fun ProfileSectionCard(
+    cornerRadius: androidx.compose.ui.unit.Dp = 18.dp,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(cornerRadius),
+        color = FiSurface,
+        border = BorderStroke(0.6.dp, FiBorder.copy(alpha = 0.65f)),
+        shadowElevation = 0.dp,
+        content = content
+    )
+}
+
+@Composable
+private fun ProfileSwitchItem(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    iconTint: Color = FiPrimary,
     title: String,
-    value: String,
-    onClick: () -> Unit,
-    titleColor: Color = FiPrimary,
-    valueColor: Color = FiSecondaryText,
-    iconTint: Color = IosSystemBlue,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
     isLocked: Boolean = false,
+    onRowClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clickable { onClick() }
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .then(
+                if (onRowClick != null) Modifier.clickable { onRowClick() }
+                else Modifier.clickable { onCheckedChange(!checked) }
+            )
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1749,33 +1785,111 @@ private fun IosProfileMenuItem(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.weight(1f)
         ) {
-            when (icon) {
-                is androidx.compose.ui.graphics.vector.ImageVector -> {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = iconTint,
-                        modifier = Modifier.size(20.dp)
+            Box(
+                modifier = Modifier.size(26.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = title,
+                    tint = iconTint,
+                    modifier = Modifier.size(21.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Text(
+                    text = title,
+                    style = FiTypography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 14.5.sp,
+                    color = FiPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (isLocked) {
+                    com.visentastudio.fichat.ui.subscription.PremiumLockBadge(
+                        label = "PRO",
+                        compact = true
                     )
                 }
             }
+        }
+        Spacer(modifier = Modifier.width(10.dp))
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = IosSystemBlue
+            )
+        )
+    }
+}
+
+@Composable
+private fun IosProfileMenuItem(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    value: String,
+    onClick: () -> Unit,
+    titleColor: Color = FiPrimary,
+    valueColor: Color = FiSecondaryText,
+    iconTint: Color = FiPrimary,
+    isLocked: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable { onClick() }
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.weight(1f)
+        ) {
+            Box(
+                modifier = Modifier.size(26.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = title,
+                    tint = iconTint,
+                    modifier = Modifier.size(21.dp)
+                )
+            }
             Spacer(modifier = Modifier.width(12.dp))
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
                     style = FiTypography.bodyMedium,
                     fontWeight = FontWeight.Medium,
                     color = titleColor,
-                    fontSize = 15.sp
+                    fontSize = 14.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = value,
                     style = FiTypography.bodySmall,
                     color = valueColor,
-                    fontSize = 12.sp
+                    fontSize = 11.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
+
+        Spacer(modifier = Modifier.width(8.dp))
 
         Row(
             verticalAlignment = Alignment.CenterVertically,

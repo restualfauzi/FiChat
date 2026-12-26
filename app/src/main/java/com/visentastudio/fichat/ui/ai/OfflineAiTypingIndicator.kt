@@ -97,10 +97,15 @@ fun OfflineAiStreamingText(
         label = "cursor_alpha"
     )
 
+    val primaryColor = FiPrimary
+    val codeBgColor = FiSurfaceVariant.copy(alpha = 0.72f)
+    val formattedBody = androidx.compose.runtime.remember(text, primaryColor, codeBgColor) {
+        buildMarkdownAnnotatedString(text, primaryColor, codeBgColor)
+    }
     val annotated = buildAnnotatedString {
-        append(text)
+        append(formattedBody)
         append(" ")
-        withStyle(SpanStyle(color = FiPrimary.copy(alpha = cursorAlpha))) {
+        withStyle(SpanStyle(color = primaryColor.copy(alpha = cursorAlpha))) {
             append("●")
         }
     }

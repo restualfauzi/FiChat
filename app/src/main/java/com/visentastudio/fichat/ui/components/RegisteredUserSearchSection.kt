@@ -1,5 +1,6 @@
 package com.visentastudio.fichat.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,8 +34,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -48,12 +47,12 @@ import com.visentastudio.fichat.ui.localization.LocalSocialStrings
 import com.visentastudio.fichat.ui.theme.FiBorder
 import com.visentastudio.fichat.ui.theme.FiButtonContainer
 import com.visentastudio.fichat.ui.theme.FiButtonContent
+import com.visentastudio.fichat.ui.theme.FiMeshConnected
 import com.visentastudio.fichat.ui.theme.FiPrimary
 import com.visentastudio.fichat.ui.theme.FiSecondaryText
 import com.visentastudio.fichat.ui.theme.FiSurface
 import com.visentastudio.fichat.ui.theme.FiSurfaceVariant
 import com.visentastudio.fichat.ui.theme.FiTypography
-import com.visentastudio.fichat.ui.theme.IosSystemBlue
 
 enum class UserFriendStatus {
     NONE,
@@ -78,10 +77,9 @@ fun RegisteredAccountsSection(
 ) {
     val socialExtra = LocalSocialExtraStrings.current
     val visibleUsers = if (maxVisible > 0 && users.size > maxVisible) users.take(maxVisible) else users
-    val onlineGreen = Color(0xFF34C759)
 
     Column(modifier = modifier.fillMaxWidth()) {
-        // Section header with live count pill
+        // Monochrome section header with subtle count pill
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -96,14 +94,14 @@ fun RegisteredAccountsSection(
                 Icon(
                     imageVector = Icons.Default.Public,
                     contentDescription = socialExtra.registeredAccountsTitle,
-                    tint = IosSystemBlue,
+                    tint = FiSecondaryText,
                     modifier = Modifier.size(14.dp)
                 )
                 Text(
                     text = socialExtra.registeredAccountsTitle.uppercase(),
                     style = FiTypography.labelSmall,
                     fontWeight = FontWeight.Bold,
-                    color = IosSystemBlue,
+                    color = FiSecondaryText,
                     letterSpacing = 0.6.sp
                 )
             }
@@ -112,14 +110,15 @@ fun RegisteredAccountsSection(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
-                        .background(IosSystemBlue.copy(alpha = 0.12f))
+                        .background(FiSurfaceVariant)
+                        .border(0.6.dp, FiBorder.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
                         .padding(horizontal = 8.dp, vertical = 2.dp)
                 ) {
                     Text(
                         text = "${users.size}",
                         fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = IosSystemBlue
+                        fontWeight = FontWeight.SemiBold,
+                        color = FiPrimary
                     )
                 }
             }
@@ -147,10 +146,10 @@ fun RegisteredAccountsSection(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .shadow(2.dp, RoundedCornerShape(18.dp))
-                .clip(RoundedCornerShape(18.dp))
-                .border(0.5.dp, FiBorder, RoundedCornerShape(18.dp)),
-            color = FiSurface
+                .clip(RoundedCornerShape(18.dp)),
+            shape = RoundedCornerShape(18.dp),
+            color = FiSurface,
+            border = BorderStroke(0.75.dp, FiBorder.copy(alpha = 0.65f))
         ) {
             Column {
                 visibleUsers.forEachIndexed { index, user ->
@@ -159,7 +158,7 @@ fun RegisteredAccountsSection(
                         user = user,
                         avatarUrl = resolveAvatar(user.uid, user.name, user.photoUrl),
                         friendStatus = status,
-                        onlineGreen = onlineGreen,
+                        onlineGreen = FiMeshConnected,
                         onStartChat = { onStartChat(user) },
                         onAddFriend = if (onAddFriend != null && status == UserFriendStatus.NONE) {
                             { onAddFriend(user) }
@@ -169,9 +168,9 @@ fun RegisteredAccountsSection(
                     )
                     if (index < visibleUsers.size - 1) {
                         HorizontalDivider(
-                            color = FiBorder,
+                            color = FiBorder.copy(alpha = 0.6f),
                             thickness = 0.5.dp,
-                            modifier = Modifier.padding(start = 72.dp)
+                            modifier = Modifier.padding(start = 70.dp)
                         )
                     }
                 }
@@ -205,15 +204,15 @@ private fun RegisteredUserRow(
                 name = user.name,
                 avatarUrl = avatarUrl,
                 identifier = user.uid,
-                modifier = Modifier.size(46.dp),
-                fontSize = 16.sp
+                modifier = Modifier.size(44.dp),
+                fontSize = 15.sp
             )
             Box(
                 modifier = Modifier
-                    .size(13.dp)
+                    .size(12.dp)
                     .align(Alignment.BottomEnd)
                     .clip(CircleShape)
-                    .background(if (user.isOnline) onlineGreen else FiSecondaryText.copy(alpha = 0.55f))
+                    .background(if (user.isOnline) onlineGreen else FiSecondaryText.copy(alpha = 0.45f))
                     .border(2.dp, FiSurface, CircleShape)
             )
         }
@@ -228,7 +227,7 @@ private fun RegisteredUserRow(
                 Text(
                     text = user.name,
                     style = FiTypography.titleMedium,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                     fontSize = 15.sp,
                     color = FiPrimary,
                     maxLines = 1,
@@ -265,9 +264,9 @@ private fun RegisteredUserRow(
             )
         }
 
-        Spacer(modifier = Modifier.width(4.dp))
+        Spacer(modifier = Modifier.width(2.dp))
 
-        // Friend status / Add friend icon button (guaranteed 48.dp touch target)
+        // Friend status / Add friend icon button (clean monochrome, no box)
         when {
             onAddFriend != null -> {
                 IconButton(
@@ -277,7 +276,7 @@ private fun RegisteredUserRow(
                     Icon(
                         imageVector = Icons.Default.PersonAdd,
                         contentDescription = socialStrings.addFriend,
-                        tint = IosSystemBlue,
+                        tint = FiPrimary,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -310,18 +309,14 @@ private fun RegisteredUserRow(
             }
         }
 
-        // Primary Start Chat pill button (48.dp minimum touch target)
+        // Primary monochrome inverted Start Chat pill button (48.dp touch target)
         Box(
             modifier = Modifier
                 .minimumInteractiveComponentSize()
                 .testTag("start_chat_user_${user.uid}")
                 .clip(RoundedCornerShape(12.dp))
-                .background(
-                    Brush.linearGradient(
-                        colors = listOf(IosSystemBlue, IosSystemBlue.copy(alpha = 0.85f))
-                    )
-                )
-                .clickable { onStartChat() }
+                .background(FiButtonContainer)
+                .bounceClick(scaleDown = 0.95f, showRipple = true) { onStartChat() }
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             contentAlignment = Alignment.Center
         ) {
@@ -332,12 +327,12 @@ private fun RegisteredUserRow(
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.Chat,
                     contentDescription = socialExtra.startChatAction,
-                    tint = Color.White,
-                    modifier = Modifier.size(14.dp)
+                    tint = FiButtonContent,
+                    modifier = Modifier.size(13.dp)
                 )
                 Text(
                     text = socialExtra.startChatAction,
-                    color = Color.White,
+                    color = FiButtonContent,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1
@@ -354,46 +349,28 @@ private fun SignInToSearchCard(
     onSignInClick: (() -> Unit)?
 ) {
     Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .shadow(1.dp, RoundedCornerShape(18.dp))
-            .clip(RoundedCornerShape(18.dp))
-            .border(0.5.dp, FiBorder, RoundedCornerShape(18.dp)),
-        color = FiSurface
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = FiSurface,
+        border = BorderStroke(0.75.dp, FiBorder.copy(alpha = 0.65f))
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(
-                    Brush.horizontalGradient(
-                        colors = listOf(
-                            IosSystemBlue.copy(alpha = 0.08f),
-                            FiSurface
-                        )
-                    )
-                )
-                .padding(16.dp),
+                .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(CircleShape)
-                    .background(IosSystemBlue.copy(alpha = 0.14f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Default.CloudOff,
-                    contentDescription = null,
-                    tint = IosSystemBlue,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
+            Icon(
+                imageVector = Icons.Default.CloudOff,
+                contentDescription = null,
+                tint = FiPrimary,
+                modifier = Modifier.size(24.dp)
+            )
             Spacer(modifier = Modifier.width(12.dp))
             Text(
                 text = message,
                 style = FiTypography.bodySmall,
-                color = FiPrimary,
+                color = FiSecondaryText,
                 fontSize = 12.5.sp,
                 lineHeight = 17.sp,
                 modifier = Modifier.weight(1f)
@@ -404,9 +381,9 @@ private fun SignInToSearchCard(
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
                         .testTag("sign_in_to_search_button")
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(12.dp))
                         .background(FiButtonContainer)
-                        .clickable { onSignInClick() }
+                        .bounceClick(scaleDown = 0.95f, showRipple = true) { onSignInClick() }
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     contentAlignment = Alignment.Center
                 ) {
@@ -431,12 +408,10 @@ private fun EmptyUserSearchCard(
     onActionClick: (() -> Unit)?
 ) {
     Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .shadow(1.dp, RoundedCornerShape(18.dp))
-            .clip(RoundedCornerShape(18.dp))
-            .border(0.5.dp, FiBorder, RoundedCornerShape(18.dp)),
-        color = FiSurface
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = FiSurface,
+        border = BorderStroke(0.75.dp, FiBorder.copy(alpha = 0.65f))
     ) {
         Column(
             modifier = Modifier
@@ -444,25 +419,17 @@ private fun EmptyUserSearchCard(
                 .padding(22.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Box(
-                modifier = Modifier
-                    .size(46.dp)
-                    .clip(CircleShape)
-                    .background(FiSurfaceVariant),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Default.PersonSearch,
-                    contentDescription = title,
-                    tint = FiSecondaryText,
-                    modifier = Modifier.size(22.dp)
-                )
-            }
+            Icon(
+                imageVector = Icons.Default.PersonSearch,
+                contentDescription = title,
+                tint = FiSecondaryText,
+                modifier = Modifier.size(28.dp)
+            )
             Spacer(modifier = Modifier.height(10.dp))
             Text(
                 text = title,
                 style = FiTypography.titleMedium,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.SemiBold,
                 color = FiPrimary,
                 fontSize = 15.sp,
                 textAlign = TextAlign.Center
@@ -482,17 +449,18 @@ private fun EmptyUserSearchCard(
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
                         .testTag("empty_search_add_by_id_button")
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(IosSystemBlue.copy(alpha = 0.14f))
-                        .clickable { onActionClick() }
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(FiSurfaceVariant)
+                        .border(0.7.dp, FiBorder.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
+                        .bounceClick(scaleDown = 0.95f, showRipple = true) { onActionClick() }
                         .padding(horizontal = 14.dp, vertical = 8.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = actionLabel,
-                        color = IosSystemBlue,
+                        color = FiPrimary,
                         fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
             }
