@@ -1,0 +1,72 @@
+{
+  "project_info": {
+    "project_number": "901073270033",
+    "firebase_url": "https://fichatproject-default-rtdb.asia-southeast1.firebasedatabase.app",
+    "project_id": "fichatproject",
+    "storage_bucket": "fichatproject.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:901073270033:android:9c8723ab29dd63ccb948b0",
+        "android_client_info": {
+          "package_name": "com.visentastudio.fichat"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "901073270033-3v0o4psd7mjc23j822jl42hnl0antfq5.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.visentastudio.fichat",
+            "certificate_hash": "c58d73c7f40a6937bbc35a10562ea92c5a1180c9"
+          }
+        },
+        {
+          "client_id": "901073270033-b46m3ii2ldbi511vejtcrmq01c06n3b9.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.visentastudio.fichat",
+            "certificate_hash": "5fef24623d75419410b19236430a476540eacd5d"
+          }
+        },
+        {
+          "client_id": "901073270033-bvj78g85fgmg3mio3ksrimo64ca5qq0a.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.visentastudio.fichat",
+            "certificate_hash": "c86cd4e66ec3193fe3adfa1cfe570ef4fa57fd58"
+          }
+        },
+        {
+          "client_id": "901073270033-pkuevrkijh4s8uq7e41u9purjvkmvfrc.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.visentastudio.fichat",
+            "certificate_hash": "99a691c83a14fc5aae4600c550cdfec7f0da75be"
+          }
+        },
+        {
+          "client_id": "901073270033-u1h3heddsuitkfn96pqduj51jfif6q95.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBdZ5-OvMSTBxkCrC3IRbEfTcA6uiFWZbA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "901073270033-u1h3heddsuitkfn96pqduj51jfif6q95.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

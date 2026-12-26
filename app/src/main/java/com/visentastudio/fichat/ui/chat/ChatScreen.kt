@@ -675,12 +675,12 @@ fun ChatScreen(
                         }
                     }
                 } else null,
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(24.dp),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = FiSurface,
-                    unfocusedContainerColor = FiSurface,
-                    focusedBorderColor = IosSystemBlue,
-                    unfocusedBorderColor = FiBorder
+                    focusedContainerColor = FiSurfaceVariant.copy(alpha = 0.5f),
+                    unfocusedContainerColor = FiSurfaceVariant.copy(alpha = 0.35f),
+                    focusedBorderColor = IosSystemBlue.copy(alpha = 0.6f),
+                    unfocusedBorderColor = Color.Transparent
                 ),
                 singleLine = true
             )
@@ -753,9 +753,9 @@ fun ChatScreen(
                 androidx.compose.foundation.layout.Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(FiSurfaceVariant)
-                        .padding(3.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(FiSurfaceVariant.copy(alpha = 0.6f))
+                        .padding(4.dp)
                 ) {
                     listOf(chatsTabLabels.tabOffline, chatsTabLabels.tabOnline).forEachIndexed { index, title ->
                         val isSelected = selectedTabIndex == index
@@ -772,7 +772,7 @@ fun ChatScreen(
                         androidx.compose.foundation.layout.Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(RoundedCornerShape(16.dp))
                                 .background(tabBg)
                                 .bounceClick(scaleDown = 0.96f, enableHaptics = true) {
                                     if (!isSelected) {
@@ -1540,12 +1540,12 @@ private fun PrivateConversationRowItem(
                     name = conversation.partnerName,
                     avatarUrl = conversation.photoUrl,
                     identifier = conversation.partnerId,
-                    modifier = Modifier.size(44.dp),
-                    fontSize = 16.sp
+                    modifier = Modifier.size(48.dp),
+                    fontSize = 17.sp
                 )
                 MeshStatusDot(
                     status = if (conversation.isConnected) MeshStatus.CONNECTED else MeshStatus.DISCONNECTED,
-                    size = 12.dp,
+                    size = 13.dp,
                     modifier = Modifier.align(Alignment.BottomEnd)
                 )
             }
@@ -1688,10 +1688,19 @@ private fun PrivateConversationRowItem(
                         Spacer(modifier = Modifier.width(8.dp))
                         Box(
                             modifier = Modifier
-                                .size(10.dp)
                                 .clip(CircleShape)
-                                .background(Color(0xFF34C759))
-                        )
+                                .background(IosSystemBlue)
+                                .padding(horizontal = if (conversation.unreadCount > 9) 6.dp else 5.dp, vertical = 2.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (conversation.unreadCount > 99) "99+" else conversation.unreadCount.coerceAtLeast(1).toString(),
+                                style = FiTypography.labelSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 10.sp,
+                                color = Color.White
+                            )
+                        }
                     }
                 }
             }

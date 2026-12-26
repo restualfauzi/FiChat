@@ -291,7 +291,7 @@ private fun OtherUserMessageItem(
                 horizontalAlignment = Alignment.Start
             ) {
             Row(
-                modifier = Modifier.widthIn(max = 250.dp),
+                modifier = Modifier.widthIn(max = 290.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -365,8 +365,8 @@ private fun OtherUserMessageItem(
 
             Box(
                 modifier = Modifier
-                    .widthIn(max = 250.dp)
-                    .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 16.dp, bottomEnd = 16.dp, bottomStart = 16.dp))
+                    .widthIn(max = 290.dp)
+                    .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 18.dp, bottomEnd = 18.dp, bottomStart = 18.dp))
                     .background(
                         if (message.isSelfDestruct) Color(0xFFFFE5E5)
                         else if (message.type == MessageType.SOS_BEACON) Color(0xFFFF3B30).copy(alpha = 0.12f)
@@ -375,7 +375,7 @@ private fun OtherUserMessageItem(
                     .border(
                         width = if (message.type == MessageType.SOS_BEACON) 1.dp else 0.dp,
                         color = if (message.type == MessageType.SOS_BEACON) Color(0xFFFF3B30).copy(alpha = 0.5f) else Color.Transparent,
-                        shape = RoundedCornerShape(topStart = 4.dp, topEnd = 16.dp, bottomEnd = 16.dp, bottomStart = 16.dp)
+                        shape = RoundedCornerShape(topStart = 4.dp, topEnd = 18.dp, bottomEnd = 18.dp, bottomStart = 18.dp)
                     )
                     .combinedClickable(
                         onClick = { showContextMenu = true },
@@ -421,8 +421,17 @@ private fun OtherUserMessageItem(
                             onDeleteClick = { showDeleteDialog = true }
                         )
                     } else if (message.type == MessageType.PRIVATE_ENCRYPTED && isRawBase64Cipher(message.content)) {
+                        val crypto = remember { com.visentastudio.fichat.data.security.CryptoManager() }
+                        val inlineDecrypted = remember(message.content) {
+                            runCatching { crypto.decryptMessage(message.content, "") }.getOrNull()
+                        }
+                        val displayText = if (!inlineDecrypted.isNullOrBlank() && !inlineDecrypted.startsWith("E2E1:") && !inlineDecrypted.startsWith("E2E2:")) {
+                            inlineDecrypted
+                        } else {
+                            message.content
+                        }
                         Text(
-                            text = com.visentastudio.fichat.ui.localization.LocalToolsStrings.current.encryptedMessageLabel,
+                            text = displayText,
                             style = FiTypography.bodyLarge,
                             color = FiPrimary
                         )
@@ -640,8 +649,8 @@ private fun CurrentUserMessageItem(
 
             Box(
                 modifier = Modifier
-                    .widthIn(max = 250.dp)
-                    .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 4.dp, bottomEnd = 16.dp, bottomStart = 16.dp))
+                    .widthIn(max = 290.dp)
+                    .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 4.dp, bottomEnd = 18.dp, bottomStart = 18.dp))
                     .background(
                         if (message.isSelfDestruct) Color(0xFFFF3B30)
                         else if (message.type == MessageType.SOS_BEACON) Color(0xFFFF3B30).copy(alpha = 0.20f)
@@ -650,7 +659,7 @@ private fun CurrentUserMessageItem(
                     .border(
                         width = if (message.type == MessageType.SOS_BEACON) 1.dp else 0.dp,
                         color = if (message.type == MessageType.SOS_BEACON) Color(0xFFFF3B30) else Color.Transparent,
-                        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 4.dp, bottomEnd = 16.dp, bottomStart = 16.dp)
+                        shape = RoundedCornerShape(topStart = 18.dp, topEnd = 4.dp, bottomEnd = 18.dp, bottomStart = 18.dp)
                     )
                     .combinedClickable(
                         onClick = { showContextMenu = true },
@@ -696,8 +705,17 @@ private fun CurrentUserMessageItem(
                             onDeleteClick = { showDeleteDialog = true }
                         )
                     } else if (message.type == MessageType.PRIVATE_ENCRYPTED && isRawBase64Cipher(message.content)) {
+                        val crypto = remember { com.visentastudio.fichat.data.security.CryptoManager() }
+                        val inlineDecrypted = remember(message.content) {
+                            runCatching { crypto.decryptMessage(message.content, "") }.getOrNull()
+                        }
+                        val displayText = if (!inlineDecrypted.isNullOrBlank() && !inlineDecrypted.startsWith("E2E1:") && !inlineDecrypted.startsWith("E2E2:")) {
+                            inlineDecrypted
+                        } else {
+                            message.content
+                        }
                         Text(
-                            text = com.visentastudio.fichat.ui.localization.LocalToolsStrings.current.encryptedMessageLabel,
+                            text = displayText,
                             style = FiTypography.bodyLarge,
                             color = FiTextOnPrimary
                         )

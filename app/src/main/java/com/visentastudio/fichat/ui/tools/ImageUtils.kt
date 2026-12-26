@@ -160,15 +160,15 @@ object ImageUtils {
     }
 
     /**
-     * Compresses an image aggressively for Firebase Realtime Database so cloud storage stays lean.
-     * Targets <= 45 KB raw JPEG bytes (~60 KB Base64) by iteratively lowering JPEG quality and dimensions.
+     * Compresses an image aggressively using WebP for Firebase Realtime Database so cloud storage stays lean.
+     * Targets <= 28 KB raw bytes (~36 KB Base64) by iteratively lowering WebP quality and dimensions.
      */
     fun uriToCloudImageBase64(
         context: Context,
         uri: Uri,
-        initialMaxDimension: Int = 720,
-        initialQuality: Int = 62,
-        targetMaxRawBytes: Int = 45 * 1024
+        initialMaxDimension: Int = 640,
+        initialQuality: Int = 55,
+        targetMaxRawBytes: Int = 28 * 1024
     ): String? {
         return try {
             val boundsOptions = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -188,17 +188,18 @@ object ImageUtils {
                 BitmapFactory.decodeStream(stream, null, decodeOptions)
             } ?: return null
 
+            val format = webpFormat()
             var maxDim = initialMaxDimension
             var byteArray = ByteArray(0)
             while (maxDim >= 320) {
                 val scaled = scaleBitmap(originalBitmap, maxDim)
                 var quality = initialQuality
                 var output = ByteArrayOutputStream()
-                scaled.compress(Bitmap.CompressFormat.JPEG, quality, output)
-                while (output.size() > targetMaxRawBytes && quality > 22) {
-                    quality -= 10
+                scaled.compress(format, quality, output)
+                while (output.size() > targetMaxRawBytes && quality > 20) {
+                    quality -= 8
                     output = ByteArrayOutputStream()
-                    scaled.compress(Bitmap.CompressFormat.JPEG, quality, output)
+                    scaled.compress(format, quality, output)
                 }
                 byteArray = output.toByteArray()
                 if (scaled !== originalBitmap) scaled.recycle()
@@ -306,14 +307,14 @@ object ImageUtils {
     }
 
     /**
-     * Center-crops and compresses a user-selected image into a compact 192x192 JPEG data URI
-     * (<= 18 KB raw) suitable for local offline profile storage and Firebase RTDB sync.
+     * Center-crops and compresses a user-selected image into a compact 160x160 WebP data URI
+     * (<= 8 KB raw) suitable for local offline profile storage and Firebase RTDB sync.
      */
     fun uriToAvatarDataUri(
         context: Context,
         uri: Uri,
-        targetSize: Int = 192,
-        maxRawBytes: Int = 18 * 1024
+        targetSize: Int = 160,
+        maxRawBytes: Int = 8 * 1024
     ): String? {
         return try {
             val boundsOptions = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -347,18 +348,19 @@ object ImageUtils {
                 cropped
             }
 
-            var quality = 78
+            val format = webpFormat()
+            var quality = 75
             var output = ByteArrayOutputStream()
-            scaled.compress(Bitmap.CompressFormat.JPEG, quality, output)
-            while (output.size() > maxRawBytes && quality > 28) {
-                quality -= 10
+            scaled.compress(format, quality, output)
+            while (output.size() > maxRawBytes && quality > 25) {
+                quality -= 8
                 output = ByteArrayOutputStream()
-                scaled.compress(Bitmap.CompressFormat.JPEG, quality, output)
+                scaled.compress(format, quality, output)
             }
             val bytes = output.toByteArray()
             scaled.recycle()
 
-            if (bytes.isEmpty()) null else "data:image/jpeg;base64,${Base64.encodeToString(bytes, Base64.NO_WRAP)}"
+            if (bytes.isEmpty()) null else "data:image/webp;base64,${Base64.encodeToString(bytes, Base64.NO_WRAP)}"
         } catch (e: Throwable) {
             e.printStackTrace()
             null

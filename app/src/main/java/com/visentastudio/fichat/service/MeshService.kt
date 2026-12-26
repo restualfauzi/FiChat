@@ -295,6 +295,10 @@ class MeshService : Service() {
         fun startServiceFromBoot(context: Context) {
             val appContext = context.applicationContext
             if (isRunning) return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                Log.w(TAG, "startServiceFromBoot skipped on Android 14/15+: FGS start from BOOT_COMPLETED is disallowed by system policy")
+                return
+            }
             if (!hasConnectedDevicePermission(appContext)) {
                 Log.d(TAG, "Skipping boot MeshService start: BLUETOOTH_CONNECT not granted")
                 return

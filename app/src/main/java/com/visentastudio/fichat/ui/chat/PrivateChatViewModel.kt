@@ -305,11 +305,29 @@ class PrivateChatViewModel(
 
             if (shouldDecryptContent || shouldDecryptReply) {
                 val decryptedContent = if (shouldDecryptContent) {
-                    try {
+                    val firstTry = try {
                         cryptoManager.decryptMessage(msg.content, publicKey)
                     } catch (_: Exception) {
                         msg.content
                     }
+                    if (firstTry.startsWith("E2E1:") || firstTry.startsWith("E2E2:")) {
+                        // Auto-healing: extract embedded sender key or search candidate keys
+                        val embeddedKey = cryptoManager.extractEmbeddedSenderPublicKey(msg.content)
+                        if (!embeddedKey.isNullOrBlank()) {
+                            val secondTry = runCatching { cryptoManager.decryptMessage(msg.content, embeddedKey) }.getOrNull()
+                            if (secondTry != null && !secondTry.startsWith("E2E1:") && !secondTry.startsWith("E2E2:")) {
+                                viewModelScope.launch {
+                                    val current = repository.getContact(contactId)
+                                    if (current?.publicKey != embeddedKey) {
+                                        val fallbackName = contactName.ifBlank { "User_${contactId.takeLast(4)}" }
+                                        val fallbackUsername = "@${fallbackName.lowercase().replace(" ", "_")}"
+                                        repository.saveContact((current ?: ContactEntity(id = contactId, name = fallbackName, username = fallbackUsername)).copy(publicKey = embeddedKey))
+                                    }
+                                }
+                                secondTry
+                            } else firstTry
+                        } else firstTry
+                    } else firstTry
                 } else {
                     msg.content
                 }
@@ -432,24 +450,26 @@ class PrivateChatViewModel(
                 }
             }
 
-            val publicKey = contact.publicKey
+            val targetPublicKey = contact.publicKey?.takeIf { it.isNotBlank() }
 
-            val finalContent = if (!publicKey.isNullOrBlank()) {
+            val isEncrypted = !targetPublicKey.isNullOrBlank()
+            val finalContent = if (isEncrypted && !targetPublicKey.isNullOrBlank()) {
                 try {
-                    // E2E Encryption
-                    cryptoManager.encryptMessage(content, publicKey)
+                    cryptoManager.encryptMessage(content, targetPublicKey)
                 } catch (_: Exception) {
                     content
                 }
             } else {
-                // Fallback to plaintext if we don't have their public key yet
                 content
             }
+
+            val actuallyEncrypted = isEncrypted && (finalContent.startsWith("E2E1:") || finalContent.startsWith("E2E2:"))
+            val outgoingType = if (actuallyEncrypted) MessageType.PRIVATE_ENCRYPTED else MessageType.TEXT
 
             val sentMsg = repository.sendMessage(
                 content = finalContent,
                 replyToMessage = replyToMessage,
-                type = MessageType.PRIVATE_ENCRYPTED,
+                type = outgoingType,
                 recipientId = contactId,
                 isSelfDestruct = isSelfDestruct
             )
@@ -464,7 +484,7 @@ class PrivateChatViewModel(
                     recipientId = contactId,
                     content = finalContent,
                     timestamp = sentMsg.timestamp,
-                    type = MessageType.PRIVATE_ENCRYPTED,
+                    type = outgoingType,
                     replyToId = replyToMessage?.id,
                     replyToSenderName = replyToMessage?.senderName,
                     replyToContent = replyToMessage?.content,

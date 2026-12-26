@@ -20,6 +20,30 @@ class MeshBootReceiver : BroadcastReceiver() {
         ) {
             Log.d("MeshBootReceiver", "Boot or package replaced received: $action")
             try {
+                val appContext = context.applicationContext
+
+                // Schedule background WorkManager tasks safely on boot
+                runCatching {
+                    val hikingStore = com.visentastudio.fichat.ui.tools.HikingDataStore(appContext)
+                    val targetMs = hikingStore.loadCheckInTargetEpochMs()
+                    if (targetMs > 0L) {
+                        com.visentastudio.fichat.data.worker.BackgroundSafetyScheduler.syncCheckInWork(appContext, targetMs)
+                    }
+                    val proStore = com.visentastudio.fichat.data.pro.ProFeaturesStore(appContext)
+                    val repeaterConfig = proStore.loadRepeaterConfig()
+                    if (repeaterConfig.enabled) {
+                        com.visentastudio.fichat.data.worker.BackgroundSafetyScheduler.syncRepeaterWork(appContext, repeaterConfig)
+                    }
+                }
+
+                // Android 14 (API 34) & Android 15 (API 35+) prohibit launching restricted foreground service
+                // types (connectedDevice, location, dataSync) from a BOOT_COMPLETED broadcast receiver.
+                // WorkManager handles background tasks on boot; MeshService FGS start is deferred until app launch.
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    Log.i("MeshBootReceiver", "Boot on Android 14/15+: WorkManager enqueued; deferred MeshService FGS to app launch for Android 15 policy compliance.")
+                    return
+                }
+
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     val hasNotifPermission = ContextCompat.checkSelfPermission(
                         context,
@@ -30,8 +54,7 @@ class MeshBootReceiver : BroadcastReceiver() {
                         return
                     }
                 }
-                // Android 14/15/16 prohibit starting location or dataSync FGS from BOOT_COMPLETED.
-                // Only resume in connectedDevice mode if BLUETOOTH_CONNECT is already granted.
+
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     val hasBluetoothConnect = ContextCompat.checkSelfPermission(
                         context,

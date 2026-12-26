@@ -1125,7 +1125,7 @@ class CloudRepository {
                         val latestCode = snapshot.child("latestVersionCode").getValue(Long::class.java)?.toInt()
                             ?: snapshot.child("latestVersionCode").getValue(String::class.java)?.toIntOrNull()
                             ?: currentVersionCode
-                        val latestName = snapshot.child("latestVersionName").getValue(String::class.java) ?: "1.4.3"
+                        val latestName = snapshot.child("latestVersionName").getValue(String::class.java) ?: com.visentastudio.fichat.BuildConfig.VERSION_NAME
                         val updateUrl = snapshot.child("updateUrl").getValue(String::class.java)
                             ?: "https://play.google.com/store/apps/details?id=com.visentastudio.fichat"
                         val updateNotes = snapshot.child("updateNotes").getValue(String::class.java)

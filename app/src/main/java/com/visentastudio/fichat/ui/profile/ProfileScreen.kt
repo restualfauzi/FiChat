@@ -316,8 +316,7 @@ fun ProfileScreen(
 
                 Box(
                     modifier = Modifier
-                        .size(84.dp)
-                        .clip(CircleShape)
+                        .size(88.dp)
                         .clickable { showEditDialog = true }
                         .testTag("profile_avatar_edit_button"),
                     contentAlignment = Alignment.Center
@@ -332,7 +331,7 @@ fun ProfileScreen(
                     Box(
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
-                            .size(26.dp)
+                            .size(28.dp)
                             .clip(CircleShape)
                             .background(IosSystemBlue)
                             .border(2.dp, FiSurface, CircleShape),
@@ -342,7 +341,7 @@ fun ProfileScreen(
                             imageVector = Icons.Default.CameraAlt,
                             contentDescription = strings.editProfile,
                             tint = Color.White,
-                            modifier = Modifier.size(14.dp)
+                            modifier = Modifier.size(15.dp)
                         )
                     }
                 }
@@ -1224,7 +1223,7 @@ fun ProfileScreen(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
-                text = "FiChat v1.4.3",
+                text = "FiChat v${com.visentastudio.fichat.BuildConfig.VERSION_NAME}",
                 style = FiTypography.bodySmall,
                 color = FiSecondaryText,
                 fontSize = 12.sp
@@ -2023,8 +2022,7 @@ private fun IosEditProfileDialog(
                     // Custom Profile Photo Picker (Zero-permission Android Photo Picker)
                     Box(
                         modifier = Modifier
-                            .size(76.dp)
-                            .clip(CircleShape)
+                            .size(80.dp)
                             .clickable {
                                 avatarPickerLauncher.launch(
                                     androidx.activity.result.PickVisualMediaRequest(
@@ -2045,7 +2043,7 @@ private fun IosEditProfileDialog(
                         Box(
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
-                                .size(24.dp)
+                                .size(26.dp)
                                 .clip(CircleShape)
                                 .background(IosSystemBlue)
                                 .border(2.dp, FiSurface, CircleShape),
@@ -2055,7 +2053,7 @@ private fun IosEditProfileDialog(
                                 imageVector = Icons.Default.CameraAlt,
                                 contentDescription = if (isIndonesian) "Ganti Foto" else "Change Photo",
                                 tint = Color.White,
-                                modifier = Modifier.size(13.dp)
+                                modifier = Modifier.size(14.dp)
                             )
                         }
                     }
@@ -3004,7 +3002,7 @@ private fun IosReportBugDialog(
                 androidx.compose.material3.Button(
                     onClick = {
                         val bodyText = """
-                            FiChat Version: v1.4.3 (Build 23)
+                            FiChat Version: v${com.visentastudio.fichat.BuildConfig.VERSION_NAME} (Build ${com.visentastudio.fichat.BuildConfig.VERSION_CODE})
                             Device: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}
                             Android Version: ${android.os.Build.VERSION.RELEASE} (SDK ${android.os.Build.VERSION.SDK_INT})
                             Category: $selectedCategory
@@ -3016,7 +3014,7 @@ private fun IosReportBugDialog(
                         try {
                             val intent = Intent(Intent.ACTION_SENDTO).apply {
                                 data = Uri.parse("mailto:visentastudio@gmail.com")
-                                putExtra(Intent.EXTRA_SUBJECT, "FiChat v1.4.3 Bug Report: $selectedCategory")
+                                putExtra(Intent.EXTRA_SUBJECT, "FiChat v${com.visentastudio.fichat.BuildConfig.VERSION_NAME} Bug Report: $selectedCategory")
                                 putExtra(Intent.EXTRA_TEXT, bodyText)
                             }
                             context.startActivity(intent)
